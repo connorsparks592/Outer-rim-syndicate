@@ -387,13 +387,36 @@ export function computeDayNightState(dayTimeRaw: number, out: DayNightState): Da
   const sunArc2 = sunArc - 0.14;
   out.sun2Dir.set(x1 + 0.13, Math.sin(sunArc2) * 0.84, z1 + 0.02).normalize();
 
-  // Key directional light comes from the sun during day and flips cleanly to a high moon arc at night
-  if (elev1 > 0.08) {
-    out.keyLightDir.copy(out.sun1Dir);
-  } else {
-    const moonArc = sunArc + Math.PI;
-    out.keyLightDir.set(Math.cos(moonArc) * 0.55, Math.max(0.54, Math.sin(moonArc) * 0.84), 0.35).normalize();
-  }
+  // Smooth sun-to-moon directional handoff across horizon (-0.06..+0.14) with zero instant flips
+  const moonArc = sunArc + Math.PI;
+  const moonX = Math.cos(moonArc) * 0.55;
+  const moonY = Math.max(0.54, Math.sin(moonArc) * 0.84);
+  const moonZ = 0.35;
+  const moonLen = Math.hypot(moonX, moonY, moonZ) || 1;
+  const mnx = moonX / moonLen;
+  const mny = moonY / moonLen;
+  const mnz = moonZ / moonLen;
+
+  // Keep directional sun light elevation >= 0.16 during handoff so shadows never stretch to infinity
+  const sunKeyY = Math.max(0.16, elev1 * 0.88);
+  const sunKeyLen = Math.hypot(x1, sunKeyY, z1) || 1;
+  const snx = x1 / sunKeyLen;
+  const sny = sunKeyY / sunKeyLen;
+  const snz = z1 / sunKeyLen;
+
+  const handoffRaw = THREE.MathUtils.clamp((elev1 + 0.1) / 0.3, 0, 1);
+  const sunWeight = handoffRaw * handoffRaw * (3 - 2 * handoffRaw);
+  out.keyLightDir
+    .set(
+      lerpNum(mnx, snx, sunWeight),
+      Math.max(0.18, lerpNum(mny, sny, sunWeight)),
+      lerpNum(mnz, snz, sunWeight)
+    )
+    .normalize();
+
+  // Gentle dip at the exact twilight crossover (sunWeight ~ 0.5) makes the arc transition invisible
+  const crossoverDip = 1 - Math.sin(sunWeight * Math.PI) * 0.22;
+  out.sunIntensity *= crossoverDip;
 
   return out;
 }

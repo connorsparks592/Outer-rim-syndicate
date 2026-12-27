@@ -128,9 +128,16 @@ export interface LocalSyncSnapshot {
   y: number;
   z: number;
   yaw: number;
+  vx?: number;
+  vz?: number;
+  moveLocalX?: number;
+  moveLocalZ?: number;
   moving: boolean;
   sprinting: boolean;
+  crouching?: boolean;
   gunDrawn: boolean;
+  ads?: boolean;
+  firing?: boolean;
   hp: number;
   maxHp: number;
   downed?: boolean;
@@ -139,6 +146,7 @@ export interface LocalSyncSnapshot {
   questStage?: number;
   vehicleMounted?: boolean;
   vehicleKind?: 'landspeeder' | 'swoop' | null;
+  dayTime?: number;
 }
 
 type BcEnvelope =
@@ -515,6 +523,9 @@ export class MultiplayerClient {
         questStage: snap.questStage,
       },
     });
+    if (typeof snap.dayTime === 'number' && Number.isFinite(snap.dayTime)) {
+      registry.setRoomDayTime(clean, snap.dayTime);
+    }
     if (snap.companion) {
       this.routeHostMsg(this.localPlayerId, {
         type: 'player:update',
@@ -522,20 +533,27 @@ export class MultiplayerClient {
       });
     }
 
-    // 2. Step authoritative podraces & twin-sun clock at 10 Hz using real elapsed time
+    // 2. Step authoritative podraces & twin-sun clock at 10 Hz using real elapsed time;
+    // throttle idle off-zone race snapshots to 1 Hz so WebRTC channels stay uncongested for smooth 20 Hz player movement
     let lastHostTickAt = performance.now();
+    let hostTickCount = 0;
     this.hostStepTimer = window.setInterval(() => {
       if (this.disposed || this.sessionSeq !== seq || !this.hostRegistry) return;
       const nowTick = performance.now();
       const dtSec = Math.max(0.01, Math.min(0.25, (nowTick - lastHostTickAt) / 1000));
       lastHostTickAt = nowTick;
+      hostTickCount += 1;
       const updates = this.hostRegistry.stepRooms(dtSec);
       for (const u of updates) {
-        this.broadcastServerToRoom(u.roomCode, {
-          type: 'race:sync',
-          roomCode: u.roomCode,
-          snapshot: u.snapshot,
-        });
+        const raceActive =
+          u.snapshot.status === 'LIVE' || this.hostRegistry.hasPlayerInZone(u.roomCode, 'mos_espa');
+        if (raceActive || hostTickCount % 10 === 0) {
+          this.broadcastServerToRoom(u.roomCode, {
+            type: 'race:sync',
+            roomCode: u.roomCode,
+            snapshot: u.snapshot,
+          });
+        }
         for (const settle of u.settlements) {
           this.dispatchServerToPlayer(settle.playerId, {
             type: 'race:betSettled',
@@ -829,13 +847,14 @@ export class MultiplayerClient {
     if (!this.currentRoomCode || !this.isConnected()) return;
 
     const now = performance.now();
+    const wrappedYaw = Math.atan2(Math.sin(snap.yaw), Math.cos(snap.yaw));
     const companionKey = snap.companion ? `${snap.companion.type}:${snap.companion.colorId}` : 'none';
     const vehicleKey = snap.vehicleMounted ? `veh:${snap.vehicleKind ?? 'landspeeder'}` : 'foot';
-    const importantKey = `${snap.zone}|${snap.classId}|${snap.name}|${snap.gunDrawn ? 1 : 0}|${snap.downed ? 1 : 0}|${Math.round(snap.hp)}/${Math.round(snap.maxHp)}|${Math.round(snap.credits ?? 0)}|${snap.questStage ?? 0}|${companionKey}|${vehicleKey}`;
-    const poseKey = `${snap.x.toFixed(2)},${snap.y.toFixed(2)},${snap.z.toFixed(2)},${snap.yaw.toFixed(2)},${snap.moving ? 1 : 0},${snap.sprinting ? 1 : 0}`;
+    const importantKey = `${snap.zone}|${snap.classId}|${snap.name}|${snap.moving ? 1 : 0}|${snap.sprinting ? 1 : 0}|${snap.crouching ? 1 : 0}|${snap.gunDrawn ? 1 : 0}|${snap.ads ? 1 : 0}|${snap.firing ? 1 : 0}|${snap.downed ? 1 : 0}|${Math.round(snap.hp)}/${Math.round(snap.maxHp)}|${Math.round(snap.credits ?? 0)}|${snap.questStage ?? 0}|${companionKey}|${vehicleKey}`;
+    const poseKey = `${snap.x.toFixed(2)},${snap.y.toFixed(2)},${snap.z.toFixed(2)},${wrappedYaw.toFixed(2)},${(snap.vx ?? 0).toFixed(1)},${(snap.vz ?? 0).toFixed(1)}`;
     const importantChanged = importantKey !== this.lastSentKey.split('#')[0];
 
-    const minInterval = 60;
+    const minInterval = 45;
     if (!force && !importantChanged && now - this.lastSentAt < minInterval) return;
     const fullKey = `${importantKey}#${poseKey}`;
     if (!force && fullKey === this.lastSentKey && now - this.lastSentAt < 1000) return;
@@ -851,10 +870,17 @@ export class MultiplayerClient {
         x: Number(snap.x.toFixed(3)),
         y: Number(snap.y.toFixed(3)),
         z: Number(snap.z.toFixed(3)),
-        yaw: Number(snap.yaw.toFixed(3)),
+        yaw: Number(wrappedYaw.toFixed(3)),
+        vx: Number((snap.vx ?? 0).toFixed(2)),
+        vz: Number((snap.vz ?? 0).toFixed(2)),
+        moveLocalX: Number((snap.moveLocalX ?? 0).toFixed(2)),
+        moveLocalZ: Number((snap.moveLocalZ ?? 0).toFixed(2)),
         moving: snap.moving,
         sprinting: snap.sprinting,
+        crouching: Boolean(snap.crouching),
         gunDrawn: snap.gunDrawn,
+        ads: Boolean(snap.ads),
+        firing: Boolean(snap.firing),
         hp: Math.round(snap.hp),
         maxHp: Math.round(snap.maxHp),
         downed: Boolean(snap.downed),

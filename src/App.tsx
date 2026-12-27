@@ -4891,7 +4891,25 @@ export default function App() {
       isTouchHardware,
       activeSandQuality
     );
+    activeShadowHalfExtent = keySun.shadow.camera.right;
     let activeTexelWorldSize = (activeShadowHalfExtent * 2) / activeShadowMapSize;
+    let lastShadowSnapX = 99999;
+    let lastShadowSnapZ = 99999;
+    let lastShadowUpdateSec = -10;
+    function syncOutdoorKeySunPosition(px: number, pz: number) {
+      const snapX = Math.round(px / activeTexelWorldSize) * activeTexelWorldSize;
+      const snapZ = Math.round(pz / activeTexelWorldSize) * activeTexelWorldSize;
+      keySun.target.position.set(snapX, 0, snapZ);
+      keySun.position.set(
+        snapX + dayNight.keyLightDir.x * 78,
+        Math.max(16, dayNight.keyLightDir.y * 78),
+        snapZ + dayNight.keyLightDir.z * 78
+      );
+      keySun.target.updateMatrixWorld();
+      keySun.updateMatrixWorld();
+      lastShadowSnapX = snapX;
+      lastShadowSnapZ = snapZ;
+    }
 
     // Living desert sand FX (drifting low dune crest wisps + pooled footprints + speeder trails + dust puffs)
     const jundlandDesertFX = createLivingDesertSandFX([
@@ -7855,9 +7873,9 @@ export default function App() {
       showToast('Returned to Arena Ground Lobby', 1.8);
     }
 
-    // Pool all static & animated outdoor landmark PointLights into 4 fixed scene lights
-    // so outdoor shaders compile at most 4 practical PointLights instead of 35+!
-    const OUTDOOR_POOL_COUNT = 4;
+    // Pool all static & animated outdoor landmark PointLights into 6 fixed scene lights
+    // with hysteresis + smooth fade crossfades scored from player position (never camera pan!)
+    const OUTDOOR_POOL_COUNT = 6;
     interface OutdoorPooledLightSource {
       zone: 'spaceport' | 'jundland' | 'mos_espa';
       source: THREE.PointLight;
@@ -7925,81 +7943,196 @@ export default function App() {
     });
     const _outdoorPoolPos = new THREE.Vector3();
     const _outdoorFocusPos = new THREE.Vector3();
-    const _outdoorCamDir = new THREE.Vector3();
     const _outdoorBestIdx = new Int32Array(OUTDOOR_POOL_COUNT).fill(-1);
     const _outdoorBestScore = new Float64Array(OUTDOOR_POOL_COUNT).fill(Infinity);
     const _outdoorBestIntensity = new Float64Array(OUTDOOR_POOL_COUNT).fill(0);
     const _outdoorBestPos = Array.from({ length: OUTDOOR_POOL_COUNT }, () => new THREE.Vector3());
+    const outdoorPoolSlotSource = new Int32Array(OUTDOOR_POOL_COUNT).fill(-1);
+    const outdoorPoolSlotPending = new Int32Array(OUTDOOR_POOL_COUNT).fill(-1);
+    let lastOutdoorPoolZone: ZoneId | null = null;
+
+    function computeOutdoorSourceMetrics(
+      srcIdx: number,
+      activeZone: ZoneId,
+      focusPos: THREE.Vector3,
+      duskScale: number,
+      practicalBoost: number,
+      outPos: THREE.Vector3
+    ): { distSq: number; intensity: number } | null {
+      const entry = outdoorPracticalSources[srcIdx];
+      if (!entry || entry.zone !== activeZone) return null;
+      const rawIntensity = !entry.isAnimated
+        ? entry.baseIntensity * practicalBoost * duskScale
+        : entry.isShuttleThruster
+        ? entry.source.intensity
+        : entry.isStrongbox && !jundlandData.carkoonStrongbox.group.visible
+        ? 0
+        : entry.source.intensity * practicalBoost;
+      if (rawIntensity <= 0.02) return null;
+
+      entry.anchor.getWorldPosition(outPos);
+      const dx = outPos.x - focusPos.x;
+      const dy = outPos.y - focusPos.y;
+      const dz = outPos.z - focusPos.z;
+      const distSq = dx * dx + dy * dy + dz * dz;
+      const maxRange = (entry.source.distance || 24) + 36;
+      if (distSq >= maxRange * maxRange) return null;
+
+      const dist = Math.sqrt(distSq);
+      const edgeFade = 1 - THREE.MathUtils.smoothstep(dist, maxRange * 0.62, maxRange);
+      const intensity = rawIntensity * edgeFade;
+      if (intensity <= 0.01) return null;
+      return { distSq, intensity };
+    }
 
     function updatePooledOutdoorLights(
       activeZone: ZoneId,
-      camPos: THREE.Vector3,
-      practicalBoost: number
+      focusPos: THREE.Vector3,
+      practicalBoost: number,
+      dt = 0.016,
+      snap = false
     ) {
       if (activeZone !== 'spaceport' && activeZone !== 'jundland' && activeZone !== 'mos_espa') {
+        lastOutdoorPoolZone = activeZone;
         for (let i = 0; i < outdoorPoolLights.length; i++) {
           outdoorPoolLights[i].visible = false;
           outdoorPoolLights[i].intensity = 0;
+          outdoorPoolSlotSource[i] = -1;
+          outdoorPoolSlotPending[i] = -1;
         }
         return;
       }
-      // Score relative to a point 6m ahead of the camera so lights in front of the player prioritize cleanly
-      camera.getWorldDirection(_outdoorCamDir);
-      _outdoorFocusPos.copy(camPos).addScaledVector(_outdoorCamDir, 6);
+
+      const hardReset = snap || lastOutdoorPoolZone !== activeZone;
+      lastOutdoorPoolZone = activeZone;
+      const duskScale = 0.25 + 0.75 * THREE.MathUtils.smoothstep(practicalBoost, 0.28, 0.95);
 
       for (let s = 0; s < OUTDOOR_POOL_COUNT; s++) {
         _outdoorBestIdx[s] = -1;
         _outdoorBestScore[s] = Infinity;
+        _outdoorBestIntensity[s] = 0;
       }
 
       for (let i = 0; i < outdoorPracticalSources.length; i++) {
-        const entry = outdoorPracticalSources[i];
-        if (entry.zone !== activeZone) continue;
-        const targetIntensity = !entry.isAnimated
-          ? entry.baseIntensity * (practicalBoost < 0.48 ? practicalBoost * 0.3 : practicalBoost)
-          : entry.isShuttleThruster
-          ? entry.source.intensity
-          : entry.isStrongbox && !jundlandData.carkoonStrongbox.group.visible
-          ? 0
-          : entry.source.intensity * practicalBoost;
-        if (targetIntensity <= 0.02) continue;
-
-        entry.anchor.getWorldPosition(_outdoorPoolPos);
-        const dx = _outdoorPoolPos.x - _outdoorFocusPos.x;
-        const dy = _outdoorPoolPos.y - _outdoorFocusPos.y;
-        const dz = _outdoorPoolPos.z - _outdoorFocusPos.z;
-        const distSq = dx * dx + dy * dy + dz * dz;
-        const maxRange = (entry.source.distance || 24) + 54;
-        if (distSq > maxRange * maxRange) continue;
-
-        // Insert into sorted top-OUTDOOR_POOL_COUNT closest slots
-        if (distSq >= _outdoorBestScore[OUTDOOR_POOL_COUNT - 1]) continue;
+        const m = computeOutdoorSourceMetrics(
+          i,
+          activeZone,
+          focusPos,
+          duskScale,
+          practicalBoost,
+          _outdoorPoolPos
+        );
+        if (!m) continue;
+        if (m.distSq >= _outdoorBestScore[OUTDOOR_POOL_COUNT - 1]) continue;
         let insertAt = OUTDOOR_POOL_COUNT - 1;
-        while (insertAt > 0 && distSq < _outdoorBestScore[insertAt - 1]) {
+        while (insertAt > 0 && m.distSq < _outdoorBestScore[insertAt - 1]) {
           _outdoorBestScore[insertAt] = _outdoorBestScore[insertAt - 1];
           _outdoorBestIdx[insertAt] = _outdoorBestIdx[insertAt - 1];
           _outdoorBestIntensity[insertAt] = _outdoorBestIntensity[insertAt - 1];
           _outdoorBestPos[insertAt].copy(_outdoorBestPos[insertAt - 1]);
           insertAt--;
         }
-        _outdoorBestScore[insertAt] = distSq;
+        _outdoorBestScore[insertAt] = m.distSq;
         _outdoorBestIdx[insertAt] = i;
-        _outdoorBestIntensity[insertAt] = targetIntensity;
+        _outdoorBestIntensity[insertAt] = m.intensity;
         _outdoorBestPos[insertAt].copy(_outdoorPoolPos);
       }
 
-      for (let slot = 0; slot < outdoorPoolLights.length; slot++) {
-        const dst = outdoorPoolLights[slot];
-        dst.visible = true;
-        const srcIdx = _outdoorBestIdx[slot];
-        if (srcIdx >= 0) {
-          const src = outdoorPracticalSources[srcIdx].source;
+      if (hardReset) {
+        for (let slot = 0; slot < OUTDOOR_POOL_COUNT; slot++) {
+          const dst = outdoorPoolLights[slot];
+          const srcIdx = _outdoorBestIdx[slot];
+          outdoorPoolSlotSource[slot] = srcIdx;
+          outdoorPoolSlotPending[slot] = -1;
+          dst.visible = true;
+          if (srcIdx >= 0) {
+            const src = outdoorPracticalSources[srcIdx].source;
+            dst.color.copy(src.color);
+            dst.intensity = _outdoorBestIntensity[slot];
+            dst.distance = src.distance;
+            dst.decay = src.decay;
+            dst.position.copy(_outdoorBestPos[slot]);
+          } else {
+            dst.intensity = 0;
+          }
+        }
+        return;
+      }
+
+      // Hysteresis: retain currently bound lights unless out of range or clearly beaten
+      const worstCandScore = _outdoorBestScore[OUTDOOR_POOL_COUNT - 1];
+      const claimedSources = new Set<number>();
+      const needsReplacement: number[] = [];
+
+      for (let slot = 0; slot < OUTDOOR_POOL_COUNT; slot++) {
+        const curIdx = outdoorPoolSlotSource[slot];
+        if (curIdx < 0) {
+          needsReplacement.push(slot);
+          continue;
+        }
+        const curMetrics = computeOutdoorSourceMetrics(
+          curIdx,
+          activeZone,
+          focusPos,
+          duskScale,
+          practicalBoost,
+          _outdoorPoolPos
+        );
+        const inTop = _outdoorBestIdx.includes(curIdx);
+        const keepViaHysteresis =
+          Boolean(curMetrics) &&
+          (inTop || (curMetrics !== null && curMetrics.distSq <= worstCandScore * 1.6));
+
+        if (keepViaHysteresis && curMetrics) {
+          claimedSources.add(curIdx);
+          outdoorPoolSlotPending[slot] = -1;
+          const dst = outdoorPoolLights[slot];
+          const src = outdoorPracticalSources[curIdx].source;
+          dst.visible = true;
           dst.color.copy(src.color);
-          dst.intensity = _outdoorBestIntensity[slot];
           dst.distance = src.distance;
           dst.decay = src.decay;
-          dst.position.copy(_outdoorBestPos[slot]);
+          dst.position.copy(_outdoorPoolPos);
+          dst.intensity = THREE.MathUtils.damp(dst.intensity, curMetrics.intensity, 6.5, dt);
         } else {
+          needsReplacement.push(slot);
+        }
+      }
+
+      // Collect unassigned top candidates
+      const freeCandidates: number[] = [];
+      for (let c = 0; c < OUTDOOR_POOL_COUNT; c++) {
+        const candIdx = _outdoorBestIdx[c];
+        if (candIdx >= 0 && !claimedSources.has(candIdx)) {
+          freeCandidates.push(c);
+        }
+      }
+
+      let candCursor = 0;
+      for (const slot of needsReplacement) {
+        const dst = outdoorPoolLights[slot];
+        dst.visible = true;
+        const curIdx = outdoorPoolSlotSource[slot];
+        const nextCandSlot = candCursor < freeCandidates.length ? freeCandidates[candCursor++] : -1;
+        const nextSrcIdx = nextCandSlot >= 0 ? _outdoorBestIdx[nextCandSlot] : -1;
+        outdoorPoolSlotPending[slot] = nextSrcIdx;
+
+        if (curIdx >= 0 && dst.intensity > 0.06) {
+          // Smoothly fade old light down to zero before reassigning slot position/color
+          dst.intensity = THREE.MathUtils.damp(dst.intensity, 0, 8.5, dt);
+          if (dst.intensity <= 0.06) dst.intensity = 0;
+        } else if (nextSrcIdx >= 0) {
+          // Slot is dark — bind new light at 0 and let it smoothly fade in on next frames
+          outdoorPoolSlotSource[slot] = nextSrcIdx;
+          outdoorPoolSlotPending[slot] = -1;
+          const src = outdoorPracticalSources[nextSrcIdx].source;
+          dst.color.copy(src.color);
+          dst.distance = src.distance;
+          dst.decay = src.decay;
+          dst.position.copy(_outdoorBestPos[nextCandSlot]);
+          dst.intensity = THREE.MathUtils.damp(0, _outdoorBestIntensity[nextCandSlot], 6.5, dt);
+        } else {
+          outdoorPoolSlotSource[slot] = -1;
           dst.intensity = 0;
         }
       }
@@ -8051,7 +8184,7 @@ export default function App() {
           0,
           xbox360LightingRef.current
         );
-        updatePooledOutdoorLights(zoneId, camera.position, 0);
+        updatePooledOutdoorLights(zoneId, _outdoorFocusPos.set(game.px, game.py + 1.4, game.pz), 0, 0.016, true);
       } else {
         computeDayNightState(game.dayTime, dayNight);
         scene.background = dayNight.fogColor.clone();
@@ -8073,7 +8206,15 @@ export default function App() {
           xbox360LightingRef.current,
           isTouchHardware
         );
-        updatePooledOutdoorLights(zoneId, camera.position, dayNight.practicalBoost);
+        syncOutdoorKeySunPosition(game.px, game.pz);
+        lastShadowUpdateSec = -10;
+        updatePooledOutdoorLights(
+          zoneId,
+          _outdoorFocusPos.set(game.px, game.py + 1.4, game.pz),
+          dayNight.practicalBoost,
+          0.016,
+          true
+        );
       }
       audio.setZone(zoneId);
       game.forceHudFlush = true;
@@ -8353,6 +8494,12 @@ export default function App() {
       ry: number;
       rz: number;
       ryaw: number;
+      vx: number;
+      vz: number;
+      visualSpeed: number;
+      drawBlend: number;
+      aimBlend: number;
+      lastPacketAtMs: number;
       stride: number;
       glbInst?: GlbCharacterInstance | null;
       glbBlaster?: GlbBlasterInstance | null;
@@ -8362,6 +8509,12 @@ export default function App() {
 
     const remoteActors = new Map<string, RemoteActorEntry>();
     let myPlayerId = '';
+    let localVelX = 0;
+    let localVelZ = 0;
+    let localMoveLocalX = 0;
+    let localMoveLocalZ = 0;
+    let localIsMoving = false;
+    let localIsCrouching = false;
 
     const setRemoteNativeMeshesVisible = (entry: RemoteActorEntry, visible: boolean) => {
       const skipRoots = new Set<THREE.Object3D>();
@@ -8416,6 +8569,7 @@ export default function App() {
       }
       const [inst, remoteWeapon] = await Promise.all([
         createGlbCharacterRigInstance(cfg.assetId, cfg, tex.blobShadow, 1.78, {
+          slot: 'player',
           bicepBandColor: 0x1d4ed8,
         }),
         entry.glbBlaster
@@ -8637,11 +8791,41 @@ export default function App() {
 
     const upsertRemoteActor = (remote: RemotePlayerState) => {
       if (!remote.id || remote.id === myPlayerId) return;
+      const nowMs = performance.now();
       const existing = remoteActors.get(remote.id);
       if (existing) {
-        const classChanged = existing.state.classId !== remote.classId;
-        const nameChanged = existing.state.name !== remote.name;
+        const prevState = existing.state;
+        const zoneChanged = prevState.zone !== remote.zone;
+        const classChanged = prevState.classId !== remote.classId;
+        const nameChanged = prevState.name !== remote.name;
+        const pktDt = Math.max(0.025, Math.min(0.45, (nowMs - existing.lastPacketAtMs) / 1000));
+        const jumpDist = Math.hypot(remote.x - existing.rx, remote.z - existing.rz);
+
+        if (typeof remote.vx === 'number' && Number.isFinite(remote.vx)) {
+          existing.vx = remote.vx;
+        } else if (!zoneChanged && jumpDist < 12) {
+          existing.vx = THREE.MathUtils.clamp((remote.x - prevState.x) / pktDt, -40, 40);
+        } else {
+          existing.vx = 0;
+        }
+        if (typeof remote.vz === 'number' && Number.isFinite(remote.vz)) {
+          existing.vz = remote.vz;
+        } else if (!zoneChanged && jumpDist < 12) {
+          existing.vz = THREE.MathUtils.clamp((remote.z - prevState.z) / pktDt, -40, 40);
+        } else {
+          existing.vz = 0;
+        }
+
+        existing.lastPacketAtMs = nowMs;
         existing.state = { ...remote };
+        if (zoneChanged || jumpDist > 12) {
+          existing.rx = remote.x;
+          existing.ry = remote.y;
+          existing.rz = remote.z;
+          existing.ryaw = Math.atan2(Math.sin(remote.yaw), Math.cos(remote.yaw));
+          existing.visualSpeed = 0;
+        }
+
         if (classChanged) {
           scene.remove(existing.rig.group);
           const nextRig = buildClassPlayerModel(remote.classId, tex);
@@ -8669,7 +8853,7 @@ export default function App() {
           remote.emoteUntil > Date.now() &&
           !existing.activeEmote
         ) {
-          const nowSec = performance.now() / 1000;
+          const nowSec = nowMs / 1000;
           const remSec = Math.max(0.2, (remote.emoteUntil - Date.now()) / 1000);
           existing.activeEmote = remote.activeEmote;
           existing.emoteStartedAtSec = nowSec;
@@ -8683,13 +8867,14 @@ export default function App() {
       const rig = buildClassPlayerModel(remote.classId, tex);
       const nameplate = buildPlayerNameplate(remote.name, remote.classId);
       const speechBubble = buildSpeechBubbleSprite();
+      const initYaw = Math.atan2(Math.sin(remote.yaw), Math.cos(remote.yaw));
       rig.group.add(nameplate.sprite);
       rig.group.add(speechBubble.sprite);
       rig.group.position.set(remote.x, remote.y, remote.z);
-      rig.group.rotation.y = remote.yaw;
+      rig.group.rotation.y = initYaw;
       rig.group.visible = remote.zone === game.zone;
       scene.add(rig.group);
-      const nowSec = performance.now() / 1000;
+      const nowSec = nowMs / 1000;
       const hasLiveEmote = Boolean(remote.activeEmote && remote.emoteUntil && remote.emoteUntil > Date.now());
       const newEntry: RemoteActorEntry = {
         state: { ...remote },
@@ -8704,7 +8889,13 @@ export default function App() {
         rx: remote.x,
         ry: remote.y,
         rz: remote.z,
-        ryaw: remote.yaw,
+        ryaw: initYaw,
+        vx: typeof remote.vx === 'number' && Number.isFinite(remote.vx) ? remote.vx : 0,
+        vz: typeof remote.vz === 'number' && Number.isFinite(remote.vz) ? remote.vz : 0,
+        visualSpeed: 0,
+        drawBlend: remote.gunDrawn ? 1 : 0,
+        aimBlend: remote.ads ? 1 : 0,
+        lastPacketAtMs: nowMs,
         stride: 0,
         glbInst: null,
         glbAssetId: null,
@@ -8737,10 +8928,18 @@ export default function App() {
       x: game.px,
       y: game.py,
       z: game.pz,
-      yaw: game.playerYaw,
-      moving: !game.downed && game.stridePhase > 0.01,
-      sprinting: !game.downed && isSprintingNowRef.current,
-      gunDrawn: !game.downed && game.gunDrawn,
+      yaw: Math.atan2(Math.sin(game.playerYaw), Math.cos(game.playerYaw)),
+      vx: game.downed || game.seatedSeatId ? 0 : localVelX,
+      vz: game.downed || game.seatedSeatId ? 0 : localVelZ,
+      moveLocalX: game.downed || game.seatedSeatId ? 0 : localMoveLocalX,
+      moveLocalZ: game.downed || game.seatedSeatId ? 0 : localMoveLocalZ,
+      moving: !game.downed && !game.seatedSeatId && localIsMoving,
+      sprinting: !game.downed && !game.seatedSeatId && isSprintingNowRef.current,
+      crouching: !game.downed && !game.seatedSeatId && localIsCrouching,
+      gunDrawn: !game.downed && !game.seatedSeatId && game.gunDrawn,
+      ads: !game.downed && !game.seatedSeatId && game.adsHeld,
+      firing: !game.downed && !game.seatedSeatId && (game.muzzleFlashTimer > 0 || game.aimTimer > 0),
+      dayTime: game.dayTime,
       hp: Math.round(game.hp),
       maxHp: Math.round(game.maxHp),
       downed: game.downed,
@@ -9295,10 +9494,10 @@ export default function App() {
         serverWorldSynced = true;
         if (typeof snapshot.dayTime === 'number' && Number.isFinite(snapshot.dayTime)) {
           const delta = ((snapshot.dayTime - game.dayTime + 1.5) % 1) - 0.5;
-          if (Math.abs(delta) > 0.002) {
+          if (Math.abs(delta) > 0.04) {
             game.dayTime = snapshot.dayTime;
           } else {
-            game.dayTime = (game.dayTime + delta * 0.35 + 1) % 1;
+            game.dayTime = (game.dayTime + delta * 0.12 + 1) % 1;
           }
         }
         podraceCtrl.applyServerSnapshot(snapshot);
@@ -10543,7 +10742,6 @@ export default function App() {
     };
 
     engineBridgeRef.current.setXbox360Lighting = (enabled: boolean) => {
-      activeShadowHalfExtent = enabled ? (activeSandQuality === 'low' ? 24 : 28) : 28;
       activeShadowMapSize = xbox360Rig.syncShadowSettings(
         renderer,
         keySun,
@@ -10551,6 +10749,7 @@ export default function App() {
         isTouchHardware,
         activeSandQuality
       );
+      activeShadowHalfExtent = keySun.shadow.camera.right;
       activeTexelWorldSize = (activeShadowHalfExtent * 2) / activeShadowMapSize;
       applyZoneEnvironment(game.zone);
       showToast(enabled ? 'Golden Hour Lighting: ON' : 'Classic Lighting: ON', 1.8);
@@ -12581,6 +12780,7 @@ export default function App() {
     let frameId = 0;
     let disposed = false;
     let hudAccumulator = 0;
+    let mpSyncAccumulator = 0;
     let broadcastAccumulator = 0.05;
 
     function afterDraw(cb: () => void) {
@@ -12602,9 +12802,6 @@ export default function App() {
 
     // Advance 45-minute Tatooine day/night cycle & update dynamic lighting/sky/shadows
     const _vFollowOffset = new THREE.Vector3(0, 2.2, 0);
-    let lastShadowSnapX = 99999;
-    let lastShadowSnapZ = 99999;
-    let lastShadowUpdateSec = -10;
     const gamepadEdge = createGamepadEdgeState();
 
     // Occasional single-ship horizon flyover scheduler (one ship at a time, long quiet gaps!)
@@ -12807,6 +13004,7 @@ export default function App() {
             isTouchHardware,
             activeSandQuality
           );
+          activeShadowHalfExtent = keySun.shadow.camera.right;
           activeTexelWorldSize = (activeShadowHalfExtent * 2) / activeShadowMapSize;
           desertMotes.visible = ZONES[game.zone].fogType !== 'exp2' && perfCfg.ambientParticlesEnabled;
         }
@@ -12894,16 +13092,11 @@ export default function App() {
           activeSandQuality,
           game.zone === 'spaceport'
         );
-        // Texel-snapped shadow camera tracking player eliminates shadow crawling/shimmering
-        const snapX = Math.round(game.px / activeTexelWorldSize) * activeTexelWorldSize;
-        const snapZ = Math.round(game.pz / activeTexelWorldSize) * activeTexelWorldSize;
-        keySun.target.position.set(snapX, 0, snapZ);
-        keySun.position.set(
-          snapX + dayNight.keyLightDir.x * 72,
-          Math.max(12, dayNight.keyLightDir.y * 72),
-          snapZ + dayNight.keyLightDir.z * 72
-        );
-        // Outdoor practical lights are assigned from the 3-slot pool right before renderFrame()
+        // Keep shadow camera frustum locked to the last rasterized shadow map (synced together at render time)
+        if (!renderer.shadowMap.enabled) {
+          syncOutdoorKeySunPosition(game.px, game.pz);
+        }
+        // Outdoor practical lights are assigned from the smooth hysteresis pool right before renderFrame()
       } else {
         desertMotes.visible = false;
         xbox360Rig.applyIndoorRig(
@@ -14167,9 +14360,20 @@ export default function App() {
           game.px = vs.x;
           game.py = vs.y;
           game.pz = vs.z;
-          game.playerYaw = vs.yaw + Math.PI;
+          game.playerYaw = Math.atan2(Math.sin(vs.yaw + Math.PI), Math.cos(vs.yaw + Math.PI));
           game.stridePhase = 0;
+          localVelX = vs.vx;
+          localVelZ = vs.vz;
+          localMoveLocalX = 0;
+          localMoveLocalZ = 0;
+          localIsMoving = vs.speed > 0.35;
+          localIsCrouching = false;
         } else {
+          // Always sync body facing to look yaw in First-Person mode so remote peers see accurate orientation
+          if (game.firstPerson && !game.downed && !game.seatedSeatId) {
+            const fpYaw = game.camYaw + Math.PI;
+            game.playerYaw = Math.atan2(Math.sin(fpYaw), Math.cos(fpYaw));
+          }
           if (isMoving) {
             _vForward.set(-Math.sin(game.camYaw), 0, -Math.cos(game.camYaw));
             _vRight.set(Math.cos(game.camYaw), 0, -Math.sin(game.camYaw));
@@ -14182,12 +14386,20 @@ export default function App() {
             const cosY = Math.cos(game.playerYaw);
             moveLocalZ = dirX * sinY + dirZ * cosY;
             moveLocalX = -dirX * cosY + dirZ * sinY;
+            const prevPx = game.px;
+            const prevPz = game.pz;
             const nx = game.px + dirX * speed * dt;
             const nz = game.pz + dirZ * speed * dt;
 
             const [rx, rz] = resolveCollisions(game.zone, nx, nz);
             game.px = rx;
             game.pz = rz;
+            localVelX = dt > 0.0001 ? (rx - prevPx) / dt : 0;
+            localVelZ = dt > 0.0001 ? (rz - prevPz) / dt : 0;
+            localMoveLocalX = moveLocalX;
+            localMoveLocalZ = moveLocalZ;
+            localIsMoving = Math.hypot(localVelX, localVelZ) > 0.25;
+            localIsCrouching = isCrouching;
 
             if (!game.firstPerson && !game.downed && !game.seatedSeatId) {
               const isAimingNow = game.adsHeld || game.aimTimer > 0;
@@ -14195,12 +14407,18 @@ export default function App() {
                 // Strafe mode while aiming down sights or shooting: align body with crosshair
                 const targetYaw = game.camYaw + Math.PI;
                 const diff = Math.atan2(Math.sin(targetYaw - game.playerYaw), Math.cos(targetYaw - game.playerYaw));
-                game.playerYaw += diff * Math.min(1, dt * 16);
+                game.playerYaw = Math.atan2(
+                  Math.sin(game.playerYaw + diff * Math.min(1, dt * 16)),
+                  Math.cos(game.playerYaw + diff * Math.min(1, dt * 16))
+                );
               } else {
                 // Free third-person locomotion: character faces travel heading
                 const moveAngle = Math.atan2(dirX, dirZ);
                 const diff = Math.atan2(Math.sin(moveAngle - game.playerYaw), Math.cos(moveAngle - game.playerYaw));
-                game.playerYaw += diff * Math.min(1, dt * 13);
+                game.playerYaw = Math.atan2(
+                  Math.sin(game.playerYaw + diff * Math.min(1, dt * 13)),
+                  Math.cos(game.playerYaw + diff * Math.min(1, dt * 13))
+                );
 
                 // Camera smoothly pulls behind player's heading when moving
                 const isManualLooking =
@@ -14251,12 +14469,21 @@ export default function App() {
             game.stepTrigger = Math.sin(game.stridePhase) || 0.01;
           } else {
             game.stridePhase = 0;
+            localVelX = 0;
+            localVelZ = 0;
+            localMoveLocalX = 0;
+            localMoveLocalZ = 0;
+            localIsMoving = false;
+            localIsCrouching = isCrouching;
             if (!game.firstPerson && !game.downed && !game.seatedSeatId) {
               const isAimingNow = game.adsHeld || game.aimTimer > 0;
               if (isAimingNow) {
                 const targetYaw = game.camYaw + Math.PI;
                 const diff = Math.atan2(Math.sin(targetYaw - game.playerYaw), Math.cos(targetYaw - game.playerYaw));
-                game.playerYaw += diff * Math.min(1, dt * 16);
+                game.playerYaw = Math.atan2(
+                  Math.sin(game.playerYaw + diff * Math.min(1, dt * 16)),
+                  Math.cos(game.playerYaw + diff * Math.min(1, dt * 16))
+                );
               }
             }
           }
@@ -15121,25 +15348,23 @@ export default function App() {
         camera.updateProjectionMatrix();
       }
 
-      // Smoothly interpolate & animate connected remote players in the same zone
+      // Dedicated 20 Hz local player sync (decoupled from slow 280-500ms HUD flush)
+      mpSyncAccumulator += dt;
+      if (startedRef.current && !game.paused && mpSyncAccumulator >= 0.05) {
+        mpSyncAccumulator = 0;
+        mpClient.sendUpdate(getLocalSyncSnap());
+      }
+
+      // Smoothly interpolate, ground, orient & animate connected remote players in the same zone
       remoteActors.forEach((entry) => {
         const sameZone = entry.state.zone === game.zone;
         entry.rig.group.visible = sameZone;
         if (!sameZone) {
           if (entry.vehicleLandspeeder) entry.vehicleLandspeeder.group.visible = false;
           if (entry.vehicleSwoop) entry.vehicleSwoop.group.visible = false;
+          if (entry.companion) entry.companion.group.visible = false;
           return;
         }
-        const k = 1 - Math.exp(-12 * dt);
-        entry.rx += (entry.state.x - entry.rx) * k;
-        entry.ry += (entry.state.y - entry.ry) * k;
-        entry.rz += (entry.state.z - entry.rz) * k;
-        let yawDiff = entry.state.yaw - entry.ryaw;
-        while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
-        while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
-        entry.ryaw += yawDiff * k;
-        entry.rig.group.position.set(entry.rx, entry.ry, entry.rz);
-        entry.rig.group.rotation.y = entry.ryaw;
 
         const r = entry.rig;
         const isRemoteSeated = Boolean(entry.state.seatId && game.zone === 'mos_espa');
@@ -15147,6 +15372,106 @@ export default function App() {
         const isRemoteMounted =
           !isRemoteSeated && !isRemoteDowned && game.zone === 'jundland' && Boolean(entry.state.vehicleMounted);
         const remoteKind: VehicleKind = entry.state.vehicleKind === 'swoop' ? 'swoop' : 'landspeeder';
+        const isRemoteCrouching =
+          !isRemoteSeated && !isRemoteDowned && !isRemoteMounted && Boolean(entry.state.crouching);
+        const isRemoteAds =
+          !isRemoteSeated && !isRemoteDowned && !isRemoteMounted && Boolean(entry.state.ads);
+        const isRemoteFiring =
+          !isRemoteSeated && !isRemoteDowned && !isRemoteMounted && Boolean(entry.state.firing);
+        const isRemoteAiming =
+          !isRemoteSeated && !isRemoteDowned && !isRemoteMounted && Boolean(entry.state.gunDrawn || isRemoteAds);
+
+        // Velocity-assisted dead reckoning (clamped so stale packets never overshoot)
+        const prevRx = entry.rx;
+        const prevRz = entry.rz;
+        const ageSec = Math.max(0, (nowMs - entry.lastPacketAtMs) / 1000);
+        const leadSec =
+          !isRemoteSeated && !isRemoteDowned && (entry.state.moving || isRemoteMounted) && ageSec < 0.25
+            ? Math.min(0.11, ageSec)
+            : 0;
+        const targetX = entry.state.x + entry.vx * leadSec;
+        const targetZ = entry.state.z + entry.vz * leadSec;
+
+        const kPos = 1 - Math.exp(-15 * dt);
+        const kYaw = 1 - Math.exp(-16 * dt);
+        if (Math.hypot(targetX - entry.rx, targetZ - entry.rz) > 12) {
+          entry.rx = targetX;
+          entry.rz = targetZ;
+          entry.ry = entry.state.y;
+          entry.visualSpeed = 0;
+        } else {
+          entry.rx += (targetX - entry.rx) * kPos;
+          entry.rz += (targetZ - entry.rz) * kPos;
+          if (!isRemoteSeated && !isRemoteMounted) {
+            const groundY = getGroundHeight(game.zone, entry.rx, entry.rz, entry.ry);
+            const desiredY = Math.abs(groundY - entry.state.y) <= 0.9 ? groundY : entry.state.y;
+            entry.ry += (desiredY - entry.ry) * kPos;
+          } else {
+            entry.ry += (entry.state.y - entry.ry) * kPos;
+          }
+        }
+
+        // Measure actual visual displacement so legs & GLB clips never skate
+        const stepDx = entry.rx - prevRx;
+        const stepDz = entry.rz - prevRz;
+        const stepDist = Math.hypot(stepDx, stepDz);
+        const rawSpeed = dt > 0.0001 ? stepDist / dt : 0;
+        entry.visualSpeed = THREE.MathUtils.damp(
+          entry.visualSpeed,
+          !isRemoteSeated && !isRemoteDowned && !isRemoteMounted ? Math.min(rawSpeed, 9.5) : 0,
+          12,
+          dt
+        );
+        const visuallyMoving =
+          !isRemoteSeated && !isRemoteDowned && !isRemoteMounted && entry.visualSpeed > 0.22;
+
+        // Smooth shortest-arc facing orientation (with legacy fallback if peer doesn't send moveLocal)
+        let desiredYaw = Math.atan2(Math.sin(entry.state.yaw), Math.cos(entry.state.yaw));
+        if (
+          visuallyMoving &&
+          !isRemoteAiming &&
+          entry.state.moveLocalX === undefined &&
+          stepDist > 0.002 &&
+          entry.visualSpeed > 0.65
+        ) {
+          desiredYaw = Math.atan2(stepDx, stepDz);
+        }
+        const yawDiff = Math.atan2(Math.sin(desiredYaw - entry.ryaw), Math.cos(desiredYaw - entry.ryaw));
+        entry.ryaw = Math.atan2(
+          Math.sin(entry.ryaw + yawDiff * kYaw),
+          Math.cos(entry.ryaw + yawDiff * kYaw)
+        );
+
+        // Compute directional strafe vector in remote character's local space (matches local player convention)
+        let remoteMoveLocalX = entry.state.moveLocalX ?? 0;
+        let remoteMoveLocalZ = entry.state.moveLocalZ ?? (visuallyMoving ? 1 : 0);
+        if (visuallyMoving && stepDist > 0.0008) {
+          const dirX = stepDx / stepDist;
+          const dirZ = stepDz / stepDist;
+          const rSinY = Math.sin(entry.ryaw);
+          const rCosY = Math.cos(entry.ryaw);
+          remoteMoveLocalZ = dirX * rSinY + dirZ * rCosY;
+          remoteMoveLocalX = -dirX * rCosY + dirZ * rSinY;
+        } else if (!visuallyMoving) {
+          remoteMoveLocalX = 0;
+          remoteMoveLocalZ = 0;
+        }
+
+        const isRemoteSprinting =
+          visuallyMoving &&
+          !isRemoteCrouching &&
+          (Boolean(entry.state.sprinting) || entry.visualSpeed > 3.9);
+
+        entry.drawBlend = THREE.MathUtils.damp(entry.drawBlend, isRemoteAiming ? 1 : 0, 12, dt);
+        entry.aimBlend = THREE.MathUtils.damp(
+          entry.aimBlend,
+          isRemoteAds || isRemoteFiring ? 1 : 0,
+          14,
+          dt
+        );
+
+        entry.rig.group.position.set(entry.rx, entry.ry, entry.rz);
+        entry.rig.group.rotation.y = entry.ryaw;
 
         if (isRemoteMounted) {
           if (entry.downedBeacon) entry.downedBeacon.group.visible = false;
@@ -15195,6 +15520,7 @@ export default function App() {
           r.torso.position.y = 0.86;
           r.torso.rotation.set(remoteKind === 'swoop' ? 0.24 : 0.06, 0, 0);
           r.head.rotation.set(0, 0, 0);
+          if (r.coatTail) r.coatTail.rotation.x = 0.42 + Math.sin(elapsed * 14) * 0.06;
           entry.nameplate.sprite.position.y = 2.08;
           entry.activeEmote = null;
         } else {
@@ -15245,6 +15571,7 @@ export default function App() {
           r.torso.position.y = 0.78;
           r.torso.rotation.set(0.32, 0, 0);
           r.head.rotation.set(0.32, Math.sin(elapsed * 1.4) * 0.08, 0);
+          if (r.coatTail) r.coatTail.rotation.x = 0.36;
           entry.activeEmote = null;
           if (!entry.downedBeacon) {
             entry.downedBeacon = buildDownedBeaconMesh();
@@ -15256,34 +15583,95 @@ export default function App() {
         } else {
           if (entry.downedBeacon) entry.downedBeacon.group.visible = false;
           r.blobShadow.visible = true;
-          entry.nameplate.sprite.position.y = 2.15;
-          r.torso.position.y = 0.88;
-          r.torso.rotation.set(0, 0, 0);
-          r.head.rotation.set(0, 0, 0);
-          r.leftArm.rotation.set(0, 0, 0);
-          r.rightArm.rotation.set(0, 0, 0);
-          if (r.leftForearm) r.leftForearm.rotation.set(-0.22, 0, 0);
-          if (r.rightForearm) r.rightForearm.rotation.set(-0.26, 0, 0);
-          if (entry.state.moving) {
+          entry.nameplate.sprite.position.y = isRemoteCrouching ? 1.82 : 2.15;
+          const idleBreath = Math.sin(elapsed * 2.4 + entry.rx) * 0.014;
+          const dB = entry.drawBlend;
+          const aB = entry.aimBlend;
+
+          if (visuallyMoving) {
             entry.activeEmote = null;
-            entry.stride += dt * (entry.state.sprinting ? 14 : 9.6);
+            const strideDir = remoteMoveLocalZ < -0.25 ? -1 : 1;
+            const strideRate = THREE.MathUtils.clamp(entry.visualSpeed * 2.3, 4.2, 11.4);
+            entry.stride += dt * strideRate * strideDir;
             const ph = entry.stride;
-            const amp = entry.state.sprinting ? 0.68 : 0.52;
-            r.leftLeg.rotation.x = -Math.sin(ph) * amp;
-            r.rightLeg.rotation.x = Math.sin(ph) * amp;
-            if (r.leftShin) r.leftShin.rotation.x = Math.max(0, -Math.sin(ph - 0.8)) * 0.85;
-            if (r.rightShin) r.rightShin.rotation.x = Math.max(0, Math.sin(ph - 0.8)) * 0.85;
-            r.leftArm.rotation.x = Math.sin(ph) * 0.54;
-            r.rightArm.rotation.x = entry.state.gunDrawn ? -0.42 : -Math.sin(ph) * 0.54;
+            const speedNorm = THREE.MathUtils.clamp(entry.visualSpeed / 4.7, 0.35, 1.0);
+            const strideAmp = (isRemoteSprinting ? 0.72 : isRemoteCrouching ? 0.42 : 0.56) * speedNorm;
+            const kneeMax = (isRemoteSprinting ? 1.02 : 0.86) * speedNorm;
+
+            r.leftLeg.rotation.x = -Math.sin(ph) * strideAmp + (isRemoteCrouching ? -0.35 : 0);
+            r.rightLeg.rotation.x = Math.sin(ph) * strideAmp + (isRemoteCrouching ? -0.35 : 0);
+            if (r.leftShin) {
+              r.leftShin.rotation.x =
+                Math.max(0, -Math.sin(ph - 0.8)) * kneeMax + (isRemoteCrouching ? 0.55 : 0);
+            }
+            if (r.rightShin) {
+              r.rightShin.rotation.x =
+                Math.max(0, Math.sin(ph - 0.8)) * kneeMax + (isRemoteCrouching ? 0.55 : 0);
+            }
+
+            const strideLeftArm = Math.sin(ph) * 0.6 * speedNorm;
+            const strideLeftFore = -0.46 - Math.max(0, -Math.sin(ph)) * 0.26 * speedNorm;
+            const strideRightArm = -Math.sin(ph) * 0.6 * speedNorm;
+            const strideRightFore = -0.5 - Math.max(0, Math.sin(ph)) * 0.26 * speedNorm;
+
+            const rArmReady = isRemoteSprinting ? -0.42 : -0.28;
+            const rForeReady = isRemoteSprinting ? -0.92 : -0.78;
+            const rArmAim = -Math.PI * 0.5;
+            const rForeAim = -0.06;
+            const rArmTarget = THREE.MathUtils.lerp(rArmReady, rArmAim, aB);
+            const rForeTarget = THREE.MathUtils.lerp(rForeReady, rForeAim, aB);
+
+            r.rightArm.rotation.x = THREE.MathUtils.lerp(strideRightArm, rArmTarget, dB);
+            r.rightArm.rotation.y = THREE.MathUtils.lerp(0, -0.08, aB);
+            r.rightArm.rotation.z = THREE.MathUtils.lerp(0, 0.08, dB);
+            if (r.rightForearm) {
+              r.rightForearm.rotation.x = THREE.MathUtils.lerp(strideRightFore, rForeTarget, dB);
+            }
+            r.leftArm.rotation.set(strideLeftArm, 0, 0);
+            if (r.leftForearm) r.leftForearm.rotation.set(strideLeftFore, 0, 0);
+
+            if (r.coatTail) {
+              r.coatTail.rotation.x =
+                (isRemoteSprinting ? 0.46 : 0.26) * speedNorm + Math.sin(ph * 2 - 0.6) * 0.09;
+            }
+            r.torso.position.y =
+              (isRemoteCrouching ? 0.72 : 0.88) +
+              Math.abs(Math.cos(ph)) * (isRemoteSprinting ? 0.064 : 0.044) * speedNorm;
+            r.torso.rotation.x =
+              (isRemoteCrouching ? 0.22 : isRemoteSprinting ? 0.19 : 0.09) * speedNorm;
+            r.torso.rotation.y = Math.sin(ph) * 0.1 * speedNorm + aB * -0.14;
+            r.torso.rotation.z = Math.sin(ph) * 0.038 * speedNorm;
+            r.head.rotation.set(0, 0, 0);
           } else {
             entry.stride = 0;
-            r.leftLeg.rotation.x *= 0.85;
-            r.rightLeg.rotation.x *= 0.85;
-            if (r.leftShin) r.leftShin.rotation.x = 0.04;
-            if (r.rightShin) r.rightShin.rotation.x = 0.04;
-            r.leftArm.rotation.x = Math.sin(elapsed * 1.8) * 0.04;
-            r.rightArm.rotation.x = entry.state.gunDrawn ? -0.42 : -Math.sin(elapsed * 1.8) * 0.04;
-            if (entry.state.gunDrawn) {
+            const dampIdle = 1 - Math.exp(-10 * dt);
+            const crouchLeg = isRemoteCrouching ? -0.45 : 0;
+            const crouchShin = isRemoteCrouching ? 0.75 : 0.04;
+            r.leftLeg.rotation.x += (crouchLeg - r.leftLeg.rotation.x) * dampIdle;
+            r.rightLeg.rotation.x += (crouchLeg - r.rightLeg.rotation.x) * dampIdle;
+            if (r.leftShin) r.leftShin.rotation.x += (crouchShin - r.leftShin.rotation.x) * dampIdle;
+            if (r.rightShin) r.rightShin.rotation.x += (crouchShin - r.rightShin.rotation.x) * dampIdle;
+
+            const idleLeftArm = Math.sin(elapsed * 1.8) * 0.04;
+            const idleRightArm = -Math.sin(elapsed * 1.8) * 0.04;
+            const rArmTarget = THREE.MathUtils.lerp(-0.28, -Math.PI * 0.5, aB);
+            const rForeTarget = THREE.MathUtils.lerp(-0.78, -0.06, aB);
+            r.leftArm.rotation.set(idleLeftArm, 0, 0);
+            if (r.leftForearm) r.leftForearm.rotation.set(-0.22, 0, 0);
+            r.rightArm.rotation.x = THREE.MathUtils.lerp(idleRightArm, rArmTarget, dB);
+            r.rightArm.rotation.y = THREE.MathUtils.lerp(0, -0.08, aB);
+            r.rightArm.rotation.z = THREE.MathUtils.lerp(0, 0.08, dB);
+            if (r.rightForearm) {
+              r.rightForearm.rotation.x = THREE.MathUtils.lerp(-0.26, rForeTarget, dB);
+            }
+            if (r.coatTail) {
+              r.coatTail.rotation.x = 0.04 + Math.sin(elapsed * 2.1) * 0.03;
+            }
+            r.torso.position.y = (isRemoteCrouching ? 0.72 : 0.88) + idleBreath;
+            r.torso.rotation.set(isRemoteCrouching ? 0.2 : 0, Math.sin(elapsed * 1.1) * 0.015 + aB * -0.14, 0);
+            r.head.rotation.set(0, 0, 0);
+
+            if (isRemoteAiming) {
               entry.activeEmote = null;
             } else if (entry.activeEmote) {
               const nowSec = nowMs / 1000;
@@ -15299,21 +15687,25 @@ export default function App() {
         if (entry.glbInst) {
           r.blobShadow.visible = false;
           entry.glbInst.blobShadow.visible = !isRemoteSeated && !isRemoteMounted;
-          const remoteSpeed =
-            entry.state.moving && !isRemoteSeated && !isRemoteDowned && !isRemoteMounted
-              ? entry.state.sprinting
-                ? 7.2
-                : 4.5
-              : 0;
+          // Offset GLB model back up to ground height when downed death clip plays inside lowered rig
+          entry.glbInst.group.position.y =
+            isRemoteDowned && !isRemoteMounted && entry.glbInst.actions.death ? 0.36 : 0;
+          const animSpeed = visuallyMoving ? entry.visualSpeed : 0;
           entry.glbInst.updateAnimation(
             dt,
             elapsed,
-            remoteSpeed,
-            Boolean(entry.state.sprinting) && !isRemoteMounted,
-            Boolean(entry.state.gunDrawn) && !isRemoteSeated && !isRemoteDowned && !isRemoteMounted,
+            animSpeed,
+            isRemoteSprinting,
+            isRemoteAiming,
             false,
-            false,
-            { downed: isRemoteDowned && !isRemoteMounted }
+            isRemoteFiring,
+            {
+              crouching: isRemoteCrouching,
+              downed: isRemoteDowned && !isRemoteMounted,
+              ads: isRemoteAds,
+              moveLocalX: remoteMoveLocalX,
+              moveLocalZ: remoteMoveLocalZ,
+            }
           );
           if (entry.glbBlaster) {
             const remoteActiveRole = entry.glbInst.activeRole;
@@ -15321,7 +15713,7 @@ export default function App() {
               !isRemoteSeated &&
               !isRemoteDowned &&
               !isRemoteMounted &&
-              (Boolean(entry.state.gunDrawn) ||
+              (isRemoteAiming ||
                 Boolean(remoteActiveRole && remoteActiveRole !== 'talk' && remoteActiveRole !== 'death') ||
                 (!remoteActiveRole && Boolean(entry.glbInst.actions.idle)));
             entry.glbBlaster.group.visible = remoteRifleVisible;
@@ -17183,8 +17575,7 @@ export default function App() {
           });
         }
 
-        // Broadcast local state to WebSocket room & include remote player markers
-        mpClient.sendUpdate(getLocalSyncSnap());
+        // Include remote player markers on radar (network sync runs in dedicated 20 Hz loop)
         remoteActors.forEach((entry) => {
           if (entry.state.zone !== game.zone) return;
           const isDown = Boolean(entry.state.downed || entry.state.hp <= 0);
@@ -17443,6 +17834,7 @@ export default function App() {
         if (broadcastAccumulator >= effectiveBroadcastInterval) {
           const stepDt = Math.min(0.1, Math.max(dt, broadcastAccumulator));
           broadcastAccumulator = 0;
+          const prevShadowNeedsUpdate = renderer.shadowMap.needsUpdate;
           try {
             podraceCtrl.updateBroadcastCamera(broadcastCam, stepDt, elapsed);
             if (isOutdoorZone) dynamicSky.update(dayNight, broadcastCam.position, elapsed);
@@ -17456,28 +17848,42 @@ export default function App() {
           } finally {
             podraceCtrl.setScreensVisible(true);
             renderer.setRenderTarget(null);
+            renderer.shadowMap.needsUpdate = prevShadowNeedsUpdate;
           }
         }
       } else {
         broadcastAccumulator = effectiveBroadcastInterval;
       }
 
-      // 1. Center dynamic sky dome on main camera & only re-rasterize shadows when moved or on adaptive cadence
+      // 1. Center dynamic sky dome on main camera & sync shadow camera atomically with shadow rasterization
       if (isOutdoorZone) {
         dynamicSky.update(dayNight, camera.position, elapsed);
-        updatePooledOutdoorLights(game.zone, camera.position, dayNight.practicalBoost);
+        _outdoorFocusPos.set(game.px, game.py + 1.4, game.pz);
+        updatePooledOutdoorLights(game.zone, _outdoorFocusPos, dayNight.practicalBoost, dt, false);
         if (renderer.shadowMap.enabled) {
           const sx = Math.round(game.px / activeTexelWorldSize) * activeTexelWorldSize;
           const sz = Math.round(game.pz / activeTexelWorldSize) * activeTexelWorldSize;
           const movedDist = Math.hypot(sx - lastShadowSnapX, sz - lastShadowSnapZ);
           const shadowMoveThresh =
-            perfCfg.tier === 'high' ? 3.0 : perfCfg.tier === 'balanced' ? 4.5 : 6.5;
-          const shadowTimeThresh =
-            perfCfg.tier === 'high' ? 1.2 : perfCfg.tier === 'balanced' ? 1.6 : 2.2;
-          if (movedDist >= shadowMoveThresh || elapsed - lastShadowUpdateSec >= shadowTimeThresh) {
+            perfCfg.tier === 'high' ? 1.8 : perfCfg.tier === 'balanced' ? 2.6 : 3.8;
+          const shadowTimeThresh = isMoving
+            ? perfCfg.tier === 'high'
+              ? 0.35
+              : perfCfg.tier === 'balanced'
+              ? 0.5
+              : 0.75
+            : perfCfg.tier === 'high'
+            ? 1.0
+            : perfCfg.tier === 'balanced'
+            ? 1.35
+            : 1.8;
+          if (
+            renderer.shadowMap.needsUpdate ||
+            movedDist >= shadowMoveThresh ||
+            elapsed - lastShadowUpdateSec >= shadowTimeThresh
+          ) {
+            syncOutdoorKeySunPosition(game.px, game.pz);
             renderer.shadowMap.needsUpdate = true;
-            lastShadowSnapX = sx;
-            lastShadowSnapZ = sz;
             lastShadowUpdateSec = elapsed;
           }
         }

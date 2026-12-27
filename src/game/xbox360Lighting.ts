@@ -106,8 +106,8 @@ export function createXbox360LightingRig(
       ? 'low'
       : qualityTier ?? (isTouchDevice ? 'medium' : 'high');
 
-    const desiredType =
-      enabled && effectiveTier !== 'low' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    // Keep PCFSoftShadowMap consistent when enabled so adaptive perf tiers never visibly switch shadow quality
+    const desiredType = enabled ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     const desiredSize = isSoftwareGl
       ? 512
       : !enabled
@@ -116,9 +116,9 @@ export function createXbox360LightingRig(
       ? 2048
       : effectiveTier === 'medium'
       ? 1024
-      : 512;
-    const desiredExtent = enabled ? (effectiveTier === 'low' ? 24 : 28) : 28;
-    const desiredRadius = enabled ? (effectiveTier === 'high' ? 1.8 : 1.35) : 1.0;
+      : 1024;
+    const desiredExtent = isSoftwareGl ? 28 : isTouchDevice ? 32 : 38;
+    const desiredRadius = enabled ? (effectiveTier === 'high' ? 1.85 : 1.5) : 1.0;
 
     let changed = false;
     if (r.shadowMap.type !== desiredType) {
@@ -138,12 +138,14 @@ export function createXbox360LightingRig(
       keySun.shadow.camera.right = desiredExtent;
       keySun.shadow.camera.top = desiredExtent;
       keySun.shadow.camera.bottom = -desiredExtent;
+      keySun.shadow.camera.near = 2;
+      keySun.shadow.camera.far = 190;
       keySun.shadow.camera.updateProjectionMatrix();
       changed = true;
     }
     keySun.shadow.radius = desiredRadius;
-    keySun.shadow.bias = enabled ? -0.00022 : -0.00026;
-    keySun.shadow.normalBias = enabled ? 0.032 : 0.04;
+    keySun.shadow.bias = enabled ? -0.00024 : -0.00028;
+    keySun.shadow.normalBias = enabled ? 0.036 : 0.042;
     if (changed) {
       r.shadowMap.needsUpdate = true;
     }
@@ -177,39 +179,43 @@ export function createXbox360LightingRig(
 
     const n = dayNight.nightFactor;
     const isGoldenHour = Math.max(0, 1 - Math.abs(dayNight.sun1Dir.y - 0.18) / 0.36) * (1 - n);
+    const goldenBlend = THREE.MathUtils.smoothstep(isGoldenHour, 0.04, 0.65);
 
-    // 1. Natural sky-to-rust-canyon-sand hemisphere bounce (keeps shadows warm-earthy & slate, never black)
-    _tmpSky.copy(dayNight.hemiSkyColor).lerp(_zenithSlate, 0.34 * (1 - n)).lerp(_moonZenith, n * 0.28);
-    _tmpGround.copy(_rustBounce).lerp(_nightGround, n * 0.85);
+    // 1. Natural sky-to-rust-canyon-sand hemisphere bounce (keeps shadows warm-earthy & legible, never crushed)
+    _tmpSky.copy(dayNight.hemiSkyColor).lerp(_zenithSlate, 0.28 * (1 - n)).lerp(_moonZenith, n * 0.26);
+    _tmpGround.copy(_rustBounce).lerp(_nightGround, n * 0.82);
     hemiLight.color.copy(_tmpSky);
     hemiLight.groundColor.copy(_tmpGround);
-    hemiLight.intensity = THREE.MathUtils.lerp(0.96, 0.90, n) + isGoldenHour * 0.08;
+    hemiLight.intensity = THREE.MathUtils.lerp(1.06, 0.94, n) + goldenBlend * 0.08;
 
-    // 2. Gentle cool opposite horizon fill for legible sculpted rock & street props
-    _tmpFill.copy(dayNight.fillColor).lerp(_coolFill, 0.42 - n * 0.16);
+    // 2. Gentle cool opposite horizon fill for legible sculpted rock, sandstone & street props
+    _tmpFill.copy(dayNight.fillColor).lerp(_coolFill, 0.38 - n * 0.14);
     fillLight.color.copy(_tmpFill);
-    fillLight.intensity = THREE.MathUtils.lerp(0.42, 0.50, n);
+    fillLight.intensity = THREE.MathUtils.lerp(0.48, 0.52, n);
 
-    // 3. Restrained warm natural key sun / crisp silver-blue moonlight at night
+    // 3. Smooth warm natural key sun / crisp silver-blue moonlight at night (no hard color snaps)
+    _tmpRim.copy(_warmApricot).lerp(_goldenAmber, goldenBlend);
     _tmpSun
       .copy(dayNight.sunColor)
-      .lerp(isGoldenHour > 0.15 ? _goldenAmber : _warmApricot, (0.22 + isGoldenHour * 0.32) * (1 - n * 0.85));
+      .lerp(_tmpRim, (0.20 + goldenBlend * 0.28) * (1 - n * 0.85));
     keySun.color.copy(_tmpSun);
-    keySun.intensity = THREE.MathUtils.lerp(2.42, 1.32, n) + isGoldenHour * 0.16;
+    // Respect smooth twilight crossover dip from dayNight.sunIntensity while maintaining rich daylight punch
+    const intensityRatio = THREE.MathUtils.clamp(dayNight.sunIntensity / 2.55, 0.42, 1.18);
+    keySun.intensity = THREE.MathUtils.lerp(2.58, 1.38, n) * THREE.MathUtils.lerp(1, intensityRatio, 0.35) + goldenBlend * 0.14;
 
-    // 4. Subtle edge separation (keeps silhouettes crisp in moonlit city alleys without glowing halos)
+    // 4. Subtle edge separation (keeps silhouettes crisp in sunlit streets & moonlit alleys without halos)
     cam.getWorldDirection(_camForward);
     _rimDir.copy(dayNight.keyLightDir).negate();
     _rimDir.y = 0.5;
     _rimDir.normalize();
     rimLight.target.position.copy(cam.position).addScaledVector(_camForward, 8);
     rimLight.position.copy(rimLight.target.position).addScaledVector(_rimDir, 30);
-    _tmpRim.copy(_warmApricot).lerp(_goldenAmber, isGoldenHour * 0.5).lerp(_moonRim, n);
+    _tmpRim.copy(_warmApricot).lerp(_goldenAmber, goldenBlend * 0.5).lerp(_moonRim, n);
     rimLight.color.copy(_tmpRim);
-    rimLight.intensity = THREE.MathUtils.lerp(0.14, 0.18, n);
+    rimLight.intensity = THREE.MathUtils.lerp(0.16, 0.20, n);
 
     // 5. Restrained natural filmic exposure with gentle night boost so dark alleys stay legible
-    r.toneMappingExposure = THREE.MathUtils.clamp(0.98 + isGoldenHour * 0.05 + n * 0.16, 0.94, 1.16);
+    r.toneMappingExposure = THREE.MathUtils.clamp(1.02 + goldenBlend * 0.04 + n * 0.14, 0.96, 1.18);
   }
 
   function applyIndoorRig(

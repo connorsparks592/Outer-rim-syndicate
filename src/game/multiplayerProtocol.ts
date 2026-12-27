@@ -107,6 +107,11 @@ function clampFinite(val: unknown, fallback: number, min: number, max: number): 
   return Math.max(min, Math.min(max, val));
 }
 
+export function wrapAngleRadians(val: unknown, fallback = 0): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.atan2(Math.sin(val), Math.cos(val));
+}
+
 export interface RemotePlayerState {
   id: string;
   name: string;
@@ -116,9 +121,16 @@ export interface RemotePlayerState {
   y: number;
   z: number;
   yaw: number;
+  vx?: number;
+  vz?: number;
+  moveLocalX?: number;
+  moveLocalZ?: number;
   moving: boolean;
   sprinting: boolean;
+  crouching?: boolean;
   gunDrawn: boolean;
+  ads?: boolean;
+  firing?: boolean;
   hp: number;
   maxHp: number;
   downed?: boolean;
@@ -172,9 +184,16 @@ export type ClientMessage =
         y?: number;
         z?: number;
         yaw?: number;
+        vx?: number;
+        vz?: number;
+        moveLocalX?: number;
+        moveLocalZ?: number;
         moving?: boolean;
         sprinting?: boolean;
+        crouching?: boolean;
         gunDrawn?: boolean;
+        ads?: boolean;
+        firing?: boolean;
         hp?: number;
         maxHp?: number;
         downed?: boolean;
@@ -686,10 +705,17 @@ export class RoomRegistry {
       x: clampFinite(initial.x, 0, -1000, 1000),
       y: clampFinite(initial.y, 0, -50, 200),
       z: clampFinite(initial.z, 5.5, -1000, 1000),
-      yaw: clampFinite(initial.yaw, Math.PI, -Math.PI * 4, Math.PI * 4),
+      yaw: wrapAngleRadians(initial.yaw, Math.PI),
+      vx: clampFinite(initial.vx, 0, -40, 40),
+      vz: clampFinite(initial.vz, 0, -40, 40),
+      moveLocalX: clampFinite(initial.moveLocalX, 0, -1, 1),
+      moveLocalZ: clampFinite(initial.moveLocalZ, 0, -1, 1),
       moving: Boolean(initial.moving),
       sprinting: Boolean(initial.sprinting),
+      crouching: Boolean(initial.crouching),
       gunDrawn: Boolean(initial.gunDrawn),
+      ads: Boolean(initial.ads),
+      firing: Boolean(initial.firing),
       hp: Math.round(clampFinite(initial.hp, maxHp, 0, maxHp)),
       maxHp,
       downed: Boolean(initial.downed),
@@ -903,10 +929,17 @@ export class RoomRegistry {
     if (patch.x !== undefined) current.x = clampFinite(patch.x, current.x, -1000, 1000);
     if (patch.y !== undefined) current.y = clampFinite(patch.y, current.y, -50, 200);
     if (patch.z !== undefined) current.z = clampFinite(patch.z, current.z, -1000, 1000);
-    if (patch.yaw !== undefined) current.yaw = clampFinite(patch.yaw, current.yaw, -Math.PI * 4, Math.PI * 4);
+    if (patch.yaw !== undefined) current.yaw = wrapAngleRadians(patch.yaw, current.yaw);
+    if (patch.vx !== undefined) current.vx = clampFinite(patch.vx, 0, -40, 40);
+    if (patch.vz !== undefined) current.vz = clampFinite(patch.vz, 0, -40, 40);
+    if (patch.moveLocalX !== undefined) current.moveLocalX = clampFinite(patch.moveLocalX, 0, -1, 1);
+    if (patch.moveLocalZ !== undefined) current.moveLocalZ = clampFinite(patch.moveLocalZ, 0, -1, 1);
     if (patch.moving !== undefined) current.moving = Boolean(patch.moving);
     if (patch.sprinting !== undefined) current.sprinting = Boolean(patch.sprinting);
+    if (patch.crouching !== undefined) current.crouching = Boolean(patch.crouching);
     if (patch.gunDrawn !== undefined) current.gunDrawn = Boolean(patch.gunDrawn);
+    if (patch.ads !== undefined) current.ads = Boolean(patch.ads);
+    if (patch.firing !== undefined) current.firing = Boolean(patch.firing);
     if (patch.maxHp !== undefined) current.maxHp = Math.round(clampFinite(patch.maxHp, current.maxHp, 1, 500));
     if (patch.hp !== undefined) current.hp = Math.round(clampFinite(patch.hp, current.hp, 0, current.maxHp));
     if (patch.downed !== undefined) current.downed = Boolean(patch.downed);
@@ -922,6 +955,22 @@ export class RoomRegistry {
     current.updatedAt = now;
 
     return { roomCode, player: { ...current } };
+  }
+
+  public setRoomDayTime(rawRoomCode: string, dayTime: number): void {
+    if (!Number.isFinite(dayTime)) return;
+    const room = this.rooms.get(normalizeRoomCode(rawRoomCode));
+    if (!room) return;
+    room.sim.dayTime = ((dayTime % 1) + 1) % 1;
+  }
+
+  public hasPlayerInZone(rawRoomCode: string, zone: SyncZoneId): boolean {
+    const room = this.rooms.get(normalizeRoomCode(rawRoomCode));
+    if (!room) return false;
+    for (const p of room.players.values()) {
+      if (p.zone === zone) return true;
+    }
+    return false;
   }
 
   public claimSeat(

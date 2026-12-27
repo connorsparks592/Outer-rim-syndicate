@@ -18,8 +18,10 @@ import {
   normalizeRoomCode,
   routeHostClientMessage,
   sanitizeDisplayName,
+  wrapAngleRadians,
   type ServerMessage,
 } from './multiplayerProtocol.ts';
+import { computeDayNightState, createDayNightState } from './dayNight.ts';
 import {
   applyRadialDeadzone,
   createGamepadEdgeState,
@@ -1170,3 +1172,77 @@ test('1400m Jundland Wastes terrain, taxi stops, landmarks, and geology stay gro
   const northY = getJundlandTerrainHeight(JUNDLAND_NORTH_GATE_POS.x, JUNDLAND_NORTH_GATE_POS.z);
   assert.ok(Number.isFinite(northY));
 });
+
+test('wrapAngleRadians and RoomRegistry preserve unbounded yaw turns and locomotion telemetry', () => {
+  // Multi-turn yaw values (> 4*PI) must wrap cleanly into [-PI, PI] without clamping/locking
+  const wrappedPos = wrapAngleRadians(Math.PI * 5 + 0.35);
+  assert.ok(Math.abs(wrappedPos - (-Math.PI + 0.35)) < 1e-6);
+  const wrappedNeg = wrapAngleRadians(-Math.PI * 6 - 0.25);
+  assert.ok(Math.abs(wrappedNeg - (-0.25)) < 1e-6);
+  assert.equal(wrapAngleRadians(Number.NaN, 0.5), 0.5);
+
+  const reg = new RoomRegistry();
+  reg.joinRoom('p1', 'SYNC01', {
+    name: 'Wedge',
+    classId: 'shadow_scout',
+    zone: 'spaceport',
+    yaw: Math.PI * 6 + 0.75,
+  });
+  const initP1 = reg.getRoomPlayers('SYNC01')[0];
+  assert.ok(Math.abs(initP1.yaw - 0.75) < 1e-6);
+
+  // Room dayTime seeding & zone presence helper
+  reg.setRoomDayTime('SYNC01', 0.42);
+  const stepped = reg.stepRooms(0, 1000).find((r) => r.roomCode === 'SYNC01');
+  assert.ok(stepped && Math.abs(stepped.snapshot.dayTime - 0.42) < 1e-6);
+  assert.equal(reg.hasPlayerInZone('SYNC01', 'spaceport'), true);
+  assert.equal(reg.hasPlayerInZone('SYNC01', 'mos_espa'), false);
+
+  const upd = reg.updatePlayer('p1', {
+    yaw: -Math.PI * 7 + 0.4,
+    vx: 2.4,
+    vz: -3.1,
+    moveLocalX: -0.6,
+    moveLocalZ: 0.8,
+    moving: true,
+    sprinting: false,
+    crouching: true,
+    gunDrawn: true,
+    ads: true,
+    firing: true,
+  });
+  assert.ok(upd);
+  assert.ok(Math.abs(upd.player.yaw - (-Math.PI + 0.4)) < 1e-6);
+  assert.equal(upd.player.vx, 2.4);
+  assert.equal(upd.player.vz, -3.1);
+  assert.equal(upd.player.moveLocalX, -0.6);
+  assert.equal(upd.player.moveLocalZ, 0.8);
+  assert.equal(upd.player.crouching, true);
+  assert.equal(upd.player.ads, true);
+  assert.equal(upd.player.firing, true);
+});
+
+test('computeDayNightState transitions keyLightDir smoothly across sunrise and sunset twilight', () => {
+  const prev = createDayNightState();
+  const curr = createDayNightState();
+  const steps = 720; // 2-minute intervals across full 24h cycle
+  computeDayNightState(0, prev);
+  let maxAngleStepDeg = 0;
+
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    computeDayNightState(t, curr);
+    const dot = Math.max(-1, Math.min(1, prev.keyLightDir.dot(curr.keyLightDir)));
+    const stepDeg = (Math.acos(dot) * 180) / Math.PI;
+    if (stepDeg > maxAngleStepDeg) maxAngleStepDeg = stepDeg;
+    assert.ok(curr.keyLightDir.y >= 0.17, `Expected elevated key light at t=${t.toFixed(3)}`);
+    prev.keyLightDir.copy(curr.keyLightDir);
+  }
+
+  // Smoothstep handoff across elev1 in [-0.06..0.14] prevents any 180-degree twilight snap
+  assert.ok(
+    maxAngleStepDeg < 14,
+    `Expected smooth keyLightDir transition (<14 deg per 2min step), got ${maxAngleStepDeg.toFixed(2)} deg`
+  );
+});
+
