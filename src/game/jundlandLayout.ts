@@ -173,6 +173,10 @@ function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
 }
 
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
 export function smoothstep(x: number, min: number, max: number): number {
   if (min < max) {
     if (x <= min) return 0;
@@ -180,11 +184,57 @@ export function smoothstep(x: number, min: number, max: number): number {
     const t = (x - min) / (max - min);
     return t * t * (3 - 2 * t);
   }
-  // Descending range support smoothstep(x, hi, lo) -> 1 near lo, 0 outside hi
   if (x >= min) return 0;
   if (x <= max) return 1;
   const t = (min - x) / (min - max);
   return t * t * (3 - 2 * t);
+}
+
+// Fast deterministic integer hash & 2D value noise for organic desert geology
+function hash2i(ix: number, iz: number): number {
+  let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263);
+  n = (n ^ (n >>> 13)) * 1274126177;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
+function noise2D(x: number, z: number): number {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uz = fz * fz * (3 - 2 * fz);
+  const a = hash2i(ix, iz);
+  const b = hash2i(ix + 1, iz);
+  const c = hash2i(ix, iz + 1);
+  const d = hash2i(ix + 1, iz + 1);
+  return lerp(lerp(a, b, ux), lerp(c, d, ux), uz);
+}
+
+function fbm3(x: number, z: number): number {
+  let sum = 0;
+  let amp = 0.54;
+  let freq = 1.0;
+  for (let i = 0; i < 3; i++) {
+    sum += amp * noise2D(x * freq, z * freq);
+    const nx = x * 0.86 - z * 0.51;
+    const nz = x * 0.51 + z * 0.86;
+    x = nx + 13.7;
+    z = nz + 7.3;
+    freq *= 2.04;
+    amp *= 0.48;
+  }
+  return sum;
+}
+
+// Smoothly terraced geological elevation profile for realistic sandstone mesas & canyon shelves
+function smoothTerrace(h: number, stepHeight: number, sharpness = 0.65): number {
+  const scaled = h / stepHeight;
+  const base = Math.floor(scaled);
+  const f = scaled - base;
+  const s = clamp((f - (0.5 - sharpness * 0.5)) / Math.max(0.08, sharpness), 0, 1);
+  const smooth = s * s * (3 - 2 * s);
+  return (base + lerp(f, smooth, 0.72)) * stepHeight;
 }
 
 /**
@@ -209,27 +259,72 @@ function distToSegment(x: number, z: number, ax: number, az: number, bx: number,
   return { dist: Math.hypot(x - nx, z - nz), t };
 }
 
+// Shared branch-road distances connecting all 13 landmarks across the Jundland Wastes
+const RAMP_START_X = JABBA_COURTYARD_POS.x + 19.5;
+const RAMP_START_Z = JABBA_COURTYARD_POS.z - 25.5;
+
+export function getBranchRoadDistance(x: number, z: number): number {
+  // Subtle meandering wobble so desert washes read organically instead of laser-straight cuts
+  const meander = (noise2D(x * 0.018 + 3.1, z * 0.018 - 1.7) - 0.5) * 5.2;
+  const mx = x + meander * 0.65;
+  const mz = z - meander * 0.45;
+
+  const dWest = distToSegment(mx, mz, -8, 18, SANDCRAWLER_POS.x + 22, SANDCRAWLER_POS.z).dist;
+  const dCartel = distToSegment(mx, mz, -12, 32, CARTEL_CHECKPOST_POS.x, CARTEL_CHECKPOST_POS.z).dist;
+  const dPalace = distToSegment(mx, mz, CARTEL_CHECKPOST_POS.x, CARTEL_CHECKPOST_POS.z, RAMP_START_X, RAMP_START_Z).dist;
+  const dFarm = distToSegment(mx, mz, 18, -135, MOISTURE_FARM_POS.x + 20, MOISTURE_FARM_POS.z).dist;
+  const dNomad = distToSegment(mx, mz, MOISTURE_FARM_POS.x - 16, MOISTURE_FARM_POS.z, NOMAD_COLONY_POS.x + 18, NOMAD_COLONY_POS.z).dist;
+  const dSalt = distToSegment(mx, mz, MOISTURE_FARM_POS.x - 8, MOISTURE_FARM_POS.z - 18, SALT_FLATS_POS.x + 35, SALT_FLATS_POS.z + 62).dist;
+  const dCarkoon = distToSegment(mx, mz, SALT_FLATS_POS.x - 52, SALT_FLATS_POS.z + 25, CARKOON_PIT_POS.x + 22, CARKOON_PIT_POS.z - 4).dist;
+  const dKrayt = distToSegment(mx, mz, 28, -140, KRAYT_BONES_POS.x - 16, KRAYT_BONES_POS.z).dist;
+  const dTusken = distToSegment(mx, mz, KRAYT_BONES_POS.x + 18, KRAYT_BONES_POS.z + 12, TUSKEN_CAMP_POS.x - 16, TUSKEN_CAMP_POS.z - 10).dist;
+  const dBoss = distToSegment(mx, mz, 28, -140, KRAYT_BOSS_HOME.x - 24, KRAYT_BOSS_HOME.z + 22).dist;
+  const dRelay = distToSegment(mx, mz, getHighwayCenterX(-350) + 12, -350, REPUBLIC_RELAY_POS.x - 12, REPUBLIC_RELAY_POS.z).dist;
+  const dKenobi = distToSegment(mx, mz, REPUBLIC_RELAY_POS.x + 14, REPUBLIC_RELAY_POS.z - 8, KENOBI_HUT_POS.x - 18, KENOBI_HUT_POS.z + 8).dist;
+  const dPod = distToSegment(mx, mz, KENOBI_HUT_POS.x + 12, KENOBI_HUT_POS.z + 18, CRASHED_POD_POS.x - 16, CRASHED_POD_POS.z - 12).dist;
+
+  return Math.min(
+    dWest,
+    dCartel,
+    dPalace,
+    dFarm,
+    dNomad,
+    dSalt,
+    dCarkoon,
+    dKrayt,
+    dTusken,
+    dBoss,
+    dRelay,
+    dKenobi,
+    dPod
+  );
+}
+
 /**
- * Biome influence weights used for both vertex coloration and satMap shading.
+ * Biome influence weights used for both vertex coloration, prop scattering, and satMap shading.
  */
 export function getJundlandBiomeWeights(x: number, z: number): {
   highway: number;
+  branchTrail: number;
   saltFlats: number;
   duneSea: number;
   eastNeedles: number;
   mesaSouth: number;
 } {
   const roadDist = z >= -546 && z <= 54 ? Math.abs(x - getHighwayCenterX(z)) : 999;
-  const highway = 1.0 - smoothstep(roadDist, 6.5, 16.0);
+  const highway = 1.0 - smoothstep(roadDist, 6.2, 14.5);
 
-  const dSalt = Math.hypot((x - SALT_FLATS_POS.x) / 1.25, (z - SALT_FLATS_POS.z) / 1.0);
-  const saltFlats = 1.0 - smoothstep(dSalt, 55.0, 118.0);
+  const branchDist = getBranchRoadDistance(x, z);
+  const branchTrail = 1.0 - smoothstep(branchDist, 4.5, 11.5);
+
+  const dSalt = Math.hypot((x - SALT_FLATS_POS.x) / 1.18, (z - SALT_FLATS_POS.z) / 1.0);
+  const saltFlats = 1.0 - smoothstep(dSalt, 72.0, 122.0);
 
   const duneSea = smoothstep(-x, 35.0, 130.0) * (1.0 - saltFlats * 0.85);
   const eastNeedles = smoothstep(x, 40.0, 140.0);
   const mesaSouth = smoothstep(z, 120.0, 260.0) * smoothstep(-x, 80.0, 240.0);
 
-  return { highway, saltFlats, duneSea, eastNeedles, mesaSouth };
+  return { highway, branchTrail, saltFlats, duneSea, eastNeedles, mesaSouth };
 }
 
 /**
@@ -237,182 +332,223 @@ export function getJundlandBiomeWeights(x: number, z: number): {
  * Identical on client Three.js mesh, client physics, satMap renderer, and server CombatSimulation.
  */
 export function getJundlandTerrainHeight(x: number, z: number): number {
-  // 1. Natural outer containment mesa cliffs beyond the 1340m x 1180m playable basin
+  // 1. Natural terraced outer containment mesa cliffs beyond the 1340m x 1180m playable basin
   const distX = Math.max(0, Math.abs(x) - JUNDLAND_WORLD_BOUNDS.wallThresholdX);
   const distN = Math.max(0, -z + JUNDLAND_WORLD_BOUNDS.wallThresholdNorthZ);
   const distS = Math.max(0, z - JUNDLAND_WORLD_BOUNDS.wallThresholdSouthZ);
-  const outerWall =
-    Math.pow(distX * 0.36, 1.55) +
-    Math.pow(distN * 0.36, 1.55) +
-    Math.pow(distS * 0.36, 1.55);
+  const rawWall =
+    Math.pow(distX * 0.36, 1.52) +
+    Math.pow(distN * 0.36, 1.52) +
+    Math.pow(distS * 0.36, 1.52);
+  const outerWall = rawWall > 0.1
+    ? smoothTerrace(rawWall + fbm3(x * 0.012, z * 0.012) * Math.min(8, rawWall * 0.35), 4.5, 0.52)
+    : 0;
 
   // 2. Jabba's Palace Courtyard Terrace & Switchback Approach Causeway (Southwest Mesa)
   const dCourt = Math.hypot(x - JABBA_COURTYARD_POS.x, z - JABBA_COURTYARD_POS.z);
-  const courtBlend = 1.0 - smoothstep(dCourt, 13.5, 24.0);
-  const rampStartX = JABBA_COURTYARD_POS.x + 19.5; // -445.5
-  const rampStartZ = JABBA_COURTYARD_POS.z - 25.5; // 309.5
+  const courtBlend = 1.0 - smoothstep(dCourt, 15.0, 26.5);
   const rampEndX = JABBA_COURTYARD_POS.x + 4.5; // -460.5
   const rampEndZ = JABBA_COURTYARD_POS.z - 8.5; // 326.5
-  const rampSeg = distToSegment(x, z, rampStartX, rampStartZ, rampEndX, rampEndZ);
-  const rampMask = 1.0 - smoothstep(rampSeg.dist, 5.2, 11.0);
-  const rampElev = 2.0 + rampSeg.t * 7.2;
+  const rampSeg = distToSegment(x, z, RAMP_START_X, RAMP_START_Z, rampEndX, rampEndZ);
+  const rampMask = 1.0 - smoothstep(rampSeg.dist, 5.5, 11.5);
+  const rampElev = 1.8 + rampSeg.t * 7.4;
 
   const dCitadel = Math.hypot(x - JABBA_CITADEL_MESA_POS.x, z - JABBA_CITADEL_MESA_POS.z);
-  const citadelMesa = dCitadel < 26 ? smoothstep(dCitadel, 26, 14) * 14.0 : 0;
+  const citadelMesa = dCitadel < 28 ? smoothstep(dCitadel, 28, 15) * 14.0 : 0;
 
   if (courtBlend > 0.96) {
     return 9.2 + citadelMesa + outerWall;
   }
 
-  // 3. Beggar's Canyon Highway Corridor (North-South Central Spine)
+  // 3. Beggar's Canyon Highway Corridor & Terraced Canyon Walls (North-South Central Spine)
   const onHighwayZ = z >= -555 && z <= 62;
   const distFromTrail = onHighwayZ ? Math.abs(x - getHighwayCenterX(z)) : 999;
 
-  // Wide pass cuts branching off the central canyon highway to West & East regions
-  const westPassSouth = Math.exp(-Math.pow((z - 12) / 30, 2) - Math.pow((x + 42) / 38, 2));
-  const westPassWay = Math.exp(-Math.pow((z + 138) / 36, 2) - Math.pow((x + 30) / 42, 2));
-  const westPassNorth = Math.exp(-Math.pow((z + 360) / 36, 2) - Math.pow((x + 36) / 42, 2));
+  // Wide arroyo pass cuts branching off the central canyon highway to West & East regions
+  const westPassSouth = Math.exp(-Math.pow((z - 14) / 34, 2) - Math.pow((x + 44) / 42, 2));
+  const westPassWay = Math.exp(-Math.pow((z + 138) / 40, 2) - Math.pow((x + 34) / 46, 2));
+  const westPassNorth = Math.exp(-Math.pow((z + 360) / 38, 2) - Math.pow((x + 38) / 44, 2));
   const westPassCut = Math.max(westPassSouth, westPassWay, westPassNorth);
 
-  const eastPassSouth = Math.exp(-Math.pow((z - 18) / 34, 2) - Math.pow((x - 42) / 38, 2));
-  const eastPassWay = Math.exp(-Math.pow((z + 138) / 38, 2) - Math.pow((x - 44) / 42, 2));
-  const eastPassKrayt = Math.exp(-Math.pow((z + 245) / 48, 2) - Math.pow((x - 56) / 56, 2));
-  const eastPassNorth = Math.exp(-Math.pow((z + 390) / 38, 2) - Math.pow((x - 42) / 42, 2));
+  const eastPassSouth = Math.exp(-Math.pow((z - 18) / 36, 2) - Math.pow((x - 42) / 40, 2));
+  const eastPassWay = Math.exp(-Math.pow((z + 138) / 42, 2) - Math.pow((x - 44) / 46, 2));
+  const eastPassKrayt = Math.exp(-Math.pow((z + 245) / 52, 2) - Math.pow((x - 58) / 60, 2));
+  const eastPassNorth = Math.exp(-Math.pow((z + 375) / 42, 2) - Math.pow((x - 42) / 44, 2));
   const eastPassCut = Math.max(eastPassSouth, eastPassWay, eastPassKrayt, eastPassNorth);
 
+  const minBranchDist = getBranchRoadDistance(x, z);
+  const branchFlatten = smoothstep(minBranchDist, 8.0, 22.0);
+
   let canyonRidge = 0;
-  if (onHighwayZ && distFromTrail < 95) {
-    const ridgeDist = Math.max(0, distFromTrail - 16.0);
-    // Gentle framing shoulders peaking ~3.8m high along the canyon highway, dropping smoothly at intersections & outer basins
-    const shoulderFalloff = 1.0 - smoothstep(distFromTrail, 42.0, 92.0);
+  if (onHighwayZ && distFromTrail < 98) {
+    const ridgeDist = Math.max(0, distFromTrail - 14.5);
+    const shoulderFalloff = 1.0 - smoothstep(distFromTrail, 44.0, 96.0);
     const passCut = x < getHighwayCenterX(z) ? westPassCut : eastPassCut;
-    canyonRidge = Math.pow(Math.min(12.0, ridgeDist), 1.15) * 0.48 * shoulderFalloff * (1.0 - passCut * 0.9);
+    const rawWallH = Math.pow(Math.min(18.0, ridgeDist * 0.68), 1.18) * 0.72;
+    const cliffNoise = (fbm3(x * 0.025, z * 0.025) - 0.35) * 3.2 * smoothstep(ridgeDist, 4.0, 20.0);
+    const stepped = smoothTerrace(Math.max(0, rawWallH + cliffNoise), 2.8, 0.45);
+    canyonRidge = stepped * shoulderFalloff * (1.0 - passCut * 0.92) * lerp(0.18, 1.0, branchFlatten);
   }
 
-  // 4. Trail / Road Flat Cuts to Major Outposts & Landmarks
-  const roadWest = distToSegment(x, z, -8, 18, SANDCRAWLER_POS.x + 22, SANDCRAWLER_POS.z);
-  const roadCartel = distToSegment(x, z, -12, 32, CARTEL_CHECKPOST_POS.x, CARTEL_CHECKPOST_POS.z);
-  const roadPalace = distToSegment(x, z, CARTEL_CHECKPOST_POS.x, CARTEL_CHECKPOST_POS.z, rampStartX, rampStartZ);
-  const roadFarm = distToSegment(x, z, 18, -135, MOISTURE_FARM_POS.x + 20, MOISTURE_FARM_POS.z);
-  const roadKrayt = distToSegment(x, z, 28, -140, KRAYT_BONES_POS.x - 16, KRAYT_BONES_POS.z);
-  const roadBoss = distToSegment(x, z, 28, -140, KRAYT_BOSS_HOME.x, KRAYT_BOSS_HOME.z);
-  const minBranchDist = Math.min(
-    roadWest.dist,
-    roadCartel.dist,
-    roadPalace.dist,
-    roadFarm.dist,
-    roadKrayt.dist,
-    roadBoss.dist
-  );
-  const branchFlatten = smoothstep(minBranchDist, 9.0, 24.0);
-
-  // 5. Western Dune Sea (Rolling knife-edge sand dunes, X < -45)
+  // 4. Western Dune Sea (Domain-warped windward/slip-face Barchan Dunes, X < -28)
   let westDunes = 0;
-  if (x < -30) {
-    const westBlend = smoothstep(-x, 30.0, 95.0);
-    const warpW = Math.sin(z * 0.015 + x * 0.009) * 14.0;
-    const ridgePhase = (x * 0.85 + (z + warpW) * 0.45) * 0.022;
-    const knifeRidge = Math.pow(Math.max(0, 1.0 - Math.abs(Math.sin(ridgePhase))), 1.5) * 5.2;
-    const broadSwells =
-      Math.sin(x * 0.014 + z * 0.011) * 3.1 +
-      Math.cos(x * 0.01 - z * 0.013) * 2.6 +
-      knifeRidge +
-      1.8;
+  if (x < -26) {
+    const westBlend = smoothstep(-x, 26.0, 92.0);
+    const warpX = (fbm3(x * 0.0055 + 2.1, z * 0.0055 - 1.4) - 0.5) * 92.0;
+    const warpZ = (fbm3(x * 0.0055 - 4.7, z * 0.0055 + 3.9) - 0.5) * 92.0;
+    const wx = x + warpX;
+    const wz = z + warpZ;
 
-    // Alkali Salt Flats ultra-flat mirage basin at (-260, -460)
-    const dSalt = Math.hypot((x - SALT_FLATS_POS.x) / 1.25, z - SALT_FLATS_POS.z);
-    const saltFlatMask = smoothstep(dSalt, 65.0, 125.0);
+    // Asymmetric barchan dune trains swept WSW -> ENE
+    const trainA = (wx * 0.82 + wz * 0.57) * 0.0175;
+    const sawA = Math.sin(trainA) + 0.32 * Math.sin(trainA * 2.0 - 0.65);
+    const sharpCrestA = Math.pow(clamp(1.0 - Math.abs(sawA * 0.78), 0, 1), 1.65) * 5.6;
 
-    // Flat pads for Jawa Sandcrawler, Nomad Colony, Cartel Checkpost
+    const trainB = (wx * 0.42 - wz * 0.91) * 0.012;
+    const sawB = Math.sin(trainB) + 0.25 * Math.sin(trainB * 2.0 + 0.5);
+    const swellB = (sawB * 0.5 + 0.5) * 4.2;
+
+    const macroUndulation = (fbm3(x * 0.0042 + 8.0, z * 0.0042 - 5.0) - 0.25) * 6.5;
+    const broadSwells = Math.max(0.2, sharpCrestA + swellB + macroUndulation + 0.9);
+
+    // Alkali Salt Flats ultra-flat mirage pan (84m flat disc so 78m crust sits 100% flush!)
+    const dSalt = Math.hypot((x - SALT_FLATS_POS.x) / 1.18, z - SALT_FLATS_POS.z);
+    const saltFlatMask = smoothstep(dSalt, 84.0, 138.0);
+    // Low shoreline berm ringing the dry lakebed
+    const saltShoreBerm = Math.exp(-Math.pow((dSalt - 96.0) / 18.0, 2)) * 1.45;
+
+    // Flat outpost pads for Jawa Sandcrawler, Nomad Colony, Cartel Checkpost, Jabba Approach
     const dJawa = Math.hypot(x - SANDCRAWLER_POS.x, z - SANDCRAWLER_POS.z);
-    const jawaFlat = smoothstep(dJawa, 24.0, 50.0);
+    const jawaFlat = smoothstep(dJawa, 26.0, 52.0);
 
     const dNomad = Math.hypot(x - NOMAD_COLONY_POS.x, z - NOMAD_COLONY_POS.z);
-    const nomadFlat = smoothstep(dNomad, 22.0, 44.0);
+    const nomadFlat = smoothstep(dNomad, 24.0, 48.0);
 
     const dCheck = Math.hypot(x - CARTEL_CHECKPOST_POS.x, z - CARTEL_CHECKPOST_POS.z);
-    const checkFlat = smoothstep(dCheck, 20.0, 42.0);
+    const checkFlat = smoothstep(dCheck, 22.0, 44.0);
 
     const dJabbaApron = Math.hypot(x - (JABBA_COURTYARD_POS.x + 18.0), z - (JABBA_COURTYARD_POS.z - 28.0));
     const jabbaApproachFlat = smoothstep(dJabbaApron, 24.0, 56.0);
 
-    // Sunken Moisture Farm basin at (-220, -130)
+    // Sunken Moisture Farm: +3.2m rim terrace at r = 13..30 for surfaceDome, sunken courtyard pit (-3.0m) inside r < 12.8
     const dFarm = Math.hypot(x - MOISTURE_FARM_POS.x, z - MOISTURE_FARM_POS.z);
-    const farmDepression = dFarm < 26 ? (1.0 - smoothstep(dFarm, 8.0, 26.0)) * 3.0 : 0;
+    const farmFlat = smoothstep(dFarm, 24.0, 48.0);
+    const farmTerrace = (1.0 - smoothstep(dFarm, 13.0, 30.0)) * 3.2;
+    const farmDepression = dFarm < 13.2 ? (1.0 - smoothstep(dFarm, 5.5, 12.8)) * 3.0 : 0;
 
-    // Great Pit of Carkoon Sarlacc funnel at (-460, -390)
+    // Great Pit of Carkoon: broad raised crater ejecta rim (~5.0m) at r=12..34, carved -4.6m Sarlacc funnel at r=0..11.5
     const dCarkoon = Math.hypot(x - CARKOON_PIT_POS.x, z - CARKOON_PIT_POS.z);
-    const carkoonFunnel = dCarkoon < 24 ? (1.0 - smoothstep(dCarkoon, 4.0, 24.0)) * 4.8 : 0;
+    const carkoonPadFlat = smoothstep(dCarkoon, 24.0, 46.0);
+    const carkoonRimLift =
+      (1.0 - smoothstep(dCarkoon, 13.5, 34.0)) * 4.4 +
+      Math.exp(-Math.pow((dCarkoon - 12.5) / 4.8, 2)) * 1.1;
+    const carkoonFunnel = dCarkoon < 12.0 ? (1.0 - smoothstep(dCarkoon, 2.0, 11.5)) * 4.8 : 0;
 
-    const flatMod = saltFlatMask * jawaFlat * nomadFlat * checkFlat * jabbaApproachFlat * branchFlatten;
-    westDunes = (broadSwells * flatMod - farmDepression - carkoonFunnel) * westBlend;
+    const flatMod = saltFlatMask * jawaFlat * nomadFlat * checkFlat * jabbaApproachFlat * farmFlat * carkoonPadFlat * branchFlatten;
+    westDunes = (broadSwells * flatMod + saltShoreBerm + farmTerrace + carkoonRimLift - farmDepression - carkoonFunnel) * westBlend;
   }
 
-  // 6. Eastern Jundland Needles & Highland Gorges (X > 30)
+  // 5. Eastern Jundland Badlands, Terraced Mesas & Canyon Gorges (X > 26)
   let eastHighlands = 0;
-  if (x > 30) {
-    const eastBlend = smoothstep(x, 30.0, 95.0);
-    const highlands =
-      Math.sin(x * 0.016 - z * 0.014) * 3.4 +
-      Math.cos(x * 0.011 + z * 0.012) * 2.8 +
-      Math.sin(x * 0.032 + z * 0.025) * 1.1 +
-      4.4;
+  if (x > 26) {
+    const eastBlend = smoothstep(x, 26.0, 92.0);
+    const warpEx = (fbm3(x * 0.008 + 11.3, z * 0.008 + 4.2) - 0.5) * 48.0;
+    const warpEz = (fbm3(x * 0.008 - 6.1, z * 0.008 - 9.4) - 0.5) * 48.0;
+    const rawMesa =
+      fbm3((x + warpEx) * 0.0085, (z + warpEz) * 0.0085) * 14.5 +
+      Math.max(0, Math.sin((x + warpEx) * 0.014 - (z + warpEz) * 0.011)) * 4.2;
+    const highlands = smoothTerrace(Math.max(0, rawMesa - 1.2), 3.4, 0.48) + 0.6;
 
-    // Krayt Hunting Bowl at (110, -245): wide flat arena rimmed naturally by highland ridges
+    // Krayt Hunting Bowl at (110, -245): wide flat combat arena rimmed by sandstone ridges
     const dBoss = Math.hypot(x - KRAYT_BOSS_HOME.x, z - KRAYT_BOSS_HOME.z);
-    const bossArenaMask = smoothstep(dBoss, 28.0, 58.0);
+    const bossArenaMask = smoothstep(dBoss, 30.0, 62.0);
 
-    // Krayt Dragon Skeleton gulch at (310, -90)
+    // Krayt Dragon Graveyard gulch at (310, -90): wide level canyon floor carved below canyon shoulder
     const dKrayt = Math.hypot(x - KRAYT_BONES_POS.x, z - KRAYT_BONES_POS.z);
-    const kraytFlat = smoothstep(dKrayt, 20.0, 42.0);
-    const kraytGulch = dKrayt < 24 ? (1.0 - smoothstep(dKrayt, 6.0, 24.0)) * 2.4 : 0;
+    const kraytFlat = smoothstep(dKrayt, 24.0, 48.0);
+    const kraytShelf = (1.0 - smoothstep(dKrayt, 22.0, 42.0)) * 2.6;
+    const kraytGulch = dKrayt < 24 ? (1.0 - smoothstep(dKrayt, 6.0, 23.0)) * 2.1 : 0;
 
-    // Kenobi's Hermitage flat ridge perch at (360, -410)
+    // Weathered Ruins terraced shelf at (225, -145): flat stone perch so ruined columns & lintel stay level
+    const dRuins = Math.hypot(x - 225.0, z - (-145.0));
+    const ruinsFlat = smoothstep(dRuins, 12.0, 28.0);
+    const ruinsShelf = (1.0 - smoothstep(dRuins, 10.0, 24.0)) * 2.4;
+
+    // Kenobi's Hermitage flat escarpment terrace at (360, -410)
     const dKenobi = Math.hypot(x - KENOBI_HUT_POS.x, z - KENOBI_HUT_POS.z);
-    const kenobiPad = (1.0 - smoothstep(dKenobi, 14.0, 30.0)) * 4.5;
+    const kenobiFlat = smoothstep(dKenobi, 18.0, 38.0);
+    const kenobiPad = (1.0 - smoothstep(dKenobi, 16.0, 34.0)) * 4.6;
 
-    // Crashed Escape Pod trench at (460, -280)
+    // Crashed Escape Pod impact trench + raised blast berm at (460, -280)
     const dPod = Math.hypot(x - CRASHED_POD_POS.x, z - CRASHED_POD_POS.z);
-    const podCrater = dPod < 18 ? (1.0 - smoothstep(dPod, 4.5, 18.0)) * 2.2 : 0;
+    const podFlat = smoothstep(dPod, 18.0, 36.0);
+    const podBerm = (1.0 - smoothstep(dPod, 13.0, 30.0)) * 2.3 + Math.exp(-Math.pow((dPod - 11.5) / 4.2, 2)) * 1.1;
+    const podCrater = dPod < 11 ? (1.0 - smoothstep(dPod, 2.5, 10.5)) * 1.9 : 0;
 
     // Tusken Raider Stronghold flat valley at (450, 130)
     const dTusken = Math.hypot(x - TUSKEN_CAMP_POS.x, z - TUSKEN_CAMP_POS.z);
-    const tuskenFlat = smoothstep(dTusken, 18.0, 38.0);
+    const tuskenFlat = smoothstep(dTusken, 22.0, 44.0);
 
-    // Republic Relay Spire overlook pad at (190, -360)
+    // Republic Relay Spire overlook plateau at (190, -360)
     const dRelay = Math.hypot(x - REPUBLIC_RELAY_POS.x, z - REPUBLIC_RELAY_POS.z);
-    const relayPlateau = (1.0 - smoothstep(dRelay, 15.0, 34.0)) * 5.2;
+    const relayFlat = smoothstep(dRelay, 18.0, 38.0);
+    const relayPlateau = (1.0 - smoothstep(dRelay, 16.0, 36.0)) * 5.4;
 
-    // Homestead Overlook plateau around (115, 78)
-    const dHome = Math.hypot(x - JUNDLAND_HOMESTEAD_POS.x, z - JUNDLAND_HOMESTEAD_POS.z);
-    const homeFlat = smoothstep(dHome, 18.0, 36.0);
+    // Homestead Overlook terrace around (115, 78) + Scavenger Store (106, 72)
+    const dHome = Math.hypot(x - 111.0, z - 75.5);
+    const homeFlat = smoothstep(dHome, 22.0, 42.0);
+    const homePlateau = (1.0 - smoothstep(dHome, 20.0, 38.0)) * 1.6;
 
-    const flatMod = bossArenaMask * kraytFlat * tuskenFlat * homeFlat * branchFlatten;
+    const flatMod = bossArenaMask * kraytFlat * ruinsFlat * kenobiFlat * podFlat * tuskenFlat * relayFlat * homeFlat * branchFlatten;
     eastHighlands =
-      (highlands * flatMod + kenobiPad + relayPlateau - kraytGulch - podCrater) * eastBlend;
+      (highlands * flatMod + kraytShelf + ruinsShelf + kenobiPad + relayPlateau + homePlateau + podBerm - kraytGulch - podCrater) * eastBlend;
   }
 
-  // 7. Southern Gate Basin & Waystation Staging Flats (keep gate spawns & Waystation level)
+  // 6. Southern Gate Basin, Droid Shipment & Waystation Staging Flats
   const dWay = Math.hypot(x - CANYON_WAYSTATION_POS.x, z - CANYON_WAYSTATION_POS.z);
-  const wayFlat = smoothstep(dWay, 16.0, 32.0);
+  const wayFlat = smoothstep(dWay, 18.0, 36.0);
   const dSouthGate = Math.hypot(x, z - 44.0);
-  const southGateFlat = smoothstep(dSouthGate, 18.0, 38.0);
+  const southGateFlat = smoothstep(dSouthGate, 20.0, 40.0);
   const dNorthGate = Math.hypot(x, z - (-532.0));
-  const northGateFlat = smoothstep(dNorthGate, 18.0, 38.0);
+  const northGateFlat = smoothstep(dNorthGate, 20.0, 40.0);
+  const dShipment = Math.hypot(x - DROID_SHIPMENT_POS.x, z - DROID_SHIPMENT_POS.z);
+  const shipmentFlat = smoothstep(dShipment, 10.0, 22.0);
 
-  // Subtle surface sand ripples everywhere outside ultra-flat pads
-  const rippleMask = Math.min(1.0, branchFlatten) * wayFlat * southGateFlat * northGateFlat;
+  // Subtle surface sand ripples outside ultra-flat pads & salt pan
+  const dSaltGlobal = Math.hypot((x - SALT_FLATS_POS.x) / 1.18, z - SALT_FLATS_POS.z);
+  const saltRippleSuppress = smoothstep(dSaltGlobal, 78.0, 125.0);
+  const rippleMask = Math.min(1.0, branchFlatten) * wayFlat * southGateFlat * northGateFlat * shipmentFlat * saltRippleSuppress;
   const ripple =
-    (Math.sin(x * 0.14 + z * 0.11) * 0.22 + Math.cos(x * 0.08 - z * 0.12) * 0.26) *
+    ((noise2D(x * 0.08 + 5.1, z * 0.08 - 2.3) - 0.5) * 0.36 +
+      Math.sin(x * 0.14 + z * 0.11) * 0.14) *
     rippleMask;
+
+  // Highway floor smoothing & gentle wash depression
+  const onHwy = z >= -548 && z <= 56;
+  const hwyFlat = onHwy ? smoothstep(Math.abs(x - getHighwayCenterX(z)), 7.5, 19.0) : 1.0;
 
   const baseTerrain = Math.max(
     0,
-    (ripple + canyonRidge + westDunes + eastHighlands) * wayFlat * southGateFlat * northGateFlat
+    (ripple + canyonRidge + westDunes + eastHighlands) * wayFlat * southGateFlat * northGateFlat * hwyFlat
   );
 
   const rampAndCourt = Math.max(baseTerrain, baseTerrain * (1 - rampMask) + rampElev * rampMask);
   const finalMesa = rampAndCourt * (1 - courtBlend) + 9.2 * courtBlend;
 
   return Math.max(0, finalMesa + citadelMesa + outerWall);
+}
+
+/**
+ * Finite-difference world surface normal for orienting terrain boulders, scree, flora & decals cleanly.
+ */
+export function getJundlandTerrainNormal(x: number, z: number, step = 1.2): [number, number, number] {
+  const hL = getJundlandTerrainHeight(x - step, z);
+  const hR = getJundlandTerrainHeight(x + step, z);
+  const hD = getJundlandTerrainHeight(x, z - step);
+  const hU = getJundlandTerrainHeight(x, z + step);
+  const nx = hL - hR;
+  const ny = 2.0 * step;
+  const nz = hD - hU;
+  const len = Math.hypot(nx, ny, nz) || 1.0;
+  return [nx / len, ny / len, nz / len];
 }

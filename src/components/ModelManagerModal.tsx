@@ -41,6 +41,7 @@ export interface ModelManagerModalProps {
   onResetCharacterToDefault?: () => void;
   diskStatus?: PermanentDiskStatus | null;
   onUploadCanonical?: (files: File | File[], slot: CanonicalModelSlot) => void;
+  onSyncIdbCharacterToDisk?: () => void;
 }
 
 const CLIP_ROLES: Array<{ key: GlbClipRole; label: string }> = [
@@ -105,6 +106,7 @@ export function ModelManagerModal({
   onResetCharacterToDefault,
   diskStatus,
   onUploadCanonical,
+  onSyncIdbCharacterToDisk,
 }: ModelManagerModalProps) {
   const [tab, setTab] = useState<'library' | 'characters' | 'world'>('library');
   const [uploadCategory, setUploadCategory] = useState<GlbCategory>('character');
@@ -248,8 +250,8 @@ export function ModelManagerModal({
                     </div>
                     <div className="text-[10px] font-hud-mono text-emerald-200/75">
                       {diskStatus
-                        ? 'Saves straight into repo files for GitHub Pages & APK'
-                        : 'Read-only build — upload on Dev App to save permanently'}
+                        ? 'Upload .glb files here on the Dev App URL (the web code tree cannot move .glb binaries directly)'
+                        : 'Read-only build — open the Dev App URL and upload here to save into public/models/'}
                     </div>
                   </div>
                   <div className="grid grid-cols-1 gap-1.5">
@@ -517,6 +519,16 @@ export function ModelManagerModal({
                             <option value="prop">Prop</option>
                             <option value="building">Building</option>
                           </select>
+                          {asset.id.startsWith('idb_override::') && diskStatus && onSyncIdbCharacterToDisk && (
+                            <button
+                              type="button"
+                              disabled={uploading}
+                              onClick={onSyncIdbCharacterToDisk}
+                              className="px-2 py-1 text-[10px] font-bold bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 border border-emerald-300/80 text-white cursor-pointer"
+                            >
+                              Save to public/models/
+                            </button>
+                          )}
                           {(asset.category === 'prop' || asset.category === 'building') && (
                             <button
                               type="button"

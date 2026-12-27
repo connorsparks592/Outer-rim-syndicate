@@ -35,6 +35,91 @@ export interface ParsedModelBundle {
   loadedFromIndexedDb?: boolean;
 }
 
+let glbTextureAnisotropy = 8;
+export function setGlbTextureAnisotropy(maxAniso: number): void {
+  glbTextureAnisotropy = Math.max(1, Math.min(16, Math.round(maxAniso || 1)));
+}
+
+const GLTF_WEBGL_FILTERS: Record<number, THREE.MagnificationTextureFilter | THREE.MinificationTextureFilter> = {
+  9728: THREE.NearestFilter,
+  9729: THREE.LinearFilter,
+  9984: THREE.NearestMipmapNearestFilter,
+  9985: THREE.LinearMipmapNearestFilter,
+  9986: THREE.NearestMipmapLinearFilter,
+  9987: THREE.LinearMipmapLinearFilter,
+};
+
+const GLTF_WEBGL_WRAPPINGS: Record<number, THREE.Wrapping> = {
+  33071: THREE.ClampToEdgeWrapping,
+  33648: THREE.MirroredRepeatWrapping,
+  10497: THREE.RepeatWrapping,
+};
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('FileReader produced non-string result'));
+      }
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('FileReader failed'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = (ev) => reject(ev);
+    img.src = src;
+  });
+}
+
+async function decodeImageBlobToTexture(blob: Blob): Promise<THREE.Texture> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(blob, {
+        premultiplyAlpha: 'none',
+        colorSpaceConversion: 'none',
+      });
+      const tex = new THREE.Texture(bitmap);
+      tex.needsUpdate = true;
+      return tex;
+    } catch {
+      try {
+        const bitmap = await createImageBitmap(blob);
+        const tex = new THREE.Texture(bitmap);
+        tex.needsUpdate = true;
+        return tex;
+      } catch {
+        // Fall through to HTMLImageElement decoding
+      }
+    }
+  }
+  try {
+    const dataUrl = await blobToDataUrl(blob);
+    const img = await loadImageElement(dataUrl);
+    const tex = new THREE.Texture(img);
+    tex.needsUpdate = true;
+    return tex;
+  } catch {
+    const objUrl = URL.createObjectURL(blob);
+    try {
+      const img = await loadImageElement(objUrl);
+      const tex = new THREE.Texture(img);
+      tex.needsUpdate = true;
+      return tex;
+    } finally {
+      URL.revokeObjectURL(objUrl);
+    }
+  }
+}
+
 const dracoLoader = new DRACOLoader();
 dracoLoader.setDecoderPath('./draco/');
 
@@ -42,6 +127,100 @@ const loader = new GLTFLoader();
 loader.setCrossOrigin('anonymous');
 loader.setDRACOLoader(dracoLoader);
 loader.setMeshoptDecoder(MeshoptDecoder);
+loader.register((parser) => {
+  const localSourceCache = new Map<number, Promise<THREE.Texture>>();
+  const localTextureCache = new Map<string, Promise<THREE.Texture>>();
+
+  return {
+    name: 'DIRECT_GLB_TEXTURE_LOADER',
+    loadTexture(textureIndex: number) {
+      const json = parser.json as {
+        textures?: Array<{
+          name?: string;
+          source?: number;
+          sampler?: number;
+          extras?: Record<string, unknown>;
+          extensions?: {
+            KHR_texture_basisu?: { source?: number };
+            EXT_texture_webp?: { source?: number };
+            EXT_texture_avif?: { source?: number };
+          };
+        }>;
+        images?: Array<{
+          name?: string;
+          bufferView?: number;
+          mimeType?: string;
+          extras?: Record<string, unknown>;
+        }>;
+        samplers?: Array<{
+          magFilter?: number;
+          minFilter?: number;
+          wrapS?: number;
+          wrapT?: number;
+        }>;
+      };
+      const textureDef = json.textures?.[textureIndex];
+      if (!textureDef) return null;
+      if (textureDef.extensions?.KHR_texture_basisu) return null;
+
+      const sourceIndex =
+        textureDef.extensions?.EXT_texture_webp?.source ??
+        textureDef.extensions?.EXT_texture_avif?.source ??
+        textureDef.source;
+      if (sourceIndex === undefined) return null;
+
+      const sourceDef = json.images?.[sourceIndex];
+      if (!sourceDef || sourceDef.bufferView === undefined) return null;
+
+      const cacheKey = `${sourceDef.bufferView}:${textureDef.sampler ?? 'default'}`;
+      const cachedTex = localTextureCache.get(cacheKey);
+      if (cachedTex) return cachedTex;
+
+      let sourcePromise = localSourceCache.get(sourceIndex);
+      if (!sourcePromise) {
+        const bufferViewIndex = sourceDef.bufferView;
+        sourcePromise = parser.getDependency('bufferView', bufferViewIndex).then(async (bufferView) => {
+          const blob = new Blob([bufferView], { type: sourceDef.mimeType || 'image/png' });
+          const tex = await decodeImageBlobToTexture(blob);
+          if (sourceDef.extras && typeof sourceDef.extras === 'object') {
+            Object.assign(tex.userData, sourceDef.extras);
+          }
+          tex.userData.mimeType = sourceDef.mimeType;
+          return tex;
+        });
+        localSourceCache.set(sourceIndex, sourcePromise);
+      }
+
+      const promise = sourcePromise.then((baseTex) => {
+        const texture = baseTex.clone();
+        texture.flipY = false;
+        texture.name = textureDef.name || sourceDef.name || '';
+        const samplers = json.samplers ?? [];
+        const sampler = textureDef.sampler !== undefined ? samplers[textureDef.sampler] ?? {} : {};
+        texture.magFilter = (sampler.magFilter && GLTF_WEBGL_FILTERS[sampler.magFilter]
+          ? GLTF_WEBGL_FILTERS[sampler.magFilter]
+          : THREE.LinearFilter) as THREE.MagnificationTextureFilter;
+        texture.minFilter = (sampler.minFilter && GLTF_WEBGL_FILTERS[sampler.minFilter]
+          ? GLTF_WEBGL_FILTERS[sampler.minFilter]
+          : THREE.LinearMipmapLinearFilter) as THREE.MinificationTextureFilter;
+        texture.wrapS = sampler.wrapS ? GLTF_WEBGL_WRAPPINGS[sampler.wrapS] ?? THREE.RepeatWrapping : THREE.RepeatWrapping;
+        texture.wrapT = sampler.wrapT ? GLTF_WEBGL_WRAPPINGS[sampler.wrapT] ?? THREE.RepeatWrapping : THREE.RepeatWrapping;
+        texture.generateMipmaps =
+          texture.minFilter !== THREE.NearestFilter && texture.minFilter !== THREE.LinearFilter;
+        texture.anisotropy = glbTextureAnisotropy;
+        if (textureDef.extras && typeof textureDef.extras === 'object') {
+          Object.assign(texture.userData, textureDef.extras);
+        }
+        texture.needsUpdate = true;
+        parser.associations.set(texture, { textures: textureIndex });
+        return texture;
+      });
+
+      localTextureCache.set(cacheKey, promise);
+      return promise;
+    },
+  };
+});
 
 const fbxLoader = new FBXLoader();
 fbxLoader.setCrossOrigin('anonymous');
@@ -120,6 +299,7 @@ export interface GlbCharacterInstance {
       crouching?: boolean;
       downed?: boolean;
       airborne?: boolean;
+      ads?: boolean;
       moveLocalX?: number;
       moveLocalZ?: number;
     }
@@ -232,20 +412,8 @@ async function loadBundleFromIndexedDbBuffer(
   buffer: ArrayBuffer,
   filenameHint?: string
 ): Promise<ParsedModelBundle> {
-  const fmt = detectModelFormat(buffer, filenameHint);
-  if (fmt === 'fbx') {
-    return parseArrayBuffer(buffer, filenameHint);
-  }
   revokeSlotObjectUrl(slotKey);
-  const blob = new Blob([buffer], { type: 'model/gltf-binary' });
-  const objectUrl = URL.createObjectURL(blob);
-  activeSlotObjectUrls.set(slotKey, objectUrl);
-  const gltf = await loader.loadAsync(objectUrl);
-  return {
-    scene: gltf.scene,
-    animations: gltf.animations ?? [],
-    format: 'glb',
-  };
+  return parseArrayBuffer(buffer, filenameHint);
 }
 
 async function tryFetchAndParseModel(url: string): Promise<ParsedModelBundle> {
@@ -706,11 +874,8 @@ function normalizeGlbMaterials(
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     const lowerName = (mesh.name || '').toLowerCase();
-    // Enclosed room shells (floor/walls/ceiling) shouldn't cast opaque sun shadows into the interior
-    const isShellSurface =
-      isInteriorShell &&
-      /(chao|solo|parede|teto|floor|wall|ceil|roof)/.test(lowerName);
-    mesh.castShadow = !isShellSurface;
+    // Interior shell buildings (e.g. custom Cantina GLB) don't need exterior directional shadow casting
+    mesh.castShadow = !isInteriorShell;
     mesh.receiveShadow = true;
     mesh.frustumCulled = !(mesh as THREE.SkinnedMesh).isSkinnedMesh;
 
@@ -1300,6 +1465,190 @@ function createBlobShadow(tex: THREE.CanvasTexture, radius = 0.52): THREE.Mesh {
   return mesh;
 }
 
+function applyPlayerBicepArmorBand(
+  cloned: THREE.Object3D,
+  bones: DetectedHumanoidBones,
+  retargetBones: RetargetBoneMap,
+  bandColorHex: number,
+  extraDisposables: THREE.BufferGeometry[]
+): void {
+  const collectArmChain = (upper?: THREE.Object3D, lower?: THREE.Object3D): Set<THREE.Object3D> => {
+    const set = new Set<THREE.Object3D>();
+    if (!upper) return set;
+    set.add(upper);
+    upper.traverse((child) => {
+      if (child === upper || child === lower) return;
+      if (lower && (lower === child || lower.getObjectById(child.id))) return;
+      const key = cleanBoneName(child.name);
+      if (key.includes('upperarm') || key.includes('twist')) {
+        // Only keep twist/upperarm helpers above the elbow
+        let cur: THREE.Object3D | null = child;
+        let underLower = false;
+        while (cur && cur !== upper) {
+          if (cur === lower) {
+            underLower = true;
+            break;
+          }
+          cur = cur.parent;
+        }
+        if (!underLower) set.add(child);
+      }
+    });
+    return set;
+  };
+
+  const leftArmBone = retargetBones.leftArm ?? bones.leftArm;
+  const leftElbowBone = retargetBones.leftForearm ?? bones.leftForearm;
+  const rightArmBone = retargetBones.rightArm ?? bones.rightArm;
+  const rightElbowBone = retargetBones.rightForearm ?? bones.rightForearm;
+  const leftArmSet = collectArmChain(leftArmBone, leftElbowBone);
+  const rightArmSet = collectArmChain(rightArmBone, rightElbowBone);
+  if (
+    (!leftArmBone || !leftElbowBone || leftArmSet.size === 0) &&
+    (!rightArmBone || !rightElbowBone || rightArmSet.size === 0)
+  ) {
+    return;
+  }
+
+  const mInvTmp = new THREE.Matrix4();
+  const bindPosOf = (
+    skel: THREE.Skeleton,
+    boneIdx: number,
+    bindMatrixInv: THREE.Matrix4
+  ): THREE.Vector3 | null => {
+    if (boneIdx < 0 || boneIdx >= skel.boneInverses.length) return null;
+    mInvTmp.copy(skel.boneInverses[boneIdx]).invert();
+    const p = new THREE.Vector3().setFromMatrixPosition(mInvTmp);
+    return p.applyMatrix4(bindMatrixInv);
+  };
+
+  const bandColor = new THREE.Color(bandColorHex);
+
+  cloned.traverse((obj) => {
+    const sk = obj as THREE.SkinnedMesh;
+    if (!sk.isSkinnedMesh || !sk.geometry || !sk.skeleton) return;
+    const posAttr = sk.geometry.getAttribute('position');
+    const skinIdxAttr = sk.geometry.getAttribute('skinIndex');
+    const skinWtAttr = sk.geometry.getAttribute('skinWeight');
+    if (!posAttr || !skinIdxAttr || !skinWtAttr) return;
+
+    const skBones = sk.skeleton.bones;
+    const leftJointIndices = new Set<number>();
+    const rightJointIndices = new Set<number>();
+    let leftUpperIdx = -1;
+    let leftElbowIdx = -1;
+    let rightUpperIdx = -1;
+    let rightElbowIdx = -1;
+
+    for (let i = 0; i < skBones.length; i++) {
+      const b = skBones[i];
+      if (leftArmSet.has(b)) leftJointIndices.add(i);
+      if (rightArmSet.has(b)) rightJointIndices.add(i);
+      if (b === leftArmBone) leftUpperIdx = i;
+      if (b === leftElbowBone) leftElbowIdx = i;
+      if (b === rightArmBone) rightUpperIdx = i;
+      if (b === rightElbowBone) rightElbowIdx = i;
+    }
+
+    const pShL = bindPosOf(sk.skeleton, leftUpperIdx, sk.bindMatrixInverse);
+    const pElL = bindPosOf(sk.skeleton, leftElbowIdx, sk.bindMatrixInverse);
+    const pShR = bindPosOf(sk.skeleton, rightUpperIdx, sk.bindMatrixInverse);
+    const pElR = bindPosOf(sk.skeleton, rightElbowIdx, sk.bindMatrixInverse);
+
+    const hasLeft = Boolean(pShL && pElL && leftJointIndices.size > 0);
+    const hasRight = Boolean(pShR && pElR && rightJointIndices.size > 0);
+    if (!hasLeft && !hasRight) return;
+
+    const axisL = hasLeft ? pElL!.clone().sub(pShL!) : new THREE.Vector3();
+    const lenSqL = hasLeft ? axisL.lengthSq() : 0;
+    const axisR = hasRight ? pElR!.clone().sub(pShR!) : new THREE.Vector3();
+    const lenSqR = hasRight ? axisR.lengthSq() : 0;
+    if (lenSqL <= 1e-6 && lenSqR <= 1e-6) return;
+
+    const count = posAttr.count;
+    const bicepData = new Float32Array(count * 2);
+    const vPos = new THREE.Vector3();
+    let hasBicepVerts = false;
+
+    for (let i = 0; i < count; i++) {
+      const i0 = skinIdxAttr.getX(i);
+      const i1 = skinIdxAttr.getY(i);
+      const i2 = skinIdxAttr.getZ(i);
+      const i3 = skinIdxAttr.getW(i);
+      const w0 = skinWtAttr.getX(i);
+      const w1 = skinWtAttr.getY(i);
+      const w2 = skinWtAttr.getZ(i);
+      const w3 = skinWtAttr.getW(i);
+
+      let wL = 0;
+      let wR = 0;
+      if (leftJointIndices.has(i0)) wL += w0;
+      if (leftJointIndices.has(i1)) wL += w1;
+      if (leftJointIndices.has(i2)) wL += w2;
+      if (leftJointIndices.has(i3)) wL += w3;
+
+      if (rightJointIndices.has(i0)) wR += w0;
+      if (rightJointIndices.has(i1)) wR += w1;
+      if (rightJointIndices.has(i2)) wR += w2;
+      if (rightJointIndices.has(i3)) wR += w3;
+
+      if (hasLeft && lenSqL > 1e-6 && wL >= 0.35 && wL >= wR) {
+        vPos.set(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
+        const t = vPos.sub(pShL!).dot(axisL) / lenSqL;
+        bicepData[i * 2] = wL;
+        bicepData[i * 2 + 1] = t;
+        if (wL > 0.5 && t > 0.25 && t < 0.75) hasBicepVerts = true;
+      } else if (hasRight && lenSqR > 1e-6 && wR >= 0.35) {
+        vPos.set(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
+        const t = vPos.sub(pShR!).dot(axisR) / lenSqR;
+        bicepData[i * 2] = wR;
+        bicepData[i * 2 + 1] = t;
+        if (wR > 0.5 && t > 0.25 && t < 0.75) hasBicepVerts = true;
+      }
+    }
+
+    if (!hasBicepVerts) return;
+
+    const clonedGeo = sk.geometry.clone();
+    clonedGeo.setAttribute('aBicepData', new THREE.BufferAttribute(bicepData, 2));
+    sk.geometry = clonedGeo;
+    extraDisposables.push(clonedGeo);
+
+    const mats = Array.isArray(sk.material) ? sk.material : [sk.material];
+    mats.forEach((mat) => {
+      if (!mat) return;
+      mat.customProgramCacheKey = () => 'glb_player_bicep_band_v1';
+      mat.onBeforeCompile = (shader) => {
+        if (
+          !shader.vertexShader.includes('#include <begin_vertex>') ||
+          !shader.fragmentShader.includes('#include <map_fragment>')
+        ) {
+          return;
+        }
+        shader.uniforms.uBicepBandColor = { value: bandColor };
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nattribute vec2 aBicepData;\nvarying vec2 vBicepData;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBicepData = aBicepData;');
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying vec2 vBicepData;\nuniform vec3 uBicepBandColor;')
+          .replace(
+            '#include <map_fragment>',
+            `#include <map_fragment>
+{
+  float _bW = smoothstep(0.50, 0.75, vBicepData.x);
+  float _bT = smoothstep(0.41, 0.435, vBicepData.y) * (1.0 - smoothstep(0.585, 0.61, vBicepData.y));
+  float _bLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+  float _bPlate = smoothstep(0.14, 0.28, _bLum);
+  float _bMask = clamp(_bW * _bT * _bPlate, 0.0, 1.0);
+  diffuseColor.rgb = mix(diffuseColor.rgb, uBicepBandColor * clamp(diffuseColor.rgb * 1.18, vec3(0.52), vec3(1.18)), _bMask * 0.94);
+}`
+          );
+      };
+      mat.needsUpdate = true;
+    });
+  });
+}
+
 /**
  * Instantiates a cloned, height-normalized, grounded rigged GLB character
  * with both embedded AnimationMixer crossfading AND procedural bone fallback.
@@ -1309,7 +1658,7 @@ export async function createGlbCharacterRigInstance(
   slotCfg: GlbSlotAssignment,
   blobShadowTex: THREE.CanvasTexture,
   targetBaseHeight = 1.78,
-  opts?: { slot?: GlbCharacterSlot; forceReload?: boolean }
+  opts?: { slot?: GlbCharacterSlot; forceReload?: boolean; bicepBandColor?: number }
 ): Promise<GlbCharacterInstance | null> {
   const gltf = await loadCachedGltf(assetId, opts);
   if (!gltf) return null;
@@ -1449,6 +1798,10 @@ export async function createGlbCharacterRigInstance(
   // Capture immutable rest-pose skeleton snapshot (at scale=1, pos=0) for cross-rig FBX retargeting
   const retargetBones = detectRetargetBones(cloned);
   const retargetBasis = measureCharacterBasis(cloned, retargetBones);
+  const extraDisposables: THREE.BufferGeometry[] = [];
+  if (opts?.bicepBandColor !== undefined) {
+    applyPlayerBicepArmorBand(cloned, bones, retargetBones, opts.bicepBandColor, extraDisposables);
+  }
   // Ensure spine1 / spine2 also have boneFrames for smooth aim twist blending on Rifle Idle
   ([retargetBones.spine, retargetBones.spine1, retargetBones.spine2] as Array<THREE.Object3D | undefined>).forEach((b) => {
     if (!b || boneFrames.has(b)) return;
@@ -1496,10 +1849,44 @@ export async function createGlbCharacterRigInstance(
   const _qYaw = new THREE.Quaternion();
   const _qRoll = new THREE.Quaternion();
   const _qTargetPose = new THREE.Quaternion();
+  const _qUpperMix = new THREE.Quaternion();
+
+  // Collect upper-body bones (spine upward: spine, neck, head, clavicles, arms, hands, fingers)
+  // so aiming/firing clips layer cleanly over walk/run/strafe legs without overriding pelvis/hips stride.
+  const upperBoneSet = new Set<THREE.Object3D>();
+  const upperSpineRoot =
+    retargetBones.spine ?? retargetBones.spine1 ?? retargetBones.spine2 ?? bones.spine;
+  if (upperSpineRoot) {
+    upperSpineRoot.traverse((obj) => {
+      if (!/ik/i.test(cleanBoneName(obj.name))) {
+        upperBoneSet.add(obj);
+      }
+    });
+  }
+  cloned.traverse((obj) => {
+    if (!obj.name) return;
+    const key = cleanBoneName(obj.name);
+    if (
+      /spine|chest|neck|head|clavicle|shoulder|upperarm|lowerarm|forearm|hand|wrist|thumb|index|middle|ring|pinky|finger/.test(
+        key
+      ) &&
+      !/pelvis|hips|root|thigh|calf|shin|leg|foot|toe|ball|ik/.test(key)
+    ) {
+      upperBoneSet.add(obj);
+    }
+  });
+  const upperBones = Array.from(upperBoneSet);
+  const upperBoneNames = new Set(upperBones.map((b) => b.name).filter(Boolean));
+  const upperBoneQuatSnapshots = upperBones.map(() => new THREE.Quaternion());
 
   const clips = (gltf.animations ?? []).filter((c) => c.duration > 0.01 && c.tracks.length > 0);
   let mixer: THREE.AnimationMixer | null = clips.length > 0 ? new THREE.AnimationMixer(cloned) : null;
+  let upperMixer: THREE.AnimationMixer | null = null;
   let actions: Partial<Record<GlbClipRole, THREE.AnimationAction>> = {};
+  let upperAimAct: THREE.AnimationAction | null = null;
+  let upperFireAct: THREE.AnimationAction | null = null;
+  let upperCrouchAimAct: THREE.AnimationAction | null = null;
+  let activeUpperAct: THREE.AnimationAction | null = null;
   let activeRole: GlbClipRole | null = null;
   let oneShotRole: GlbClipRole | null = null;
   let clipMapReqSeq = 0;
@@ -1507,6 +1894,7 @@ export async function createGlbCharacterRigInstance(
   let moveBlend = 0;
   let sprintBlend = 0;
   let aimBlend = 0;
+  let combatUpperBlend = 0;
   let talkBlend = 0;
 
   function applySlotTransform(cfg: GlbSlotAssignment) {
@@ -1642,8 +2030,30 @@ export async function createGlbCharacterRigInstance(
       'talk',
     ];
 
+    const buildUpperBodyClip = (clip: THREE.AnimationClip | undefined, tag: string): THREE.AnimationClip | null => {
+      if (!clip || upperBoneNames.size === 0) return null;
+      const upperTracks: THREE.KeyframeTrack[] = [];
+      for (const track of clip.tracks) {
+        if (!track.name.endsWith('.quaternion')) continue;
+        const parsedNode = THREE.PropertyBinding.parseTrackName(track.name).nodeName;
+        const rawNode = track.name.slice(0, track.name.lastIndexOf('.'));
+        if (upperBoneNames.has(parsedNode) || upperBoneNames.has(rawNode)) {
+          upperTracks.push(track.clone());
+        }
+      }
+      if (upperTracks.length === 0) return null;
+      return new THREE.AnimationClip(`${clip.name || 'clip'}__upper_${tag}`, clip.duration, upperTracks);
+    };
+
     const commitResolvedClips = (resolvedMap: Partial<Record<GlbClipRole, THREE.AnimationClip>>) => {
       if (seq !== clipMapReqSeq) return;
+      upperMixer?.stopAllAction();
+      upperAimAct = null;
+      upperFireAct = null;
+      upperCrouchAimAct = null;
+      activeUpperAct = null;
+      combatUpperBlend = 0;
+
       const roleEntries = Object.entries(resolvedMap) as Array<[GlbClipRole, THREE.AnimationClip]>;
       if (roleEntries.length === 0) {
         if (activeRole && actions[activeRole]) {
@@ -1676,6 +2086,26 @@ export async function createGlbCharacterRigInstance(
       actions = nextActions;
       activeRole = null;
       oneShotRole = null;
+
+      const upperAimClip = buildUpperBodyClip(resolvedMap.aim, 'aim');
+      const upperFireClip = buildUpperBodyClip(resolvedMap.fire, 'fire');
+      const upperCrouchAimClip = buildUpperBodyClip(resolvedMap.crouch_aim, 'crouch_aim');
+      if (upperAimClip || upperFireClip || upperCrouchAimClip) {
+        if (!upperMixer) {
+          upperMixer = new THREE.AnimationMixer(cloned);
+        }
+        const bindUpper = (uClip: THREE.AnimationClip | null): THREE.AnimationAction | null => {
+          if (!uClip || !upperMixer) return null;
+          const act = upperMixer.clipAction(uClip);
+          act.enabled = true;
+          act.setLoop(THREE.LoopRepeat, Infinity);
+          act.clampWhenFinished = false;
+          return act;
+        };
+        upperAimAct = bindUpper(upperAimClip);
+        upperFireAct = bindUpper(upperFireClip);
+        upperCrouchAimAct = bindUpper(upperCrouchAimClip);
+      }
     };
 
     const syncResolved: Partial<Record<GlbClipRole, THREE.AnimationClip>> = {};
@@ -1753,6 +2183,7 @@ export async function createGlbCharacterRigInstance(
       crouching?: boolean;
       downed?: boolean;
       airborne?: boolean;
+      ads?: boolean;
       moveLocalX?: number;
       moveLocalZ?: number;
     }
@@ -1760,13 +2191,15 @@ export async function createGlbCharacterRigInstance(
     const crouching = Boolean(opts?.crouching);
     const downed = Boolean(opts?.downed);
     const airborne = Boolean(opts?.airborne);
+    const ads = Boolean(opts?.ads);
+    const combatActive = !downed && (firing || ads);
     const localX = opts?.moveLocalX ?? 0;
     const localZ = opts?.moveLocalZ ?? 0;
 
     const isMoving = !downed && speed > 0.12;
     moveBlend = THREE.MathUtils.damp(moveBlend, isMoving ? 1 : 0, 9.5, dt);
     sprintBlend = THREE.MathUtils.damp(sprintBlend, isMoving && sprinting && !crouching ? 1 : 0, 8.5, dt);
-    aimBlend = THREE.MathUtils.damp(aimBlend, !downed && (aiming || firing) ? 1 : 0, 11, dt);
+    aimBlend = THREE.MathUtils.damp(aimBlend, !downed && (aiming || firing || ads) ? 1 : 0, 14, dt);
     talkBlend = THREE.MathUtils.damp(talkBlend, !downed && talking ? 1 : 0, 7, dt);
 
     if (moveBlend > 0.01) {
@@ -1797,11 +2230,11 @@ export async function createGlbCharacterRigInstance(
         if (oneShotRole === 'death') {
           if (!downed) oneShotRole = null;
         } else if (oneShotRole === 'start_run') {
-          if (downed || crouching || airborne || !wantsSprint || !wantsMove || firing || finished) {
+          if (downed || crouching || airborne || !wantsSprint || !wantsMove || combatActive || finished) {
             oneShotRole = null;
           }
         } else if (oneShotRole === 'walk_to_stop' || oneShotRole === 'aim_to_down') {
-          if (downed || crouching || airborne || wantsMove || aiming || firing || talking || finished) {
+          if (downed || crouching || airborne || wantsMove || aiming || combatActive || talking || finished) {
             oneShotRole = null;
           }
         } else {
@@ -1835,18 +2268,18 @@ export async function createGlbCharacterRigInstance(
       } else if (crouching) {
         if (wantsMove && actions.crouch_walk) desired = 'crouch_walk';
         else if (firing && actions.fire) desired = 'fire';
-        else if ((aiming || firing) && actions.crouch_aim) desired = 'crouch_aim';
+        else if ((aiming || combatActive) && actions.crouch_aim) desired = 'crouch_aim';
         else if (actions.crouch_idle) desired = 'crouch_idle';
         else desired = wantsMove ? pickMoveRole(false) : 'idle';
       } else if (oneShotRole && actions[oneShotRole]) {
         desired = oneShotRole;
-      } else if (wantsSprint && actions.run) {
+      } else if (wantsSprint && !combatActive && actions.run) {
         desired = pickMoveRole(true);
       } else if (wantsMove) {
         desired = pickMoveRole(false);
       } else if (firing && (actions.fire || actions.aim)) {
         desired = actions.fire ? 'fire' : 'aim';
-      } else if (aiming && (actions.aim || actions.fire)) {
+      } else if ((aiming || ads) && (actions.aim || actions.fire)) {
         desired = actions.aim ? 'aim' : 'fire';
       } else if (talking && actions.talk) {
         desired = 'talk';
@@ -1874,8 +2307,8 @@ export async function createGlbCharacterRigInstance(
         if (desired !== activeRole) {
           const prevAct = activeRole ? actions[activeRole] : undefined;
           const fadeDur =
-            desired === 'fire' || desired === 'death' || desired === 'aim' || desired === 'jump'
-              ? 0.10
+            combatActive || desired === 'fire' || desired === 'death' || desired === 'aim' || desired === 'jump'
+              ? 0.09
               : 0.15;
           targetAct.reset().setEffectiveWeight(1).fadeIn(fadeDur).play();
           if (prevAct && prevAct !== targetAct) {
@@ -1885,9 +2318,9 @@ export async function createGlbCharacterRigInstance(
         }
         const speedScale =
           desired === 'walk' || desired === 'walk_left' || desired === 'walk_right'
-            ? THREE.MathUtils.clamp(speed / 2.2, 0.75, 1.55)
+            ? THREE.MathUtils.clamp(speed / 2.2, 0.75, combatActive && sprinting ? 1.85 : 1.55)
             : desired === 'walk_back'
-            ? THREE.MathUtils.clamp(speed / 2.8, 0.75, 1.45)
+            ? THREE.MathUtils.clamp(speed / 2.8, 0.75, combatActive && sprinting ? 1.75 : 1.45)
             : desired === 'run' || desired === 'run_left' || desired === 'run_right'
             ? THREE.MathUtils.clamp(speed / 4.2, 0.8, 1.5)
             : desired === 'crouch_walk'
@@ -1926,6 +2359,57 @@ export async function createGlbCharacterRigInstance(
           }
         }
 
+        // Layer upper-body aim/fire rifle pose cleanly over moving/jumping locomotion legs
+        // so firing while sprinting or strafing always keeps the blaster aimed straight forward.
+        const isLocomotionPose =
+          desired === 'walk' ||
+          desired === 'walk_left' ||
+          desired === 'walk_right' ||
+          desired === 'walk_back' ||
+          desired === 'run' ||
+          desired === 'run_left' ||
+          desired === 'run_right' ||
+          desired === 'crouch_walk' ||
+          desired === 'jump';
+        const chosenUpperAct = firing
+          ? upperFireAct ?? upperAimAct
+          : crouching
+          ? upperCrouchAimAct ?? upperAimAct ?? upperFireAct
+          : upperAimAct ?? upperFireAct;
+        const wantUpperLayer = combatActive && isLocomotionPose && Boolean(chosenUpperAct);
+        combatUpperBlend = THREE.MathUtils.damp(
+          combatUpperBlend,
+          wantUpperLayer ? 1 : 0,
+          wantUpperLayer ? 28 : 12,
+          dt
+        );
+        if (wantUpperLayer && firing && combatUpperBlend < 0.78) {
+          combatUpperBlend = 0.78;
+        }
+        if (combatUpperBlend > 0.005 && upperMixer && chosenUpperAct && upperBones.length > 0) {
+          for (let i = 0; i < upperBones.length; i++) {
+            upperBoneQuatSnapshots[i].copy(upperBones[i].quaternion);
+          }
+          if (chosenUpperAct !== activeUpperAct) {
+            chosenUpperAct.reset().setEffectiveWeight(1).fadeIn(0.08).play();
+            if (activeUpperAct && activeUpperAct !== chosenUpperAct) {
+              activeUpperAct.fadeOut(0.08);
+            }
+            activeUpperAct = chosenUpperAct;
+          }
+          chosenUpperAct.setEffectiveTimeScale(firing ? 1.35 : 1.0);
+          upperMixer.update(dt);
+          if (combatUpperBlend < 0.999) {
+            for (let i = 0; i < upperBones.length; i++) {
+              _qUpperMix.copy(upperBoneQuatSnapshots[i]).slerp(upperBones[i].quaternion, combatUpperBlend);
+              upperBones[i].quaternion.copy(_qUpperMix);
+            }
+          }
+        } else if (activeUpperAct) {
+          activeUpperAct.stop();
+          activeUpperAct = null;
+        }
+
         // Subtle torso recoil when firing while walking, sprinting, or crouching
         if (
           firing &&
@@ -1943,7 +2427,8 @@ export async function createGlbCharacterRigInstance(
           if (s2) {
             const frame = boneFrames.get(s2);
             if (frame) {
-              _qPitch.setFromAxisAngle(frame.localLeft, -0.07 * Math.abs(Math.sin(elapsed * 26)));
+              const kickAmp = combatUpperBlend > 0.5 && upperFireAct ? 0.035 : 0.07;
+              _qPitch.setFromAxisAngle(frame.localLeft, -kickAmp * Math.abs(Math.sin(elapsed * 26)));
               s2.quaternion.multiply(_qPitch);
             }
           }
@@ -1955,6 +2440,10 @@ export async function createGlbCharacterRigInstance(
         actions[activeRole]?.stop();
         activeRole = null;
         oneShotRole = null;
+      }
+      if (activeUpperAct) {
+        activeUpperAct.stop();
+        activeUpperAct = null;
       }
     }
 
@@ -2068,8 +2557,10 @@ export async function createGlbCharacterRigInstance(
 
   function dispose() {
     mixer?.stopAllAction();
+    upperMixer?.stopAllAction();
     blobShadow.geometry.dispose();
     (blobShadow.material as THREE.Material).dispose();
+    extraDisposables.forEach((g) => g.dispose());
     cloned.traverse((obj) => {
       const m = obj as THREE.Mesh;
       if (m.isMesh && m.material) {

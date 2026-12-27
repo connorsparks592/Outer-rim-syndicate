@@ -116,6 +116,7 @@ export function buildClassPlayerModel(classId: ClassId, tex: TextureLibrary): Jo
         hasBandolier: true,
         stubble: true,
         weathered: true,
+        armBandColor: 0x1d4ed8,
         weapon: 'dl18_blaster',
       },
       tex
@@ -138,6 +139,7 @@ export function buildClassPlayerModel(classId: ClassId, tex: TextureLibrary): Jo
         hasJetpack: true,
         shoulderDecal: true,
         scale: 1.07,
+        armBandColor: 0x1d4ed8,
         weapon: 'carbine',
       },
       tex
@@ -160,6 +162,7 @@ export function buildClassPlayerModel(classId: ClassId, tex: TextureLibrary): Jo
         hasBandolier: true,
         shoulderDecal: true,
         scale: 0.99,
+        armBandColor: 0x1d4ed8,
         weapon: 'carbine',
       },
       tex
@@ -183,6 +186,7 @@ export function buildClassPlayerModel(classId: ClassId, tex: TextureLibrary): Jo
       hasHolsters: true,
       hasBandolier: true,
       shoulderDecal: true,
+      armBandColor: 0x1d4ed8,
       weapon: 'dl18_blaster',
     },
     tex

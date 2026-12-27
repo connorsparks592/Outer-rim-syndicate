@@ -110,9 +110,7 @@ export function createInitialVehicleState(
  */
 export function buildLandspeederModel(tex: TextureLibrary): {
   group: THREE.Group;
-  thrusterGlowLeft: THREE.PointLight;
-  thrusterGlowRight: THREE.PointLight;
-  thrusterGlowTop: THREE.PointLight;
+  thrusterGlow: THREE.PointLight;
   leftJetMesh: THREE.Mesh;
   rightJetMesh: THREE.Mesh;
   topJetMesh: THREE.Mesh;
@@ -244,18 +242,10 @@ export function buildLandspeederModel(tex: TextureLibrary): {
   topJetMesh.position.set(0, 0.98, 2.06);
   g.add(topJetMesh);
 
-  // Real-time blue thruster point lights
-  const thrusterGlowLeft = new THREE.PointLight(0x38bdf8, 2.5, 6, 2.0);
-  thrusterGlowLeft.position.set(-1.32, 0.42, 1.7);
-  g.add(thrusterGlowLeft);
-
-  const thrusterGlowRight = new THREE.PointLight(0x38bdf8, 2.5, 6, 2.0);
-  thrusterGlowRight.position.set(1.32, 0.42, 1.7);
-  g.add(thrusterGlowRight);
-
-  const thrusterGlowTop = new THREE.PointLight(0x38bdf8, 2.5, 6, 2.0);
-  thrusterGlowTop.position.set(0, 0.98, 2.3);
-  g.add(thrusterGlowTop);
+  // Single real-time blue thruster point light (avoids multiplying shader PointLight loops)
+  const thrusterGlow = new THREE.PointLight(0x38bdf8, 3.2, 8.5, 2.0);
+  thrusterGlow.position.set(0, 0.52, 1.85);
+  g.add(thrusterGlow);
 
   // Soft contact blob shadow beneath speeder
   const shadowGeo = new THREE.PlaneGeometry(2.8, 4.4);
@@ -274,9 +264,7 @@ export function buildLandspeederModel(tex: TextureLibrary): {
 
   return {
     group: g,
-    thrusterGlowLeft,
-    thrusterGlowRight,
-    thrusterGlowTop,
+    thrusterGlow,
     leftJetMesh,
     rightJetMesh,
     topJetMesh,
@@ -415,10 +403,10 @@ export function buildSpeederGaragePad(
     shininess: 45,
   });
 
-  // Raised hexagonal stone docking platform
-  const padGeo = applyWorldCylinderUVs(new THREE.CylinderGeometry(4.8, 5.2, 0.35, 6), 5.0, 0.35, TILE_METERS.STONE_WALL);
+  // Raised hexagonal stone docking platform with -0.85m subterranean anchor skirt
+  const padGeo = applyWorldCylinderUVs(new THREE.CylinderGeometry(4.8, 5.45, 1.2, 6), 5.1, 1.2, TILE_METERS.STONE_WALL);
   const pad = new THREE.Mesh(padGeo, stoneMat);
-  pad.position.y = 0.175;
+  pad.position.y = -0.25;
   pad.receiveShadow = true;
   g.add(pad);
 

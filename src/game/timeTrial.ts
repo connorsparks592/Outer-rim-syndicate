@@ -173,10 +173,10 @@ export function buildTimeTrialTrackVisuals(
   pylonGroup.rotation.y = Math.PI * 0.15;
 
   const plinth = new THREE.Mesh(
-    applyWorldCylinderUVs(new THREE.CylinderGeometry(0.65, 0.85, 0.4, 8), 0.75, 0.4, TILE_METERS.METAL),
+    applyWorldCylinderUVs(new THREE.CylinderGeometry(0.65, 0.92, 0.95, 8), 0.78, 0.95, TILE_METERS.METAL),
     metalMat
   );
-  plinth.position.y = 0.2;
+  plinth.position.y = -0.08;
   plinth.castShadow = true;
   plinth.receiveShadow = true;
   pylonGroup.add(plinth);
@@ -230,10 +230,10 @@ export function buildTimeTrialTrackVisuals(
     const halfSpan = Math.min(7.2, def.radius * 0.85);
     [-1, 1].forEach((side) => {
       const post = new THREE.Mesh(
-        applyWorldCylinderUVs(new THREE.CylinderGeometry(0.22, 0.36, 4.4, 6), 0.3, 4.4, TILE_METERS.METAL),
+        applyWorldCylinderUVs(new THREE.CylinderGeometry(0.22, 0.4, 5.1, 6), 0.31, 5.1, TILE_METERS.METAL),
         metalMat
       );
-      post.position.set(side * halfSpan, 2.2, 0);
+      post.position.set(side * halfSpan, 1.85, 0);
       gateGroup.add(post);
 
       const cap = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.35, 0.55), trimMat);

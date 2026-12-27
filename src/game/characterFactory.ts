@@ -66,6 +66,7 @@ export interface StarWarsCharacterConfig {
   scale?: number;
   weapon?: WeaponAttachment;
   shoulderDecal?: boolean;
+  armBandColor?: number;
 }
 
 /** Shared contact blob shadow anchored cleanly under boots */
@@ -1342,6 +1343,22 @@ export function createStarWarsCharacter(
         10
       )
     );
+    if (cfg.armBandColor !== undefined) {
+      const topR = (isLady ? 0.041 : 0.059) + 0.0025;
+      const botR = (isLady ? 0.036 : 0.053) + 0.0025;
+      const bandMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(topR, botR, 0.048, 12),
+        new THREE.MeshStandardMaterial({
+          color: cfg.armBandColor,
+          roughness: 0.42,
+          metalness: 0.22,
+        })
+      );
+      bandMesh.position.y = -0.135;
+      bandMesh.castShadow = true;
+      bandMesh.name = `bicepBand${label}`;
+      arm.add(bandMesh);
+    }
 
     if (isArmored) {
       // Pauldron layered clearly outside deltoid (+0.035m radius!)

@@ -1,4 +1,5 @@
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -322,8 +323,56 @@ async function startServer() {
     slots: Record<string, unknown>;
     placements: Array<Record<string, unknown>>;
   }
-  const readDiskManifest = (): DiskManifest => {
+  const adoptStrayModelsToPublicModels = () => {
     ensureModelsDir();
+    const strayDirs = [
+      __dirname,
+      path.resolve(__dirname, 'public', 'assets', 'aistudio'),
+      path.resolve(__dirname, 'public', 'assets'),
+    ];
+    for (const dir of strayDirs) {
+      if (!fs.existsSync(dir)) continue;
+      let entries: string[] = [];
+      try {
+        entries = fs.readdirSync(dir);
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        if (!isModelExt(entry)) continue;
+        const srcPath = path.join(dir, entry);
+        try {
+          const stat = fs.statSync(srcPath);
+          if (!stat.isFile() || stat.size < 16) continue;
+          const head = Buffer.alloc(Math.min(2048, stat.size));
+          const fd = fs.openSync(srcPath, 'r');
+          try {
+            fs.readSync(fd, head, 0, head.length, 0);
+          } finally {
+            fs.closeSync(fd);
+          }
+          if (!detectModelMagic(head).ok) continue;
+          const lower = entry.toLowerCase();
+          const destName =
+            lower.includes('storm') && lower.endsWith('.glb')
+              ? CANONICAL_MODEL_TARGETS.player.filename
+              : (lower.includes('blaster') || lower.includes('e-11') || lower.includes('e11')) &&
+                lower.endsWith('.glb')
+              ? CANONICAL_MODEL_TARGETS.blaster.filename
+              : safeModelFilename(entry, lower.endsWith('.fbx') ? '.fbx' : '.glb');
+          const destPath = path.join(modelsDir, destName);
+          if (!fs.existsSync(destPath)) {
+            fs.renameSync(srcPath, destPath);
+          }
+        } catch {
+          // ignore unreadable or cross-device move failure
+        }
+      }
+    }
+  };
+
+  const readDiskManifest = (): DiskManifest => {
+    adoptStrayModelsToPublicModels();
     let parsed: Partial<DiskManifest> = {};
     if (fs.existsSync(manifestPath)) {
       try {
@@ -337,17 +386,30 @@ async function startServer() {
     // Also auto-discover any .glb or .fbx files manually dropped into public/models/
     const files = fs.readdirSync(modelsDir).filter((f) => isModelExt(f));
     let dirty = false;
+    const nextSlots: Record<string, unknown> =
+      parsed.slots && typeof parsed.slots === 'object' ? { ...parsed.slots } : {};
     for (const file of files) {
       if (knownFiles.has(file)) continue;
       const stat = fs.statSync(path.join(modelsDir, file));
       const isFbx = /\.fbx$/i.test(file);
       const baseName = file.replace(/\.(glb|fbx)$/i, '');
-      const isDefaultTrooper = file === CANONICAL_MODEL_TARGETS.player.filename;
-      const isDefaultBlaster = file === CANONICAL_MODEL_TARGETS.blaster.filename;
+      const isDefaultTrooper =
+        file === CANONICAL_MODEL_TARGETS.player.filename ||
+        file === 'stormtrooper.glb' ||
+        file === 'storm_trooper.glb';
+      const isDefaultBlaster =
+        file === CANONICAL_MODEL_TARGETS.blaster.filename ||
+        file === 'e11_blaster.glb' ||
+        file === 'blaster.glb';
       const isCharName = /trooper|character|rigged|player|npc|droid/i.test(baseName);
       const isBuildingName = /cantina|palace|building|bldg|house|compound|interior|arena|spaceport/i.test(baseName);
+      const assetId = isDefaultTrooper
+        ? CANONICAL_MODEL_TARGETS.player.id
+        : isDefaultBlaster
+        ? CANONICAL_MODEL_TARGETS.blaster.id
+        : `model_${baseName}`;
       assets.push({
-        id: `model_${baseName}`,
+        id: assetId,
         name: isDefaultTrooper
           ? CANONICAL_MODEL_TARGETS.player.defaultName
           : isDefaultBlaster
@@ -379,6 +441,15 @@ async function startServer() {
         boneNames: [],
         clipNames: isDefaultTrooper ? Object.values(DEFAULT_STORMTROOPER_CLIP_MAP) : [],
       });
+      if (isDefaultTrooper && !nextSlots.player) {
+        nextSlots.player = {
+          assetId,
+          scale: 1,
+          yOffset: 0,
+          yawOffsetDeg: 0,
+          clipMap: { ...DEFAULT_STORMTROOPER_CLIP_MAP },
+        };
+      }
       dirty = true;
     }
     const cleanAssetsRaw = assets.filter((a) => {
@@ -402,7 +473,7 @@ async function startServer() {
     if (cleanAssets.length !== assets.length) dirty = true;
     const result: DiskManifest = {
       assets: cleanAssets,
-      slots: parsed.slots && typeof parsed.slots === 'object' ? parsed.slots : {},
+      slots: nextSlots,
       placements: Array.isArray(parsed.placements) ? parsed.placements : [],
     };
     if (dirty || !fs.existsSync(manifestPath)) {
@@ -530,8 +601,13 @@ async function startServer() {
     const mosEisleyPackFiles = getMosEisleyPackFiles();
     const mosEisleyBuildingsFiles = getMosEisleyBuildingsFiles();
     return {
-      player: fs.existsSync(path.join(modelsDir, CANONICAL_MODEL_TARGETS.player.filename)),
-      blaster: fs.existsSync(path.join(modelsDir, CANONICAL_MODEL_TARGETS.blaster.filename)),
+      player:
+        fs.existsSync(path.join(modelsDir, CANONICAL_MODEL_TARGETS.player.filename)) ||
+        fs.existsSync(path.join(modelsDir, 'stormtrooper.glb')),
+      blaster:
+        fs.existsSync(path.join(modelsDir, CANONICAL_MODEL_TARGETS.blaster.filename)) ||
+        fs.existsSync(path.join(modelsDir, 'e11_blaster.glb')) ||
+        fs.existsSync(path.join(modelsDir, 'blaster.glb')),
       cantina: fs.existsSync(path.join(modelsDir, CANONICAL_MODEL_TARGETS.cantina.filename)),
       mosEisleyPack: mosEisleyPackFiles.length > 0,
       mosEisleyPackFiles,
@@ -741,7 +817,7 @@ async function startServer() {
         return;
       }
       const uploadId = crypto.randomUUID();
-      const tmpPath = path.join(modelsDir, `.tmp_upload_${uploadId}`);
+      const tmpPath = path.join(os.tmpdir(), `outer_rim_upload_${uploadId}`);
       fs.writeFileSync(tmpPath, Buffer.alloc(0));
       activeChunkUploads.set(uploadId, {
         tmpPath,
@@ -840,7 +916,12 @@ async function startServer() {
         return;
       }
       const result = commitUploadedModel(sess.metaIn, sess.detectedExt, sess.isGlb, stat.size, (destPath) => {
-        fs.renameSync(sess.tmpPath, destPath);
+        try {
+          fs.renameSync(sess.tmpPath, destPath);
+        } catch {
+          fs.copyFileSync(sess.tmpPath, destPath);
+          fs.unlinkSync(sess.tmpPath);
+        }
       });
       activeChunkUploads.delete(uploadId);
       res.json({ ok: true, ...result });

@@ -202,7 +202,7 @@ export function createRustCanyonSandMaterial(
     vertexColors: true,
   });
 
-  material.customProgramCacheKey = () => 'tatooine-rust-canyon-sand-v1';
+  material.customProgramCacheKey = () => 'tatooine-rust-canyon-sand-v2';
 
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSandTime = uniforms.uSandTime;
@@ -298,59 +298,92 @@ export function createRustCanyonSandMaterial(
       .replace(
         '#include <color_fragment>',
         /* glsl */ `
-        // Preserve vertex colors blended softly into our deep red-orange rust canyon palette
+        // Preserve vertex colors & base procedural sand texture
+        vec3 _vColRaw = vec3(1.0);
         #if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
+          _vColRaw = vColor.rgb;
           diffuseColor.rgb *= mix(vec3(1.0), vColor.rgb, uSandVertexStrength);
         #endif
 
         float _sandDist = length(cameraPosition - vSandWorldPos);
-        float _sandRippleFade = (1.0 - smoothstep(18.0, 95.0, _sandDist));
+        float _sandRippleFade = (1.0 - smoothstep(14.0, 82.0, _sandDist));
         vec2 _sandXZ = vSandWorldPos.xz;
 
         // Multi-scale macro noise breaks up repeating sand tiles across huge dunes
         float _macroA = sandNoise(_sandXZ * 0.022);
-        float _macroB = sandNoise(_sandXZ * 0.068 + vec2(17.3, 9.1));
-        float _macroBlend = clamp(_macroA * 0.68 + _macroB * 0.32, 0.0, 1.0);
+        float _macroBlend = _macroA;
+        if (uSandQuality > 0.5) {
+          float _macroB = sandNoise(_sandXZ * 0.068 + vec2(17.3, 9.1));
+          _macroBlend = clamp(_macroA * 0.64 + _macroB * 0.36, 0.0, 1.0);
+        }
 
         // Deep red-orange rust canyon sand palette
-        vec3 _troughRust = vec3(0.49, 0.18, 0.085);  // #7D2E16 iron-oxide shadow troughs
-        vec3 _baseRust   = vec3(0.75, 0.29, 0.13);   // #BF4A21 deep red-orange canyon sand
-        vec3 _crestOchre = vec3(0.87, 0.49, 0.24);   // #DE7D3D warm sunlit ochre crests
-        vec3 _cliffRock  = vec3(0.44, 0.19, 0.105);  // exposed rust sandstone on steep slopes
+        vec3 _troughRust = vec3(0.49, 0.18, 0.085);  // iron-oxide shadow troughs
+        vec3 _baseRust   = vec3(0.75, 0.295, 0.132); // deep red-orange canyon sand
+        vec3 _crestOchre = vec3(0.89, 0.52, 0.26);   // warm sunlit ochre dune crests
 
-        float _elevCrest = smoothstep(-0.2, 6.5, vSandWorldPos.y);
-        float _flatness = smoothstep(0.66, 0.94, abs(vSandWorldNormal.y));
+        float _elevCrest = smoothstep(-0.2, 7.2, vSandWorldPos.y);
+        float _flatness = smoothstep(0.62, 0.93, abs(vSandWorldNormal.y));
+        float _steepRock = 1.0 - _flatness;
 
-        vec3 _sandAlbedo = mix(_troughRust, _baseRust, smoothstep(0.18, 0.62, _macroBlend));
-        _sandAlbedo = mix(_sandAlbedo, _crestOchre, smoothstep(0.55, 0.92, _macroBlend * 0.65 + _elevCrest * 0.45));
+        vec3 _sandAlbedo = mix(_troughRust, _baseRust, smoothstep(0.16, 0.62, _macroBlend));
+        _sandAlbedo = mix(_sandAlbedo, _crestOchre, smoothstep(0.52, 0.92, _macroBlend * 0.58 + _elevCrest * 0.5));
+
+        // Monument Valley / Jundland horizontal sandstone strata bedding on steep canyon slopes
+        float _strataWarp = _macroA * 1.45;
+        float _strataWave = sin(vSandWorldPos.y * 2.75 + _strataWarp);
+        float _strataFine = sin(vSandWorldPos.y * 7.8 + _strataWarp * 2.0);
+        vec3 _strataDark = vec3(0.36, 0.145, 0.082);
+        vec3 _strataWarm = vec3(0.69, 0.34, 0.175);
+        vec3 _strataPale = vec3(0.82, 0.54, 0.31);
+        vec3 _rockColor = mix(_strataDark, _strataWarm, smoothstep(-0.6, 0.55, _strataWave));
+        _rockColor = mix(_rockColor, _strataPale, smoothstep(0.45, 0.92, _strataWave * 0.65 + _strataFine * 0.35) * 0.62);
 
         // Subtle ripple valley/crest color contrast + wind-carved trough ambient occlusion
         vec3 _ripData = sandRippleField(_sandXZ, uSandQuality, _sandRippleFade);
-        float _troughAO = mix(0.84, 1.08, clamp(_ripData.x * 0.55 + 0.5, 0.0, 1.0));
+        float _troughAO = mix(0.85, 1.08, clamp(_ripData.x * 0.55 + 0.5, 0.0, 1.0));
         _sandAlbedo *= _troughAO * (0.94 + _elevCrest * 0.1);
 
-        // Darken steep canyon slopes / dune slip-faces into exposed rust rock
-        _sandAlbedo = mix(_cliffRock, _sandAlbedo, mix(0.26, 1.0, _flatness));
+        // Blend steep canyon slopes / dune slip-faces into horizontal sandstone strata
+        _sandAlbedo = mix(_rockColor, _sandAlbedo, mix(0.18, 1.0, _flatness));
 
-        // Modulate procedural base texture grain subtly instead of washing it out
-        float _texDetail = clamp(dot(diffuseColor.rgb, vec3(0.333)) * 1.15, 0.7, 1.2);
-        diffuseColor.rgb = _sandAlbedo * _texDetail;
+        // Preserve vertex biome shifts (alkali white Salt Flats, bleached hardpan canyon trails, red East Needles)
+        float _vMax = max(_vColRaw.r, max(_vColRaw.g, _vColRaw.b));
+        float _vMin = min(_vColRaw.r, min(_vColRaw.g, _vColRaw.b));
+        float _vChroma = _vMax - _vMin;
+        // High brightness + low chroma in vertex colors signals Salt Flats / bleached trail crust
+        float _saltBoost = smoothstep(1.04, 1.18, _vMin) * (1.0 - smoothstep(0.06, 0.2, _vChroma));
+        _sandAlbedo = mix(_sandAlbedo, vec3(0.92, 0.87, 0.78), _saltBoost * 0.88);
+        // Apply warm/cool biome vertex tint cleanly without washing out albedo
+        vec3 _normVTint = _vColRaw / max(0.35, dot(_vColRaw, vec3(0.333)));
+        _sandAlbedo *= mix(vec3(1.0), clamp(_normVTint, 0.78, 1.24), uSandVertexStrength * (1.0 - _saltBoost * 0.5));
+        float _vShade = clamp(dot(_vColRaw, vec3(0.333)), 0.72, 1.22);
+        _sandAlbedo *= mix(1.0, _vShade, uSandVertexStrength * 0.55);
+
+        // Modulate procedural base texture grain subtly (remove vColor from grayscale tex sampling)
+        float _texGrain = clamp(dot(diffuseColor.rgb / max(vec3(0.15), _vColRaw), vec3(0.333)) * 1.12, 0.72, 1.18);
+        diffuseColor.rgb = _sandAlbedo * mix(_texGrain, 1.0, _steepRock * 0.25);
         `
       )
       .replace(
         '#include <normal_fragment_maps>',
         /* glsl */ `
         #include <normal_fragment_maps>
-        // Perturb surface normal with wind-carved sand ripples in world space -> view space
+        // Perturb surface normal with wind-carved sand ripples + sandstone strata ledges
         float _nDist = length(cameraPosition - vSandWorldPos);
-        float _nFade = (1.0 - smoothstep(14.0, 86.0, _nDist)) * smoothstep(0.54, 0.88, abs(vSandWorldNormal.y));
+        float _nFade = (1.0 - smoothstep(14.0, 88.0, _nDist)) * smoothstep(0.54, 0.88, abs(vSandWorldNormal.y));
         if (_nFade > 0.01) {
           vec3 _nRip = sandRippleField(vSandWorldPos.xz, uSandQuality, _nFade);
-          float _amp = 0.165 * uSandRippleStrength;
+          float _amp = 0.175 * uSandRippleStrength;
           vec3 _wN = normalize(vSandWorldNormal + vec3(-_nRip.y * _amp, 0.0, -_nRip.z * _amp));
           vec3 _vN = normalize(mat3(viewMatrix) * _wN);
-          // Blend softly so we preserve underlying mesh smoothing
           normal = normalize(mix(normal, _vN, 0.88));
+        } else if (_nDist < 95.0 && abs(vSandWorldNormal.y) < 0.75) {
+          // Subtle horizontal sandstone bedding relief on canyon cliff faces
+          float _ledgeSlope = cos(vSandWorldPos.y * 2.75 + sandNoise(vSandWorldPos.xz * 0.022) * 1.45) * 0.14 * (1.0 - smoothstep(45.0, 95.0, _nDist));
+          vec3 _cWN = normalize(vSandWorldNormal + vec3(0.0, _ledgeSlope, 0.0));
+          vec3 _cVN = normalize(mat3(viewMatrix) * _cWN);
+          normal = normalize(mix(normal, _cVN, 0.65));
         }
         `
       )

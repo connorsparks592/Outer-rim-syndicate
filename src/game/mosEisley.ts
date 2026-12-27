@@ -286,27 +286,6 @@ function buildControlTower(tex: TextureLibrary): { group: THREE.Group; radarDish
   return { group, radarDish };
 }
 
-/**
- * Iconic white-armored Imperial Stormtrooper guard standing watch at the Garrison Checkpoint.
- */
-function buildStormtrooper(tex: TextureLibrary): THREE.Group {
-  return createStarWarsCharacter(
-    {
-      archetype: 'stormtrooper',
-      primaryColor: 0xeaf0f5,
-      secondaryColor: 0x1e2228,
-      accentColor: 0x222933,
-      clothColor: 0x1e2228,
-      visorColor: 0x0b0f14,
-      visorStyle: 't_visor',
-      rimTint: 0x2a3038,
-      hasHolsters: true,
-      shoulderDecal: true,
-      weapon: 'e11_blaster',
-    },
-    tex
-  ).group;
-}
 
 /**
  * Hooded Jawa scrap trader with glowing amber eyes & leather bandoliers.
@@ -1602,7 +1581,15 @@ export function buildMosEisleyExpansion(
     const sail = buildStreetCanopy(s.w, s.l, tex, s.col, s.y);
     sail.position.set(s.x, s.y, s.z);
     spaceportGroup.add(sail);
+    const canopyLight = new THREE.PointLight(0xffb866, 9.5, 26, 1.25);
+    canopyLight.position.set(s.x, Math.max(3.8, s.y - 1.2), s.z);
+    spaceportGroup.add(canopyLight);
   });
+
+  // Grand Fountain Square warm overhead lantern spill
+  const fountainSquareLight = new THREE.PointLight(0xffc272, 11.5, 30, 1.22);
+  fountainSquareLight.position.set(0, 4.4, 66);
+  spaceportGroup.add(fountainSquareLight);
 
   // 2. KRAYT'S LUCK CASINO & SABACC HALL — East of Cantina across clear East Cantina Lane!
   const casinoX = 22.4;
@@ -1683,6 +1670,9 @@ export function buildMosEisleyExpansion(
     orb.position.set(sx, 1.35, 9.2);
     casinoExt.add(orb);
   }
+  const casinoEntryLight = new THREE.PointLight(0xffc470, 10.5, 26, 1.25);
+  casinoEntryLight.position.set(0, 2.8, 9.4);
+  casinoExt.add(casinoEntryLight);
   spaceCircles.push({ x: casinoX, z: casinoZ, r: 7.2 });
   const casinoPortalPos = new THREE.Vector3(0, 1.6, 8.8)
     .applyAxisAngle(new THREE.Vector3(0, 1, 0), casinoYaw)
@@ -1714,6 +1704,9 @@ export function buildMosEisleyExpansion(
   falcon.position.set(bay94X, 0.14, bay94Z - 0.5);
   falcon.rotation.y = -Math.PI * 0.45;
   spaceportGroup.add(falcon);
+  const bay94Light = new THREE.PointLight(0xffcf88, 11.5, 30, 1.22);
+  bay94Light.position.set(bay94X, 5.2, bay94Z);
+  spaceportGroup.add(bay94Light);
   spaceCircles.push({ x: bay94X, z: bay94Z - 0.5, r: 5.5 });
 
   // 4. STARPORT CENTRAL CONTROL TOWER — Iconic skyline beacon in NE-Midtown block (34.5, 0, 54.0)
@@ -1765,13 +1758,13 @@ export function buildMosEisleyExpansion(
   garrison.add(gMast);
 
   for (const sx of [-2.0, 2.0]) {
-    const trooper = buildStormtrooper(tex);
-    trooper.position.set(sx, 0, 6.4);
-    garrison.add(trooper);
     const bar = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.05, 0.55), metalMat);
     bar.position.set(sx * 1.15, 0.52, 7.2);
     garrison.add(bar);
   }
+  const garrisonLight = new THREE.PointLight(0xffe2b5, 9.5, 25, 1.25);
+  garrisonLight.position.set(0, 3.8, 6.4);
+  garrison.add(garrisonLight);
   spaceBoxes.push({ minX: -19.5, maxX: -8.5, minZ: 41.0, maxZ: 48.2 });
 
   // 6. TOSCHE-STYLE SPEEDER REPAIR GARAGE — Cleanly OFF the road & spokes in NE-Midtown corner (13.0, 0, 44.8)

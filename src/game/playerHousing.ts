@@ -565,9 +565,9 @@ export function buildHomesteadExteriorDome(tex: TextureLibrary): THREE.Group {
   const glowMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
   const warmGlowMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
 
-  // Broad cylindrical homestead base
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 5.9, 2.7, 16), plasterMat);
-  base.position.y = 1.35;
+  // Broad cylindrical homestead base extending -0.85m into terrain
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 6.05, 3.55, 16), plasterMat);
+  base.position.y = 0.92;
   base.castShadow = true;
   base.receiveShadow = true;
   g.add(base);
@@ -676,10 +676,10 @@ export function buildFurnitureStoreStallMesh(storeId: string, tex: TextureLibrar
   const counterMat = new THREE.MeshLambertMaterial({ color: 0xc99c68, map: tex.stoneWallArcade });
   const brassMat = new THREE.MeshPhongMaterial({ color: 0xd97706, emissive: 0xf59e0b, emissiveIntensity: 0.65, specular: 0xfef08a, shininess: 80 });
 
-  const postGeo = createTurnedPostGeo(0.11, 3.25, 10);
+  const postGeo = createTurnedPostGeo(0.11, 3.65, 10);
   [[-1.8, -1.2], [1.8, -1.2], [-1.8, 1.2], [1.8, 1.2]].forEach(([px, pz]) => {
     const post = new THREE.Mesh(postGeo, woodMat);
-    post.position.set(px, 0, pz);
+    post.position.set(px, -0.4, pz);
     post.castShadow = true;
     g.add(post);
   });
@@ -693,12 +693,12 @@ export function buildFurnitureStoreStallMesh(storeId: string, tex: TextureLibrar
   canopy.receiveShadow = true;
   g.add(canopy);
 
-  // Beveled stone plinth + arched/beveled counter + polished slab
+  // Beveled stone plinth extending -0.45m below grade + arched/beveled counter + polished slab
   const plinth = new THREE.Mesh(
-    createBeveledBoxGeo(3.12, 0.14, 1.05, 0.08, 0.03, 1, TILE_METERS.STONE_WALL),
+    createBeveledBoxGeo(3.14, 0.62, 1.08, 0.08, 0.03, 1, TILE_METERS.STONE_WALL),
     new THREE.MeshLambertMaterial({ color: 0x8f6239, map: tex.stoneWallArcade })
   );
-  plinth.position.set(0, 0.07, 0.4);
+  plinth.position.set(0, -0.17, 0.4);
   g.add(plinth);
 
   const counter = new THREE.Mesh(

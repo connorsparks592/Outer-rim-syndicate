@@ -63,12 +63,13 @@ const _tmpRim = new THREE.Color();
 
 // Grounded Natural Golden Hour palette — warm sunlit ochre/apricot, cool pale slate zenith, deep rust sand bounce
 const _zenithSlate = new THREE.Color(0x88a7c7);
+const _moonZenith = new THREE.Color(0x5d7eb5);
 const _rustBounce = new THREE.Color(0x8a3d20);
-const _nightGround = new THREE.Color(0x28211d);
+const _nightGround = new THREE.Color(0x544236);
 const _coolFill = new THREE.Color(0x8da9c4);
 const _warmApricot = new THREE.Color(0xffd29c);
 const _goldenAmber = new THREE.Color(0xffa95f);
-const _moonRim = new THREE.Color(0x7ca2d4);
+const _moonRim = new THREE.Color(0x8fb4e6);
 
 /**
  * Natural Golden Hour lighting rig:
@@ -168,9 +169,9 @@ export function createXbox360LightingRig(
       fillLight.color.copy(dayNight.fillColor);
       fillLight.intensity = dayNight.fillIntensity;
       keySun.color.copy(dayNight.sunColor);
-      keySun.intensity = dayNight.sunIntensity * 0.92;
+      keySun.intensity = dayNight.sunIntensity * 0.96;
       rimLight.intensity = 0;
-      r.toneMappingExposure = THREE.MathUtils.clamp(dayNight.exposure, 0.92, 1.08);
+      r.toneMappingExposure = THREE.MathUtils.clamp(dayNight.exposure, 0.94, 1.16);
       return;
     }
 
@@ -178,25 +179,25 @@ export function createXbox360LightingRig(
     const isGoldenHour = Math.max(0, 1 - Math.abs(dayNight.sun1Dir.y - 0.18) / 0.36) * (1 - n);
 
     // 1. Natural sky-to-rust-canyon-sand hemisphere bounce (keeps shadows warm-earthy & slate, never black)
-    _tmpSky.copy(dayNight.hemiSkyColor).lerp(_zenithSlate, 0.34 + n * 0.18);
+    _tmpSky.copy(dayNight.hemiSkyColor).lerp(_zenithSlate, 0.34 * (1 - n)).lerp(_moonZenith, n * 0.28);
     _tmpGround.copy(_rustBounce).lerp(_nightGround, n * 0.85);
     hemiLight.color.copy(_tmpSky);
     hemiLight.groundColor.copy(_tmpGround);
-    hemiLight.intensity = THREE.MathUtils.lerp(0.96, 0.62, n) + isGoldenHour * 0.08;
+    hemiLight.intensity = THREE.MathUtils.lerp(0.96, 0.90, n) + isGoldenHour * 0.08;
 
     // 2. Gentle cool opposite horizon fill for legible sculpted rock & street props
-    _tmpFill.copy(dayNight.fillColor).lerp(_coolFill, 0.42);
+    _tmpFill.copy(dayNight.fillColor).lerp(_coolFill, 0.42 - n * 0.16);
     fillLight.color.copy(_tmpFill);
-    fillLight.intensity = THREE.MathUtils.lerp(0.42, 0.28, n);
+    fillLight.intensity = THREE.MathUtils.lerp(0.42, 0.50, n);
 
-    // 3. Restrained warm natural key sun (carves dune ripples cleanly without washing out sand)
+    // 3. Restrained warm natural key sun / crisp silver-blue moonlight at night
     _tmpSun
       .copy(dayNight.sunColor)
-      .lerp(isGoldenHour > 0.15 ? _goldenAmber : _warmApricot, 0.22 + isGoldenHour * 0.32);
+      .lerp(isGoldenHour > 0.15 ? _goldenAmber : _warmApricot, (0.22 + isGoldenHour * 0.32) * (1 - n * 0.85));
     keySun.color.copy(_tmpSun);
-    keySun.intensity = THREE.MathUtils.lerp(2.42, 0.98, n) + isGoldenHour * 0.16;
+    keySun.intensity = THREE.MathUtils.lerp(2.42, 1.32, n) + isGoldenHour * 0.16;
 
-    // 4. Ultra-subtle edge separation only (no glowing golden rim halo)
+    // 4. Subtle edge separation (keeps silhouettes crisp in moonlit city alleys without glowing halos)
     cam.getWorldDirection(_camForward);
     _rimDir.copy(dayNight.keyLightDir).negate();
     _rimDir.y = 0.5;
@@ -205,10 +206,10 @@ export function createXbox360LightingRig(
     rimLight.position.copy(rimLight.target.position).addScaledVector(_rimDir, 30);
     _tmpRim.copy(_warmApricot).lerp(_goldenAmber, isGoldenHour * 0.5).lerp(_moonRim, n);
     rimLight.color.copy(_tmpRim);
-    rimLight.intensity = THREE.MathUtils.lerp(0.14, 0.08, n);
+    rimLight.intensity = THREE.MathUtils.lerp(0.14, 0.18, n);
 
-    // 5. Restrained natural filmic exposure (crisp highlights, deep rust canyon midtones)
-    r.toneMappingExposure = THREE.MathUtils.clamp(0.98 + isGoldenHour * 0.05 + n * 0.04, 0.94, 1.07);
+    // 5. Restrained natural filmic exposure with gentle night boost so dark alleys stay legible
+    r.toneMappingExposure = THREE.MathUtils.clamp(0.98 + isGoldenHour * 0.05 + n * 0.16, 0.94, 1.16);
   }
 
   function applyIndoorRig(

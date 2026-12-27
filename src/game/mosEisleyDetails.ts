@@ -1511,7 +1511,7 @@ export function buildMosEisleyDetails(
   // J. EXPANDED LIVING CROWD (WAYPOINT PATROLS, ARCHETYPES & DROIDS)
   // --------------------------------------------------------------------------
   const patrolRoutes: {
-    kind: 'citizen' | 'guard' | 'bounty_hunter' | 'dockworker' | 'spacer';
+    kind: 'citizen' | 'bounty_hunter' | 'dockworker' | 'spacer';
     variant?: 'lady_teal' | 'merchant_sand' | 'noble_teal' | 'lady_olive';
     role: CitizenActor['role'];
     speed: number;
@@ -1531,33 +1531,12 @@ export function buildMosEisleyDetails(
     { kind: 'bounty_hunter', role: 'bounty_hunter', speed: 1.6, waypoints: [[-60, 40], [-74, 40], [-74, 42], [-60, 42]] },
     { kind: 'bounty_hunter', role: 'bounty_hunter', speed: 1.52, waypoints: [[-64, 62], [-74, 62], [-74, 70], [-64, 70]] },
     { kind: 'bounty_hunter', role: 'bounty_hunter', speed: 1.48, waypoints: [[63, 87], [76, 87], [76, 90], [63, 90]] },
-    // Checkpoint guards patrolling North Dune Gate & South Outer Gate
-    { kind: 'guard', role: 'guard', speed: 1.38, waypoints: [[-10, -19], [10, -19]] },
-    { kind: 'guard', role: 'guard', speed: 1.38, waypoints: [[-10, 96], [10, 96]] },
-    { kind: 'guard', role: 'guard', speed: 1.32, waypoints: [[-80, 32], [-80, 38]] },
-    { kind: 'guard', role: 'guard', speed: 1.32, waypoints: [[82, 32], [82, 38]] },
   ];
 
   patrolRoutes.forEach((rt, idx) => {
     let actorBase: Omit<CitizenActor, 'homeX' | 'homeZ' | 'patrolRadius' | 'angle' | 'speed' | 'hasParasol'>;
     if (rt.kind === 'citizen') {
       actorBase = buildCitizenNPC(tex, rt.variant ?? 'merchant_sand');
-    } else if (rt.kind === 'guard') {
-      const rig = createStarWarsCharacter(
-        {
-          archetype: 'stormtrooper',
-          primaryColor: 0xe2e8f0,
-          secondaryColor: 0x1e2228,
-          accentColor: 0x334155,
-          clothColor: 0x1e2228,
-          visorColor: 0x0b0f14,
-          visorStyle: 't_visor',
-          hasHolsters: true,
-          weapon: 'e11_blaster',
-        },
-        tex
-      );
-      actorBase = rig;
     } else if (rt.kind === 'bounty_hunter') {
       const rig = createStarWarsCharacter(
         {

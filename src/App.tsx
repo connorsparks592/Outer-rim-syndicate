@@ -272,6 +272,7 @@ import {
   loadMosEisleyPackDecor,
   revokeAllGlbObjectUrls,
   revokeSlotObjectUrl,
+  setGlbTextureAnisotropy,
   type GlbBlasterInstance,
   type GlbCharacterInstance,
   type GlbStaticInstance,
@@ -416,8 +417,8 @@ export const ZONES: Record<ZoneId, ZoneDef> = {
     skyColor: 0xe69448,
     fogType: 'linear',
     fogColor: 0xe69448,
-    fogNear: 56,
-    fogFar: 230,
+    fogNear: 74,
+    fogFar: 285,
     ambientStepType: 'sand',
   },
   jundland: {
@@ -1718,18 +1719,12 @@ class RetroAudioEngine {
     sub.type = 'sine';
     sub.frequency.setValueAtTime(220, t);
     sub.frequency.exponentialRampToValueAtTime(45, t + 0.12);
-    subGain.gain.setValueAtTime(0.44, t);
-    subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
-    sub.connect(subGain);
-    subGain.connect(out);
-    sub.start(t);
-    sub.stop(t + 0.15);
     subGain.gain.setValueAtTime(isEnemy ? 0.25 : 0.45, t);
-    subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
     sub.connect(subGain);
     subGain.connect(out);
     sub.start(t);
-    sub.stop(t + 0.13);
+    sub.stop(t + 0.14);
 
     // Subtle canyon/wall slapback echo
     if (!isEnemy) {
@@ -3503,10 +3498,25 @@ export default function App() {
                 ? 'animation'
                 : category;
 
+            // Auto-route dropped/selected Stormtrooper, E-11 Blaster, or Cantina .glb files to canonical public/models/ slots
+            const lowerItemName = item.name.toLowerCase();
+            const effectiveCanonicalSlot: CanonicalModelSlot | undefined =
+              canonicalSlot ??
+              (info.format === 'glb' &&
+              (/ue4_storm_trooper|storm_?trooper\.glb$/i.test(lowerItemName) ||
+                (effectiveCategory === 'character' && /storm\s*trooper/i.test(lowerItemName)))
+                ? 'player'
+                : info.format === 'glb' &&
+                  /star_wars_blaster|blaster.*e-?11|e-?11.*blaster|^blaster\.glb$/i.test(lowerItemName)
+                ? 'blaster'
+                : info.format === 'glb' && /mos_eisley_cantina/i.test(lowerItemName)
+                ? 'cantina'
+                : undefined);
+
             // Canonical permanent game-file upload (Stormtrooper / E-11 Blaster / Cantina / Market & Props / Buildings Pack)
-            if (canonicalSlot) {
-              const isPropsPackSlot = canonicalSlot === 'mos_eisley_pack';
-              const isBuildingsPackSlot = canonicalSlot === 'mos_eisley_buildings';
+            if (effectiveCanonicalSlot) {
+              const isPropsPackSlot = effectiveCanonicalSlot === 'mos_eisley_pack';
+              const isBuildingsPackSlot = effectiveCanonicalSlot === 'mos_eisley_buildings';
               const isPackSlot = isPropsPackSlot || isBuildingsPackSlot;
               const isMultiPackUpload = isPackSlot && (items.length > 1 || info.format !== 'glb');
               if (!isPackSlot && info.format !== 'glb') {
@@ -3519,9 +3529,9 @@ export default function App() {
                 item.name
               );
               const slotCat: GlbCategory =
-                canonicalSlot === 'player'
+                effectiveCanonicalSlot === 'player'
                   ? 'character'
-                  : canonicalSlot === 'blaster'
+                  : effectiveCanonicalSlot === 'blaster'
                   ? 'prop'
                   : isPropsPackSlot && looksLikeProp
                   ? 'prop'
@@ -3550,7 +3560,7 @@ export default function App() {
                         : `${prefix}Saving permanently to public/models/... ${pct}%`
                     );
                   },
-                  isMultiPackUpload ? undefined : canonicalSlot,
+                  isMultiPackUpload ? undefined : effectiveCanonicalSlot,
                   isMultiPackUpload
                     ? isBuildingsPackSlot
                       ? 'mos_eisley_buildings'
@@ -3562,7 +3572,7 @@ export default function App() {
                 latestPayload = res.payload;
                 uploadedAssets.push({ asset: res.asset, filename: res.asset.filename || item.name });
 
-                if (canonicalSlot === 'player') {
+                if (effectiveCanonicalSlot === 'player') {
                   await clearSavedCharacterGlb();
                   revokeSlotObjectUrl(ACTIVE_CHARACTER_IDB_SLOT);
                   clearGlbCache(INDEXEDDB_PLAYER_ASSET_ID);
@@ -3576,10 +3586,10 @@ export default function App() {
                   engineBridgeRef.current.syncGlbPlayer?.(nextManifest.slots.player ?? null, {
                     forceReload: true,
                   });
-                } else if (canonicalSlot === 'blaster') {
+                } else if (effectiveCanonicalSlot === 'blaster') {
                   clearE11BlasterCache();
                   engineBridgeRef.current.reloadBlasterGlb?.();
-                } else if (canonicalSlot === 'cantina') {
+                } else if (effectiveCanonicalSlot === 'cantina') {
                   const nextManifest: GlbManifest = {
                     slots: { ...res.payload.slots },
                     placements: res.payload.placements,
@@ -3592,7 +3602,7 @@ export default function App() {
               } catch (serverErr) {
                 const msg =
                   serverErr instanceof Error ? serverErr.message : 'Server upload failed.';
-                if (canonicalSlot === 'player') {
+                if (effectiveCanonicalSlot === 'player') {
                   await storeGlbModel(ACTIVE_CHARACTER_IDB_SLOT, rawBuffer, {
                     filename: item.name,
                     name: cleanTitle,
@@ -4032,6 +4042,60 @@ export default function App() {
     }
   }, [commitGlbManifest]);
 
+  const handleSyncIdbCharacterToDisk = useCallback(async () => {
+    setGlbError(null);
+    setGlbUploading(true);
+    setGlbUploadStatus('Syncing saved browser character .glb permanently into public/models/...');
+    try {
+      const rec = await loadSavedCharacterGlbRecord();
+      if (!rec || rec.arrayBuffer.byteLength < 12) {
+        throw new Error('No saved browser character .glb found in IndexedDB.');
+      }
+      const filename = rec.meta.filename || 'ue4_storm_trooper_rigged__game_ready.glb';
+      const cleanName = rec.meta.name || filename.replace(/\.(glb|fbx)$/i, '');
+      const res = await uploadPermanentGlbAsset(
+        {
+          name: cleanName,
+          category: 'character',
+          format: 'glb',
+          sizeBytes: rec.arrayBuffer.byteLength,
+          triangles: rec.meta.triangles ?? 0,
+          dimensions: rec.meta.dimensions ?? [1, 1.8, 1],
+          boneNames: rec.meta.boneNames ?? [],
+          clipNames: rec.meta.clipNames ?? [],
+        },
+        filename,
+        rec.arrayBuffer,
+        (pct) => setGlbUploadStatus(`Saving permanently to public/models/... ${pct}%`),
+        'player'
+      );
+      await clearSavedCharacterGlb();
+      revokeSlotObjectUrl(ACTIVE_CHARACTER_IDB_SLOT);
+      clearGlbCache(INDEXEDDB_PLAYER_ASSET_ID);
+      clearGlbCache(res.asset.id);
+      setCustomCharOverrideName(null);
+      setGlbAssets(res.payload.assets);
+      if (res.diskStatus) setGlbDiskStatus(res.diskStatus);
+      const nextManifest: GlbManifest = {
+        slots: { ...res.payload.slots },
+        placements: res.payload.placements,
+      };
+      glbManifestRef.current = nextManifest;
+      setGlbManifest(nextManifest);
+      engineBridgeRef.current.syncGlbPlayer?.(nextManifest.slots.player ?? null, { forceReload: true });
+      setGlbUploadStatus('Saved Stormtrooper (Player) permanently into public/models/!');
+    } catch (err) {
+      setGlbUploadStatus(null);
+      setGlbError(
+        err instanceof Error
+          ? `Could not save to public/models/: ${err.message}`
+          : 'Could not save to public/models/.'
+      );
+    } finally {
+      setGlbUploading(false);
+    }
+  }, []);
+
   const handleGlbPlaceInCurrentZone = useCallback(
     (assetId: string) => {
       const asset = glbAssets.find((a) => a.id === assetId);
@@ -4212,11 +4276,30 @@ export default function App() {
     audio.setMusicVolume(musicVolumeRef.current);
     audioRef.current = audio;
 
-    // Crisp Native 4K 60fps Renderer (fast Lambert/Phong + dynamic sand haze, zero PBR bloat)
+    const isTouchDeviceBoot =
+      typeof navigator !== 'undefined' &&
+      (navigator.maxTouchPoints > 0 || Boolean(window.matchMedia?.('(pointer: coarse)')?.matches));
+
+    const isSoftwareGl = (() => {
+      try {
+        const probeCanvas = document.createElement('canvas');
+        const gl = probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl');
+        if (!gl) return true;
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+        const gpu = String(gl.getParameter(param) || '');
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+      } catch {
+        return false;
+      }
+    })();
+
+    // Crisp Native 60fps Renderer (fast Lambert/Phong + dynamic sand haze, zero PBR bloat)
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: true,
+        antialias: !isSoftwareGl,
         powerPreference: 'high-performance',
         stencil: false,
         preserveDrawingBuffer: false,
@@ -4228,18 +4311,6 @@ export default function App() {
         failIfMajorPerformanceCaveat: false,
       });
     }
-    const isSoftwareGl = (() => {
-      try {
-        const gl = renderer.getContext();
-        if (!gl) return true;
-        const ext = gl.getExtension('WEBGL_debug_renderer_info');
-        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-        const gpu = String(gl.getParameter(param) || '');
-        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-      } catch {
-        return false;
-      }
-    })();
     let contextLost = false;
     const onWebGlContextLost = (e: Event) => {
       e.preventDefault();
@@ -4249,16 +4320,19 @@ export default function App() {
     const initH = Math.max(1, container.clientHeight || window.innerHeight || 720);
     const initPerfTier = selectInitialPerfTier({
       isSoftwareGl,
-      isTouchDevice: navigator.maxTouchPoints > 0 || window.matchMedia?.('(pointer: coarse)')?.matches,
+      isTouchDevice: isTouchDeviceBoot,
       hardwareConcurrency: navigator.hardwareConcurrency,
     });
     const perfGovernor = createPerfGovernor(initPerfTier);
     let perfCfg = getPerfConfig(perfGovernor.tier);
-    const nativeDpr = Math.min(window.devicePixelRatio || 1, 2.0);
     const applyRendererPixelRatio = (cap: number) => {
-      const targetPr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, Math.max(1.25, cap));
+      const targetPr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, Math.max(1.0, cap));
       if (Math.abs(renderer.getPixelRatio() - targetPr) > 0.01) {
         renderer.setPixelRatio(targetPr);
+        const w = Math.max(1, container.clientWidth || window.innerWidth || 1280);
+        const h = Math.max(1, container.clientHeight || window.innerHeight || 720);
+        renderer.setSize(w, h, false);
+        xbox360Rig.resize(w, h, targetPr);
       }
     };
     const onWebGlContextRestored = () => {
@@ -4268,7 +4342,7 @@ export default function App() {
       }
       const w = Math.max(1, container.clientWidth || window.innerWidth || 1280);
       const h = Math.max(1, container.clientHeight || window.innerHeight || 720);
-      applyRendererPixelRatio(2.0);
+      applyRendererPixelRatio(perfCfg.pixelRatioCap);
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
@@ -4277,8 +4351,10 @@ export default function App() {
     renderer.domElement.addEventListener('webglcontextlost', onWebGlContextLost, false);
     renderer.domElement.addEventListener('webglcontextrestored', onWebGlContextRestored, false);
 
-    // Keep drawing buffer locked at crisp native Retina / 4K resolution (capped at 2.0 DPR)
-    renderer.setPixelRatio(isSoftwareGl ? 1 : nativeDpr);
+    // Lock initial drawing buffer resolution to adaptive perf-tier DPR cap
+    renderer.setPixelRatio(
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, Math.max(1.0, perfCfg.pixelRatioCap))
+    );
     renderer.setSize(initW, initH, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -4306,6 +4382,7 @@ export default function App() {
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
     const effectiveAniso = isSoftwareGl ? 2 : Math.min(16, maxAniso);
     setCharacterTextureAnisotropy(effectiveAniso);
+    setGlbTextureAnisotropy(effectiveAniso);
     const tex = createProceduralTextures(effectiveAniso);
 
     // Main 3D Scene & Camera (near=0.22 / far=1550 for 1400m open-world horizon & crisp depth precision)
@@ -4623,7 +4700,7 @@ export default function App() {
       map: tex.stainedLatticeWindow,
       emissiveMap: tex.stainedLatticeEmissive,
       emissive: 0xffd27a,
-      emissiveIntensity: 0.88,
+      emissiveIntensity: 1.18,
       specular: 0xffe4a0,
       shininess: 56,
     });
@@ -5409,6 +5486,9 @@ export default function App() {
     dowagerSpire.position.set(0, 0.04, -3.5);
     spaceportGroup.add(dowagerSpire);
     spaceCircles.push({ x: 0, z: -3.5, r: 3.45 });
+    const dowagerPlazaLight = new THREE.PointLight(0xffc070, 11.0, 28, 1.24);
+    dowagerPlazaLight.position.set(0, 4.4, -3.5);
+    spaceportGroup.add(dowagerPlazaLight);
 
     // Street Utility GNK Power Droids ("Gonk" droids) stationed around plaza conduits
     [
@@ -5459,6 +5539,9 @@ export default function App() {
     terraceDeck.position.set(-24.3, 3.81, -2.0);
     terraceDeck.receiveShadow = true;
     spaceportGroup.add(terraceDeck);
+    const terraceLight = new THREE.PointLight(0xffb45c, 9.5, 25, 1.28);
+    terraceLight.position.set(-22.5, 7.2, -2.0);
+    spaceportGroup.add(terraceLight);
 
     // Sandstone Staircase ascending cleanly onto the West Bazaar Rooftop Terrace (low end at x=-13.5, top step y=3.8 flush at x=-18.3)
     const skyStairs = buildStoneStaircase(4.6, 3.8, 4.8, 11, tex);
@@ -5622,6 +5705,9 @@ export default function App() {
     extSign.position.set(0, 4.35, -9.88);
     extSign.rotation.y = Math.PI;
     extCantina.add(extSign);
+    const extCantinaLight = new THREE.PointLight(0xffb45c, 12.0, 26, 1.24);
+    extCantinaLight.position.set(0, 3.4, -10.8);
+    extCantina.add(extCantinaLight);
     spaceCircles.push({ x: 0, z: 20.5, r: 9.2 });
     spaceBoxes.push({ minX: -2.55, maxX: 2.55, minZ: 10.75, maxZ: 12.6 });
 
@@ -6213,7 +6299,11 @@ export default function App() {
     let glbE11Tpv: GlbBlasterInstance | null = null;
     let glbE11GlbPlayer: GlbBlasterInstance | null = null;
     let glbE11Fpv: GlbBlasterInstance | null = null;
-    const glbNpcClones = new Map<CitizenActor, { slot: GlbCharacterSlot; assetId: string; inst: GlbCharacterInstance }>();
+    let fpvSprintTiltBlend = 0;
+    const glbNpcClones = new Map<
+      CitizenActor,
+      { slot: GlbCharacterSlot; assetId: string; inst: GlbCharacterInstance; blaster?: GlbBlasterInstance | null }
+    >();
     const glbNpcReqSeq: Partial<Record<GlbCharacterSlot, number>> = {};
     const glbStaticInsts = new Map<string, GlbStaticInstance>();
     const glbPlacementsPending = new Map<string, Promise<GlbStaticInstance | null>>();
@@ -6297,7 +6387,7 @@ export default function App() {
         cfg,
         tex.blobShadow,
         1.78,
-        { slot: 'player', forceReload: opts?.forceReload }
+        { slot: 'player', forceReload: opts?.forceReload, bicepBandColor: 0x1d4ed8 }
       );
       if (engineDisposed || reqId !== glbPlayerReqSeq) {
         inst?.dispose();
@@ -6341,6 +6431,8 @@ export default function App() {
         for (const c of targets) {
           const prev = glbNpcClones.get(c);
           if (prev) {
+            prev.inst.attachWeaponToHand(null);
+            prev.blaster?.dispose();
             c.group.remove(prev.inst.group);
             prev.inst.dispose();
             glbNpcClones.delete(c);
@@ -6356,20 +6448,33 @@ export default function App() {
           prev.inst.applyClipMap(cfg.clipMap || {});
           continue;
         }
-        const inst = await createGlbCharacterRigInstance(cfg.assetId, cfg, tex.blobShadow, 1.76);
-        if (glbNpcReqSeq[slot] !== reqId) {
+        const [inst, blaster] = await Promise.all([
+          createGlbCharacterRigInstance(cfg.assetId, cfg, tex.blobShadow, 1.76),
+          slot === 'npc_guard' ? loadE11BlasterInstance(undefined, 0.62) : Promise.resolve(null),
+        ]);
+        if (engineDisposed || glbNpcReqSeq[slot] !== reqId) {
+          blaster?.dispose();
           inst?.dispose();
           return;
         }
-        if (!inst) continue;
+        if (!inst) {
+          blaster?.dispose();
+          continue;
+        }
         if (prev) {
+          prev.inst.attachWeaponToHand(null);
+          prev.blaster?.dispose();
           c.group.remove(prev.inst.group);
           prev.inst.dispose();
         }
+        if (blaster) {
+          inst.attachWeaponToHand(blaster);
+        }
+        inst.blobShadow.visible = false;
         // Hide built-in meshes cleanly and attach skeleton-cloned GLB inside the NPC's patrol root
         setActorNativeMeshesVisible(c.group, false);
         c.group.add(inst.group);
-        glbNpcClones.set(c, { slot, assetId: cfg.assetId, inst });
+        glbNpcClones.set(c, { slot, assetId: cfg.assetId, inst, blaster });
       }
     };
 
@@ -6879,7 +6984,7 @@ export default function App() {
     jundlandData.skySkiffs.forEach((sk) => jundlandExclude.add(sk.group));
     zoneDroids.jundland.forEach((d) => jundlandExclude.add(d.group));
     zoneAliens.jundland.forEach((a) => jundlandExclude.add(a.group));
-    batchStaticGroup(jundlandGroup, jundlandExclude, 2.5);
+    batchStaticGroup(jundlandGroup, jundlandExclude, 2.5, 110);
 
     const palaceExclude = new Set<THREE.Object3D>(palaceData.excludeFromBatch);
     batchStaticGroup(palaceGroup, palaceExclude, 2.5);
@@ -6905,7 +7010,7 @@ export default function App() {
     mosEspaData.citizens.forEach((c) => mosEspaExclude.add(c.group));
     zoneDroids.mos_espa.forEach((d) => mosEspaExclude.add(d.group));
     zoneAliens.mos_espa.forEach((a) => mosEspaExclude.add(a.group));
-    batchStaticGroup(mosEspaGroup, mosEspaExclude, 2.6);
+    batchStaticGroup(mosEspaGroup, mosEspaExclude, 2.6, 48);
     batchStaticGroup(mosEspaData.lobbyInteriorGroup, emptyExclude, 2.4);
 
     // Exterior Player Homestead Plot Domes (added after batching so doorway lights stay crisp)
@@ -7433,18 +7538,155 @@ export default function App() {
       showToast('Returned to Arena Ground Lobby', 1.8);
     }
 
-    // Collect all practical outdoor PointLights once so they dim in bright noon & blaze warm at night
-    const outdoorPracticalLights: { light: THREE.PointLight; baseIntensity: number }[] = [];
-    [spaceportGroup, jundlandGroup, mosEspaGroup].forEach((grp) => {
-      grp.traverse((obj) => {
-        if ((obj as THREE.PointLight).isPointLight) {
-          const pl = obj as THREE.PointLight;
-          if (pl !== shuttleThrusterLight) {
-            outdoorPracticalLights.push({ light: pl, baseIntensity: pl.intensity });
-          }
-        }
-      });
+    // Pool all static & animated outdoor landmark PointLights into 4 fixed scene lights
+    // so outdoor shaders compile at most 4 practical PointLights instead of 35+!
+    const OUTDOOR_POOL_COUNT = 4;
+    interface OutdoorPooledLightSource {
+      zone: 'spaceport' | 'jundland' | 'mos_espa';
+      source: THREE.PointLight;
+      anchor: THREE.Object3D;
+      baseIntensity: number;
+      isAnimated: boolean;
+      isShuttleThruster: boolean;
+      isStrongbox: boolean;
+    }
+    const outdoorPracticalSources: OutdoorPooledLightSource[] = [];
+    const outdoorPoolLights: THREE.PointLight[] = Array.from({ length: OUTDOOR_POOL_COUNT }, () => {
+      const pl = new THREE.PointLight(0xffb86c, 0, 24, 1.3);
+      pl.castShadow = false;
+      pl.visible = false;
+      scene.add(pl);
+      return pl;
     });
+    const animatedOutdoorLightSet = new Set<THREE.PointLight>([
+      shuttleThrusterLight,
+      jundlandData.sarlaccRig.mawLight,
+      jundlandData.carkoonStrongbox.light,
+      jundlandData.timeTrialRig.pylonLight,
+      jundlandData.jabbaDoorRig.doorLight,
+    ]);
+    (
+      [
+        ['spaceport', spaceportGroup],
+        ['jundland', jundlandGroup],
+        ['mos_espa', mosEspaGroup],
+      ] as const
+    ).forEach(([zoneKey, grp]) => {
+      const collected: THREE.PointLight[] = [];
+      grp.traverse((obj) => {
+        if (!(obj as THREE.PointLight).isPointLight) return;
+        let p: THREE.Object3D | null = obj.parent;
+        while (p) {
+          if (
+            p === podraceCtrl.group ||
+            p === localLandspeederRig.group ||
+            p === localSwoopRig.group
+          ) {
+            return;
+          }
+          p = p.parent;
+        }
+        collected.push(obj as THREE.PointLight);
+      });
+      for (const pl of collected) {
+        const parent = pl.parent;
+        if (!parent) continue;
+        const anchor = new THREE.Object3D();
+        anchor.position.copy(pl.position);
+        parent.add(anchor);
+        parent.remove(pl);
+        outdoorPracticalSources.push({
+          zone: zoneKey,
+          source: pl,
+          anchor,
+          baseIntensity: pl.intensity,
+          isAnimated: animatedOutdoorLightSet.has(pl),
+          isShuttleThruster: pl === shuttleThrusterLight,
+          isStrongbox: pl === jundlandData.carkoonStrongbox.light,
+        });
+      }
+    });
+    const _outdoorPoolPos = new THREE.Vector3();
+    const _outdoorFocusPos = new THREE.Vector3();
+    const _outdoorCamDir = new THREE.Vector3();
+    const _outdoorBestIdx = new Int32Array(OUTDOOR_POOL_COUNT).fill(-1);
+    const _outdoorBestScore = new Float64Array(OUTDOOR_POOL_COUNT).fill(Infinity);
+    const _outdoorBestIntensity = new Float64Array(OUTDOOR_POOL_COUNT).fill(0);
+    const _outdoorBestPos = Array.from({ length: OUTDOOR_POOL_COUNT }, () => new THREE.Vector3());
+
+    function updatePooledOutdoorLights(
+      activeZone: ZoneId,
+      camPos: THREE.Vector3,
+      practicalBoost: number
+    ) {
+      if (activeZone !== 'spaceport' && activeZone !== 'jundland' && activeZone !== 'mos_espa') {
+        for (let i = 0; i < outdoorPoolLights.length; i++) {
+          outdoorPoolLights[i].visible = false;
+          outdoorPoolLights[i].intensity = 0;
+        }
+        return;
+      }
+      // Score relative to a point 6m ahead of the camera so lights in front of the player prioritize cleanly
+      camera.getWorldDirection(_outdoorCamDir);
+      _outdoorFocusPos.copy(camPos).addScaledVector(_outdoorCamDir, 6);
+
+      for (let s = 0; s < OUTDOOR_POOL_COUNT; s++) {
+        _outdoorBestIdx[s] = -1;
+        _outdoorBestScore[s] = Infinity;
+      }
+
+      for (let i = 0; i < outdoorPracticalSources.length; i++) {
+        const entry = outdoorPracticalSources[i];
+        if (entry.zone !== activeZone) continue;
+        const targetIntensity = !entry.isAnimated
+          ? entry.baseIntensity * (practicalBoost < 0.48 ? practicalBoost * 0.3 : practicalBoost)
+          : entry.isShuttleThruster
+          ? entry.source.intensity
+          : entry.isStrongbox && !jundlandData.carkoonStrongbox.group.visible
+          ? 0
+          : entry.source.intensity * practicalBoost;
+        if (targetIntensity <= 0.02) continue;
+
+        entry.anchor.getWorldPosition(_outdoorPoolPos);
+        const dx = _outdoorPoolPos.x - _outdoorFocusPos.x;
+        const dy = _outdoorPoolPos.y - _outdoorFocusPos.y;
+        const dz = _outdoorPoolPos.z - _outdoorFocusPos.z;
+        const distSq = dx * dx + dy * dy + dz * dz;
+        const maxRange = (entry.source.distance || 24) + 54;
+        if (distSq > maxRange * maxRange) continue;
+
+        // Insert into sorted top-OUTDOOR_POOL_COUNT closest slots
+        if (distSq >= _outdoorBestScore[OUTDOOR_POOL_COUNT - 1]) continue;
+        let insertAt = OUTDOOR_POOL_COUNT - 1;
+        while (insertAt > 0 && distSq < _outdoorBestScore[insertAt - 1]) {
+          _outdoorBestScore[insertAt] = _outdoorBestScore[insertAt - 1];
+          _outdoorBestIdx[insertAt] = _outdoorBestIdx[insertAt - 1];
+          _outdoorBestIntensity[insertAt] = _outdoorBestIntensity[insertAt - 1];
+          _outdoorBestPos[insertAt].copy(_outdoorBestPos[insertAt - 1]);
+          insertAt--;
+        }
+        _outdoorBestScore[insertAt] = distSq;
+        _outdoorBestIdx[insertAt] = i;
+        _outdoorBestIntensity[insertAt] = targetIntensity;
+        _outdoorBestPos[insertAt].copy(_outdoorPoolPos);
+      }
+
+      for (let slot = 0; slot < outdoorPoolLights.length; slot++) {
+        const dst = outdoorPoolLights[slot];
+        dst.visible = true;
+        const srcIdx = _outdoorBestIdx[slot];
+        if (srcIdx >= 0) {
+          const src = outdoorPracticalSources[srcIdx].source;
+          dst.color.copy(src.color);
+          dst.intensity = _outdoorBestIntensity[slot];
+          dst.distance = src.distance;
+          dst.decay = src.decay;
+          dst.position.copy(_outdoorBestPos[slot]);
+        } else {
+          dst.intensity = 0;
+        }
+      }
+    }
 
     function applyZoneEnvironment(zoneId: ZoneId) {
       const z = ZONES[zoneId];
@@ -7458,6 +7700,11 @@ export default function App() {
       houseGroup.visible = zoneId === 'player_house';
       mosEspaData.lobbyInteriorGroup.visible = zoneId === 'mos_espa' && !game.seatedSeatId;
       const isIndoor = z.fogType === 'exp2';
+      const desiredFar = isIndoor ? 160 : 1420;
+      if (camera.far !== desiredFar) {
+        camera.far = desiredFar;
+        camera.updateProjectionMatrix();
+      }
       dynamicSky.group.visible = !isIndoor;
       desertMotes.visible = !isIndoor && perfCfg.ambientParticlesEnabled;
       if (zoneId !== 'jundland') {
@@ -7487,6 +7734,7 @@ export default function App() {
           0,
           xbox360LightingRef.current
         );
+        updatePooledOutdoorLights(zoneId, camera.position, 0);
       } else {
         computeDayNightState(game.dayTime, dayNight);
         scene.background = dayNight.fogColor.clone();
@@ -7508,6 +7756,7 @@ export default function App() {
           xbox360LightingRef.current,
           isTouchHardware
         );
+        updatePooledOutdoorLights(zoneId, camera.position, dayNight.practicalBoost);
       }
       audio.setZone(zoneId);
       game.forceHudFlush = true;
@@ -7794,7 +8043,9 @@ export default function App() {
         return;
       }
       const [inst, remoteWeapon] = await Promise.all([
-        createGlbCharacterRigInstance(cfg.assetId, cfg, tex.blobShadow, 1.78),
+        createGlbCharacterRigInstance(cfg.assetId, cfg, tex.blobShadow, 1.78, {
+          bicepBandColor: 0x1d4ed8,
+        }),
         entry.glbBlaster
           ? Promise.resolve(entry.glbBlaster)
           : loadE11BlasterInstance('./models/star_wars_blaster_e-11_free.glb', 0.62),
@@ -10744,6 +10995,20 @@ export default function App() {
       let muzzleOrigin: THREE.Vector3;
       if (game.firstPerson) {
         game.playerYaw = game.camYaw + Math.PI;
+        if (fpvSprintTiltBlend > 0.01) {
+          fpvSprintTiltBlend = 0;
+          const adsNow = game.adsHeld && !game.downed ? 1 : 0;
+          fpvBlasterGroup.position.set(
+            THREE.MathUtils.lerp(0.19, 0.08, adsNow),
+            THREE.MathUtils.lerp(-0.155, -0.11, adsNow) + game.recoilKick * 0.028,
+            THREE.MathUtils.lerp(-0.52, -0.44, adsNow) + game.recoilKick * 0.075
+          );
+          fpvBlasterGroup.rotation.set(
+            0.02 + game.recoilKick * 0.2,
+            THREE.MathUtils.lerp(0.05, 0.01, adsNow),
+            0
+          );
+        }
         fpvBlasterGroup.updateMatrixWorld(true);
         const activeFpvMuzzle = glbE11Fpv ? glbE11Fpv.muzzlePoint : fpvBlaster.muzzlePoint;
         activeFpvMuzzle.getWorldPosition(_vMuzzleTmp);
@@ -11521,7 +11786,7 @@ export default function App() {
       if (!container) return;
       const w = container.clientWidth || window.innerWidth || 1280;
       const h = container.clientHeight || window.innerHeight || 720;
-      applyRendererPixelRatio(2.0);
+      applyRendererPixelRatio(perfCfg.pixelRatioCap);
       renderer.setSize(w, h, false);
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = '100%';
@@ -12018,7 +12283,7 @@ export default function App() {
       if (!game.paused && !isSoftwareGl) {
         if (recordPerfSample(perfGovernor, rawFrameMs, elapsed)) {
           perfCfg = getPerfConfig(perfGovernor.tier);
-          // Auto-tune sand shader ripples/sparkle, dune wisps, trail pools, and shadow map size for smooth phone FPS
+          // Keep native crisp pixel ratio; adapt only shadows, particles, and cadence.
           activeSandQuality = resolveSandQualityTier(
             perfGovernor.tier,
             isTouchHardware,
@@ -12127,12 +12392,7 @@ export default function App() {
           Math.max(12, dayNight.keyLightDir.y * 72),
           snapZ + dayNight.keyLightDir.z * 72
         );
-        // Modulate outdoor practical lights (subtle by day, rich & glowing at dusk/night)
-        const pBoost = dayNight.practicalBoost;
-        for (let i = 0; i < outdoorPracticalLights.length; i++) {
-          const entry = outdoorPracticalLights[i];
-          entry.light.intensity = entry.baseIntensity * pBoost;
-        }
+        // Outdoor practical lights are assigned from the 3-slot pool right before renderFrame()
       } else {
         desertMotes.visible = false;
         xbox360Rig.applyIndoorRig(
@@ -13152,7 +13412,7 @@ export default function App() {
         }
         const drawTarget = game.gunDrawn ? 1 : 0;
         game.drawBlend += (drawTarget - game.drawBlend) * (1 - Math.exp(-14 * dt));
-        const aimTarget = game.aimTimer > 0 && game.gunDrawn ? 1 : 0;
+        const aimTarget = (game.aimTimer > 0 || game.adsHeld) && game.gunDrawn ? 1 : 0;
         game.aimBlend += (aimTarget - game.aimBlend) * (1 - Math.exp(-18 * dt));
         game.companionCooldown = Math.max(0, game.companionCooldown - dt);
         game.companionBuffSec = Math.max(0, game.companionBuffSec - dt);
@@ -13676,9 +13936,7 @@ export default function App() {
               : 2.5 + (vs.speed / Math.max(1, VEHICLE_SPECS[game.vehicleKind].maxSpeed)) * 3.5
             : 0.6;
           if (showSpeeder) {
-            localLandspeederRig.thrusterGlowLeft.intensity = thrustGlow;
-            localLandspeederRig.thrusterGlowRight.intensity = thrustGlow;
-            localLandspeederRig.thrusterGlowTop.intensity = thrustGlow;
+            localLandspeederRig.thrusterGlow.intensity = thrustGlow;
           } else {
             localSwoopRig.thrusterGlow.intensity = thrustGlow;
           }
@@ -13784,6 +14042,7 @@ export default function App() {
             {
               crouching: isCrouching,
               downed: game.downed && !isMountedInWastes,
+              ads: game.adsHeld && !isMountedInWastes,
               moveLocalX,
               moveLocalZ,
             }
@@ -13795,7 +14054,15 @@ export default function App() {
             if (!citizen.group.visible) return;
             const d = Math.hypot(citizen.group.position.x - camera.position.x, citizen.group.position.z - camera.position.z);
             if (skipFar && d > 36) return;
-            entry.inst.updateAnimation(dt, elapsed, citizen.speed > 0 ? citizen.speed * 4.5 : 0, false, false, false);
+            const animSpeed =
+              (citizen.pauseTimer ?? 0) > 0
+                ? 0
+                : citizen.waypoints && citizen.waypoints.length >= 2
+                ? citizen.speed
+                : citizen.speed > 0
+                ? citizen.speed * 4.5
+                : 0;
+            entry.inst.updateAnimation(dt, elapsed, animSpeed, false, false, false);
           });
         }
         if (glbStaticInsts.size > 0) {
@@ -14666,9 +14933,14 @@ export default function App() {
         const rk = game.recoilKick;
         const dDrop = (1 - game.drawBlend) * 0.28;
         const vAmt = Math.sin(THREE.MathUtils.clamp(game.ventTimer / 0.55, 0, 1) * Math.PI);
-        const sprintTilt = isWalkingFpv && isSprintingNowRef.current && !game.adsHeld ? 1 : 0;
         const adsFpv = game.adsHeld && !game.downed && !isRidingFpv ? 1 : 0;
-        const swayMult = adsFpv ? 0.35 : 1.0;
+        const firingFpv = (game.aimTimer > 0 || game.muzzleFlashTimer > 0) && !game.downed && !isRidingFpv;
+        const wantSprintTilt =
+          isWalkingFpv && isSprintingNowRef.current && !adsFpv && !firingFpv ? 1 : 0;
+        fpvSprintTiltBlend +=
+          (wantSprintTilt - fpvSprintTiltBlend) * (1 - Math.exp(-(wantSprintTilt ? 11 : 28) * dt));
+        const sprintTilt = fpvSprintTiltBlend;
+        const swayMult = adsFpv ? 0.35 : firingFpv ? 0.55 : 1.0;
         const swayX = ((isWalkingFpv ? Math.cos(game.stridePhase) * 0.015 : Math.sin(elapsed * 1.4) * 0.003) + game.lookSwayX) * swayMult;
         const swayY = ((isWalkingFpv ? Math.abs(Math.sin(game.stridePhase)) * -0.018 : Math.sin(elapsed * 2.1) * 0.003) - game.lookSwayY) * swayMult;
         fpvBlasterGroup.position.set(
@@ -16659,14 +16931,19 @@ export default function App() {
         broadcastAccumulator = effectiveBroadcastInterval;
       }
 
-      // 1. Center dynamic sky dome on main camera & only re-rasterize shadows when moved or on slow cadence
+      // 1. Center dynamic sky dome on main camera & only re-rasterize shadows when moved or on adaptive cadence
       if (isOutdoorZone) {
         dynamicSky.update(dayNight, camera.position, elapsed);
+        updatePooledOutdoorLights(game.zone, camera.position, dayNight.practicalBoost);
         if (renderer.shadowMap.enabled) {
           const sx = Math.round(game.px / activeTexelWorldSize) * activeTexelWorldSize;
           const sz = Math.round(game.pz / activeTexelWorldSize) * activeTexelWorldSize;
           const movedDist = Math.hypot(sx - lastShadowSnapX, sz - lastShadowSnapZ);
-          if (movedDist >= 2.5 || elapsed - lastShadowUpdateSec >= 1.2) {
+          const shadowMoveThresh =
+            perfCfg.tier === 'high' ? 3.0 : perfCfg.tier === 'balanced' ? 4.5 : 6.5;
+          const shadowTimeThresh =
+            perfCfg.tier === 'high' ? 1.2 : perfCfg.tier === 'balanced' ? 1.6 : 2.2;
+          if (movedDist >= shadowMoveThresh || elapsed - lastShadowUpdateSec >= shadowTimeThresh) {
             renderer.shadowMap.needsUpdate = true;
             lastShadowSnapX = sx;
             lastShadowSnapZ = sz;
@@ -16785,6 +17062,8 @@ export default function App() {
         mosEisleyKitbashDecor = null;
       }
       glbNpcClones.forEach((entry, citizen) => {
+        entry.inst.attachWeaponToHand(null);
+        entry.blaster?.dispose();
         citizen.group.remove(entry.inst.group);
         entry.inst.dispose();
       });
@@ -19697,6 +19976,7 @@ export default function App() {
           customCharacterName={customCharOverrideName}
           onResetCharacterToDefault={() => void handleResetCharacterToDefault()}
           diskStatus={glbDiskStatus}
+          onSyncIdbCharacterToDisk={() => void handleSyncIdbCharacterToDisk()}
           onUploadCanonical={(files, slot) =>
             void handleGlbUpload(
               files,

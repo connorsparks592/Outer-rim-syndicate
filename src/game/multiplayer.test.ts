@@ -34,11 +34,19 @@ import {
   KRAYT_TELEGRAPH_DURATION_SEC,
 } from './combatEngine.ts';
 import {
+  CARKOON_PIT_POS,
+  JUNDLAND_GARAGE_SPOTS,
+  JUNDLAND_LANDMARKS,
   JUNDLAND_NORTH_GATE_POS,
   JUNDLAND_TAXI_STOPS,
   JUNDLAND_WORLD_BOUNDS,
   KRAYT_BOSS_HOME,
+  MOISTURE_FARM_POS,
+  SALT_FLATS_POS,
+  SANDCRAWLER_POS,
+  getBranchRoadDistance,
   getJundlandTerrainHeight,
+  getJundlandTerrainNormal,
 } from './jundlandLayout.ts';
 
 test('all playable classes exist with valid stats', () => {
@@ -1117,7 +1125,7 @@ test('routeHostClientMessage handles shared crates, loot claims, and teammate re
   assert.ok(inbox.p1.some((m) => m.type === 'combat:error' && /closer/i.test(m.message)));
 });
 
-test('1400m Jundland Wastes terrain, taxi stops, and gates stay within playable world bounds', () => {
+test('1400m Jundland Wastes terrain, taxi stops, landmarks, and geology stay grounded and valid', () => {
   assert.ok(JUNDLAND_WORLD_BOUNDS.terrainWidth >= 1400);
   assert.ok(JUNDLAND_WORLD_BOUNDS.terrainDepth >= 1400);
   assert.equal(JUNDLAND_TAXI_STOPS.length, 6);
@@ -1127,6 +1135,38 @@ test('1400m Jundland Wastes terrain, taxi stops, and gates stay within playable 
     const h = getJundlandTerrainHeight(stop.x, stop.z);
     assert.ok(Number.isFinite(h));
   }
+  for (const lm of JUNDLAND_LANDMARKS) {
+    const h = getJundlandTerrainHeight(lm.x, lm.z);
+    const [nx, ny, nz] = getJundlandTerrainNormal(lm.x, lm.z);
+    assert.ok(Number.isFinite(h));
+    assert.ok(Math.abs(Math.hypot(nx, ny, nz) - 1) < 0.01);
+    assert.ok(ny > 0);
+  }
+  for (const gSpot of JUNDLAND_GARAGE_SPOTS) {
+    const h = getJundlandTerrainHeight(gSpot.x, gSpot.z);
+    assert.ok(Number.isFinite(h));
+  }
+  assert.ok(Number.isFinite(getJundlandTerrainHeight(KRAYT_BOSS_HOME.x, KRAYT_BOSS_HOME.z)));
+
+  // Alkali Salt Flats basin stays level for panoramic mirage speeder combat
+  const saltCenterY = getJundlandTerrainHeight(SALT_FLATS_POS.x, SALT_FLATS_POS.z);
+  const saltEdgeY = getJundlandTerrainHeight(SALT_FLATS_POS.x + 38, SALT_FLATS_POS.z - 32);
+  assert.ok(Math.abs(saltEdgeY - saltCenterY) < 0.05);
+
+  // Great Pit of Carkoon center is carved well below its raised crater ejecta rim
+  const carkoonCenterY = getJundlandTerrainHeight(CARKOON_PIT_POS.x, CARKOON_PIT_POS.z);
+  const carkoonRimY = getJundlandTerrainHeight(CARKOON_PIT_POS.x, CARKOON_PIT_POS.z + 11.5);
+  assert.ok(carkoonRimY - carkoonCenterY > 3.5);
+
+  // Sunken Moisture Farm pit is carved below its surface dome rim terrace
+  const farmCenterY = getJundlandTerrainHeight(MOISTURE_FARM_POS.x, MOISTURE_FARM_POS.z);
+  const farmRimY = getJundlandTerrainHeight(MOISTURE_FARM_POS.x + 14, MOISTURE_FARM_POS.z + 10);
+  assert.ok(farmRimY - farmCenterY > 2.0);
+
+  // Branch trails physically connect key landmarks into the canyon road network (within road half-width)
+  assert.ok(getBranchRoadDistance(SANDCRAWLER_POS.x + 22, SANDCRAWLER_POS.z) < 4.5);
+  assert.ok(getBranchRoadDistance(SALT_FLATS_POS.x + 35, SALT_FLATS_POS.z + 62) < 4.5);
+
   const northY = getJundlandTerrainHeight(JUNDLAND_NORTH_GATE_POS.x, JUNDLAND_NORTH_GATE_POS.z);
   assert.ok(Number.isFinite(northY));
 });

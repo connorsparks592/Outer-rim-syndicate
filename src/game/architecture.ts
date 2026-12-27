@@ -430,16 +430,16 @@ export function buildArcadeBuilding(
   body.receiveShadow = true;
   g.add(body);
 
-  // Thick sand-drifted base foundation collar
+  // Thick sand-drifted base foundation collar extending -0.65m below grade to anchor on desert slopes
   const plinthGeo = applyWorldBoxUVs(
-    bakeVerticalAO(new THREE.BoxGeometry(w + 0.5, 0.72, d + 0.5), -0.36, 0.36, 0.52, 0.96),
+    bakeVerticalAO(new THREE.BoxGeometry(w + 0.5, 1.35, d + 0.5), -0.68, 0.68, 0.48, 0.96),
     w + 0.5,
-    0.72,
+    1.35,
     d + 0.5,
     TILE_METERS.STONE_WALL
   );
   const plinth = new THREE.Mesh(plinthGeo, trimMat);
-  plinth.position.y = 0.36;
+  plinth.position.y = 0.04;
   plinth.receiveShadow = true;
   g.add(plinth);
 
@@ -923,36 +923,36 @@ export function buildMosEisleyGateArch(
   const steelMat = makeMetalMat(tex, 0x55524d);
   const beaconMat = new THREE.MeshBasicMaterial({ color: 0xffb347 });
 
-  // Flanking city perimeter walls (extending west and east from the central dune gate)
+  // Flanking city perimeter walls (extending west and east from the central dune gate) with -0.8m footings
   for (const side of [-1, 1]) {
     if (!opts?.omitWalls) {
       const wallSeg = new THREE.Mesh(
         applyWorldBoxUVs(
-          bakeVerticalAO(new THREE.BoxGeometry(16, 4.4, 2.2), -2.2, 2.2, 0.56, 1.04),
+          bakeVerticalAO(new THREE.BoxGeometry(16, 5.2, 2.2), -2.6, 2.6, 0.52, 1.04),
           16,
-          4.4,
+          5.2,
           2.2,
           TILE_METERS.STONE_WALL
         ),
         wallMat
       );
-      wallSeg.position.set(side * 12.2, 2.2, 0);
+      wallSeg.position.set(side * 12.2, 1.8, 0);
       wallSeg.castShadow = true;
       wallSeg.receiveShadow = true;
       g.add(wallSeg);
     }
 
-    // Gate Guard Pylon Tower
+    // Gate Guard Pylon Tower anchored -0.8m below grade
     const pylon = new THREE.Mesh(
       applyWorldCylinderUVs(
-        bakeVerticalAO(new THREE.CylinderGeometry(1.5, 2.1, 7.2, 8), -3.6, 3.6, 0.56, 1.05),
-        1.8,
-        7.2,
+        bakeVerticalAO(new THREE.CylinderGeometry(1.5, 2.25, 8.0, 8), -4.0, 4.0, 0.52, 1.05),
+        1.88,
+        8.0,
         TILE_METERS.STONE_WALL
       ),
       trimMat
     );
-    pylon.position.set(side * 4.4, 3.6, 0);
+    pylon.position.set(side * 4.4, 3.2, 0);
     pylon.castShadow = true;
     g.add(pylon);
 
@@ -987,40 +987,102 @@ export function buildMosEisleyGateArch(
 }
 
 /**
- * Stratified Tatooine Sandstone Mesa Butte framing the Dune Sea
+ * Stratified Monument Valley / Tatooine Sandstone Mesa Butte with deep flared talus skirt,
+ * wind-eroded bedding ledges, buttress shoulder, and flat caprock shelf.
  */
 export function buildMesaButte(sx: number, sy: number, sz: number, tex: TextureLibrary): THREE.Group {
   const g = new THREE.Group();
-  const mat = makeSandstoneMat(tex, 0xcc6528);
+  const baseMat = makeSandstoneMat(tex, 0xb24b1d);
+  const midMat = makeSandstoneMat(tex, 0xcc6528);
+  const capMat = makeSandstoneMat(tex, 0xde7d3d);
+  const zRatio = sz / Math.max(1, sx);
 
-  const base = new THREE.Mesh(
-    applyWorldCylinderUVs(
-      bakeVerticalAO(new THREE.CylinderGeometry(sx * 0.78, sx, sy * 0.55, 7), -sy * 0.27, sy * 0.27, 0.58, 1.02),
-      sx * 0.89,
-      sy * 0.55,
-      TILE_METERS.STONE_WALL * 2.2
-    ),
-    mat
+  // Helper to sculpt fluted vertical erosion & horizontal strata ribs into a tapered sandstone cylinder
+  const sculptSandstoneTier = (
+    topR: number,
+    botR: number,
+    h: number,
+    radialSegs: number,
+    heightSegs: number,
+    seed: number,
+    aoLow: number,
+    aoHigh: number
+  ) => {
+    const geo = new THREE.CylinderGeometry(topR, botR, h, radialSegs, heightSegs);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i);
+      const y = pos.getY(i);
+      let z = pos.getZ(i);
+      const r = Math.hypot(x, z);
+      if (r > 0.01) {
+        const ang = Math.atan2(z, x);
+        const ny = (y + h * 0.5) / h; // 0 bottom .. 1 top
+        const flute =
+          Math.sin(ang * 5.0 + seed) * 0.1 +
+          Math.cos(ang * 9.0 - seed * 1.4) * 0.06;
+        const ledge = Math.sin(ny * Math.PI * 5.0 + seed * 0.7) * 0.045;
+        const asym = 1.0 + Math.cos(ang * 2.0 + seed) * 0.08;
+        const mult = (1.0 + flute + ledge) * asym;
+        x *= mult;
+        z *= mult;
+      }
+      pos.setXYZ(i, x, y, z);
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+    applyWorldCylinderUVs(geo, (topR + botR) * 0.5, h, TILE_METERS.STONE_WALL * 2.4);
+    bakeVerticalAO(geo, -h * 0.5, h * 0.5, aoLow, aoHigh);
+    return geo;
+  };
+
+  // 1. Deep flared talus apron plunging -4.2m below pivot so steep slopes never show floating edges
+  const talusH = Math.max(8.5, sy * 0.34);
+  const talus = new THREE.Mesh(
+    sculptSandstoneTier(sx * 0.86, sx * 1.24, talusH, 12, 3, 1.3, 0.48, 0.96),
+    baseMat
   );
-  base.scale.set(1, 1, sz / sx);
-  base.position.y = sy * 0.27;
-  base.castShadow = true;
-  base.receiveShadow = true;
-  g.add(base);
+  talus.scale.set(1, 1, zRatio);
+  talus.position.y = talusH * 0.5 - 4.2;
+  talus.castShadow = true;
+  talus.receiveShadow = true;
+  g.add(talus);
 
+  // 2. Main stepped sandstone cliff body
+  const cliffH = sy * 0.56;
+  const cliff = new THREE.Mesh(
+    sculptSandstoneTier(sx * 0.62, sx * 0.88, cliffH, 12, 4, 2.7, 0.56, 1.02),
+    midMat
+  );
+  cliff.scale.set(1, 1, zRatio);
+  cliff.position.y = Math.max(1.2, talusH - 4.8) + cliffH * 0.5;
+  cliff.castShadow = true;
+  cliff.receiveShadow = true;
+  g.add(cliff);
+
+  // 3. Asymmetric flat-top caprock crown
+  const capH = sy * 0.28;
   const cap = new THREE.Mesh(
-    applyWorldCylinderUVs(
-      bakeVerticalAO(new THREE.CylinderGeometry(sx * 0.56, sx * 0.74, sy * 0.48, 7), -sy * 0.24, sy * 0.24, 0.72, 1.06),
-      sx * 0.65,
-      sy * 0.48,
-      TILE_METERS.STONE_WALL * 2.2
-    ),
-    mat
+    sculptSandstoneTier(sx * 0.48, sx * 0.59, capH, 11, 2, 4.1, 0.72, 1.08),
+    capMat
   );
-  cap.scale.set(1, 1, sz / sx);
-  cap.position.set(sx * 0.08, sy * 0.72, 0);
+  cap.scale.set(1, 1, zRatio);
+  cap.position.set(sx * 0.06, Math.max(1.2, talusH - 4.8) + cliffH - 0.8 + capH * 0.5, -sz * 0.04);
   cap.castShadow = true;
+  cap.receiveShadow = true;
   g.add(cap);
+
+  // 4. Lower flank shoulder buttress anchored cleanly into the talus skirt
+  const shoulderH = sy * 0.46;
+  const shoulder = new THREE.Mesh(
+    sculptSandstoneTier(sx * 0.28, sx * 0.48, shoulderH, 9, 3, 5.8, 0.52, 1.0),
+    baseMat
+  );
+  shoulder.scale.set(1, 1, zRatio * 0.92);
+  shoulder.position.set(-sx * 0.48, shoulderH * 0.5 - 2.6, sz * 0.22);
+  shoulder.castShadow = true;
+  shoulder.receiveShadow = true;
+  g.add(shoulder);
 
   return g;
 }
@@ -1193,13 +1255,13 @@ export function buildOrnateStreetlamp(tex: TextureLibrary): THREE.Group {
   const plinthMat = makeSandstoneMat(tex, 0xf29f54);
   const poleMat = makeMetalMat(tex, 0x6b645c, 0.44, 0.76);
   const brassMat = new THREE.MeshPhongMaterial({ color: 0xc89e55, specular: 0xfde68a, shininess: 64 });
-  const glassMat = new THREE.MeshBasicMaterial({ color: 0xffe4a0 });
+  const glassMat = new THREE.MeshBasicMaterial({ color: 0xffecb8 });
 
   const base = new THREE.Mesh(
-    bakeVerticalAO(new THREE.CylinderGeometry(0.32, 0.45, 0.85, 6), -0.42, 0.42, 0.56, 1.0),
+    bakeVerticalAO(new THREE.CylinderGeometry(0.32, 0.48, 1.3, 6), -0.65, 0.65, 0.54, 1.0),
     plinthMat
   );
-  base.position.y = 0.42;
+  base.position.y = 0.2;
   base.castShadow = true;
   g.add(base);
 
@@ -1221,14 +1283,19 @@ export function buildOrnateStreetlamp(tex: TextureLibrary): THREE.Group {
       map: tex.blasterGlow,
       color: 0xffd27a,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.62,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     })
   );
-  halo.scale.setScalar(2.3);
+  halo.scale.setScalar(2.8);
   halo.position.y = 4.55;
   g.add(halo);
+
+  // Extracted automatically into the outdoor light pool so nearby lamps illuminate streets & walls at 60fps
+  const streetLight = new THREE.PointLight(0xffb45c, 9.5, 26, 1.3);
+  streetLight.position.y = 4.45;
+  g.add(streetLight);
 
   addGroundContactShadow(g, tex.blobShadow, 0.62, 0.62, 0.48);
   return g;
@@ -1666,9 +1733,10 @@ export function buildVaporator(tex: TextureLibrary): { group: THREE.Group; vane:
   const mat = makeMetalMat(tex, 0x8c877c);
   const accentMat = new THREE.MeshLambertMaterial({ color: 0x4b5563 });
 
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.15, 0.6, 8), mat);
-  plinth.position.y = 0.3;
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.24, 1.25, 8), mat);
+  plinth.position.y = -0.02;
   plinth.castShadow = true;
+  plinth.receiveShadow = true;
   g.add(plinth);
 
   const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.42, 5.2, 10), mat);
