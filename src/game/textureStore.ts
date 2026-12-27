@@ -152,6 +152,32 @@ export function snapshotTextureDefaults(tex: TextureLibrary): TextureDefaultsSna
   return snap;
 }
 
+export function prepareCanvasTextureForSize(
+  tex: THREE.CanvasTexture,
+  targetW: number,
+  targetH: number
+): HTMLCanvasElement {
+  let canvas = tex.image as HTMLCanvasElement | undefined;
+  const hasDimensions =
+    Boolean(canvas) &&
+    typeof canvas!.width === 'number' &&
+    typeof canvas!.height === 'number';
+  const sizeChanged = !hasDimensions || canvas!.width !== targetW || canvas!.height !== targetH;
+  if (sizeChanged) {
+    // WebGL2 allocates immutable texStorage2D on the first rendered frame (e.g. 512x512).
+    // Disposing before resizing forces Three.js to allocate fresh GPU storage at targetW x targetH
+    // instead of failing gl.texSubImage2D with GL_INVALID_VALUE when async CDN images finish loading.
+    tex.dispose();
+  }
+  if (!hasDimensions) {
+    canvas = document.createElement('canvas');
+    tex.image = canvas;
+  }
+  canvas!.width = targetW;
+  canvas!.height = targetH;
+  return canvas!;
+}
+
 function paintNormalImageToCanvasTexture(
   normalTex: THREE.CanvasTexture,
   img: HTMLImageElement
@@ -160,13 +186,7 @@ function paintNormalImageToCanvasTexture(
   const srcH = img.naturalHeight || img.height || 512;
   const targetSize = Math.min(1024, Math.max(512, Math.pow(2, Math.round(Math.log2(Math.max(srcW, srcH))))));
 
-  let nCanvas = normalTex.image as HTMLCanvasElement | undefined;
-  if (!(nCanvas instanceof HTMLCanvasElement)) {
-    nCanvas = document.createElement('canvas');
-    normalTex.image = nCanvas;
-  }
-  nCanvas.width = targetSize;
-  nCanvas.height = targetSize;
+  const nCanvas = prepareCanvasTextureForSize(normalTex, targetSize, targetSize);
   const nCtx = nCanvas.getContext('2d');
   if (nCtx) {
     nCtx.clearRect(0, 0, targetSize, targetSize);
@@ -187,13 +207,7 @@ function paintImageToCanvasTexture(
   const srcH = img.naturalHeight || img.height || 512;
   const targetSize = Math.min(1024, Math.max(512, Math.pow(2, Math.round(Math.log2(Math.max(srcW, srcH))))));
 
-  let canvas = targetTex.image as HTMLCanvasElement | undefined;
-  if (!(canvas instanceof HTMLCanvasElement)) {
-    canvas = document.createElement('canvas');
-    targetTex.image = canvas;
-  }
-  canvas.width = targetSize;
-  canvas.height = targetSize;
+  const canvas = prepareCanvasTextureForSize(targetTex, targetSize, targetSize);
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.clearRect(0, 0, targetSize, targetSize);
@@ -214,13 +228,7 @@ function paintImageToCanvasTexture(
     if (sCtx) {
       sCtx.drawImage(img, 0, 0, nSize, nSize);
       const src = sCtx.getImageData(0, 0, nSize, nSize).data;
-      let nCanvas = normalTex.image as HTMLCanvasElement | undefined;
-      if (!(nCanvas instanceof HTMLCanvasElement)) {
-        nCanvas = document.createElement('canvas');
-        normalTex.image = nCanvas;
-      }
-      nCanvas.width = nSize;
-      nCanvas.height = nSize;
+      const nCanvas = prepareCanvasTextureForSize(normalTex, nSize, nSize);
       const nCtx = nCanvas.getContext('2d');
       if (nCtx) {
         const dst = nCtx.createImageData(nSize, nSize);
@@ -275,13 +283,11 @@ export function restoreTextureSlotDefault(
   if (!def || !snap) return;
   const targetTex = tex[def.texKey] as THREE.CanvasTexture | undefined;
   if (targetTex) {
-    let canvas = targetTex.image as HTMLCanvasElement | undefined;
-    if (!(canvas instanceof HTMLCanvasElement)) {
-      canvas = document.createElement('canvas');
-      targetTex.image = canvas;
-    }
-    canvas.width = snap.colorCanvas.width;
-    canvas.height = snap.colorCanvas.height;
+    const canvas = prepareCanvasTextureForSize(
+      targetTex,
+      snap.colorCanvas.width,
+      snap.colorCanvas.height
+    );
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -290,26 +296,35 @@ export function restoreTextureSlotDefault(
     if (slot === 'desert_sand') {
       targetTex.userData.useCustomAlbedo = false;
     }
+    delete targetTex.userData.__appliedTextureUrl;
+    delete targetTex.userData.__pendingTextureUrl;
     targetTex.needsUpdate = true;
   }
   if (def.normalKey && snap.normalCanvas) {
     const nTex = tex[def.normalKey] as THREE.CanvasTexture | undefined;
     if (nTex) {
-      let nCanvas = nTex.image as HTMLCanvasElement | undefined;
-      if (!(nCanvas instanceof HTMLCanvasElement)) {
-        nCanvas = document.createElement('canvas');
-        nTex.image = nCanvas;
-      }
-      nCanvas.width = snap.normalCanvas.width;
-      nCanvas.height = snap.normalCanvas.height;
+      const nCanvas = prepareCanvasTextureForSize(
+        nTex,
+        snap.normalCanvas.width,
+        snap.normalCanvas.height
+      );
       const nCtx = nCanvas.getContext('2d');
       if (nCtx) {
         nCtx.clearRect(0, 0, nCanvas.width, nCanvas.height);
         nCtx.drawImage(snap.normalCanvas, 0, 0);
       }
+      delete nTex.userData.__appliedTextureUrl;
+      delete nTex.userData.__pendingTextureUrl;
       nTex.needsUpdate = true;
     }
   }
+}
+
+function withCacheVersion(url: string, version?: number): string {
+  const resolved = resolveTextureUrl(url);
+  if (/^(data:|blob:)/i.test(resolved)) return resolved;
+  const sep = resolved.includes('?') ? '&' : '?';
+  return `${resolved}${sep}v=${version || Date.now()}`;
 }
 
 export async function applyTextureManifestToLibrary(
@@ -333,43 +348,74 @@ export async function applyTextureManifestToLibrary(
     const targetTex = tex[def.texKey] as THREE.CanvasTexture | undefined;
     if (!targetTex) continue;
     const normalTex = def.normalKey ? (tex[def.normalKey] as THREE.CanvasTexture | undefined) : undefined;
-    const fullUrl = `${resolveTextureUrl(asset.url)}?v=${asset.addedAt || Date.now()}`;
-    tasks.push(
-      new Promise<void>((resolve) => {
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.onload = () => {
-          paintImageToCanvasTexture(targetTex, img, normalAsset ? undefined : normalTex);
-          if (def.id === 'desert_sand') {
-            targetTex.userData.useCustomAlbedo = true;
-          }
-          resolve();
-        };
-        img.onerror = () => {
-          console.warn('[Textures] Failed to load custom texture:', fullUrl);
-          resolve();
-        };
-        img.src = fullUrl;
-      })
-    );
-
-    if (normalAsset?.url && normalTex) {
-      const fullNormalUrl = `${resolveTextureUrl(normalAsset.url)}?v=${normalAsset.addedAt || Date.now()}`;
+    const fullUrl = withCacheVersion(asset.url, asset.addedAt);
+    const applyKey = `${fullUrl}|${normalAsset?.url || ''}`;
+    if (
+      targetTex.userData.__appliedTextureUrl !== applyKey &&
+      targetTex.userData.__pendingTextureUrl !== applyKey
+    ) {
+      targetTex.userData.__pendingTextureUrl = applyKey;
       tasks.push(
         new Promise<void>((resolve) => {
-          const nImg = new Image();
-          nImg.crossOrigin = 'anonymous';
-          nImg.onload = () => {
-            paintNormalImageToCanvasTexture(normalTex, nImg);
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => {
+            if (targetTex.userData.__pendingTextureUrl !== applyKey) {
+              resolve();
+              return;
+            }
+            paintImageToCanvasTexture(targetTex, img, normalAsset ? undefined : normalTex);
+            if (def.id === 'desert_sand') {
+              targetTex.userData.useCustomAlbedo = true;
+            }
+            targetTex.userData.__appliedTextureUrl = applyKey;
+            delete targetTex.userData.__pendingTextureUrl;
             resolve();
           };
-          nImg.onerror = () => {
-            console.warn('[Textures] Failed to load custom normal map:', fullNormalUrl);
+          img.onerror = () => {
+            if (targetTex.userData.__pendingTextureUrl === applyKey) {
+              delete targetTex.userData.__pendingTextureUrl;
+            }
+            console.warn('[Textures] Failed to load custom texture:', fullUrl);
             resolve();
           };
-          nImg.src = fullNormalUrl;
+          img.src = fullUrl;
         })
       );
+    }
+
+    if (normalAsset?.url && normalTex) {
+      const fullNormalUrl = withCacheVersion(normalAsset.url, normalAsset.addedAt);
+      if (
+        normalTex.userData.__appliedTextureUrl !== fullNormalUrl &&
+        normalTex.userData.__pendingTextureUrl !== fullNormalUrl
+      ) {
+        normalTex.userData.__pendingTextureUrl = fullNormalUrl;
+        tasks.push(
+          new Promise<void>((resolve) => {
+            const nImg = new Image();
+            nImg.crossOrigin = 'anonymous';
+            nImg.onload = () => {
+              if (normalTex.userData.__pendingTextureUrl !== fullNormalUrl) {
+                resolve();
+                return;
+              }
+              paintNormalImageToCanvasTexture(normalTex, nImg);
+              normalTex.userData.__appliedTextureUrl = fullNormalUrl;
+              delete normalTex.userData.__pendingTextureUrl;
+              resolve();
+            };
+            nImg.onerror = () => {
+              if (normalTex.userData.__pendingTextureUrl === fullNormalUrl) {
+                delete normalTex.userData.__pendingTextureUrl;
+              }
+              console.warn('[Textures] Failed to load custom normal map:', fullNormalUrl);
+              resolve();
+            };
+            nImg.src = fullNormalUrl;
+          })
+        );
+      }
     }
   }
 
@@ -463,16 +509,24 @@ export async function fetchDiskTextureManifest(): Promise<DiskTextureResponse> {
       const ct = (staticRes.headers.get('content-type') || '').toLowerCase();
       if (!ct.includes('text/html')) {
         const data = (await staticRes.json()) as TextureManifest;
-        const assets = Array.isArray(data.assets) ? data.assets : [];
-        const slots = data.slots && typeof data.slots === 'object' ? data.slots : {};
-        if (assets.length > 0 || Object.keys(slots).length > 0) {
-          return {
-            assets,
-            slots,
-            normalSlots: data.normalSlots && typeof data.normalSlots === 'object' ? data.normalSlots : {},
-            writable: false,
-          };
+        const rawAssets = Array.isArray(data.assets) ? data.assets : [];
+        const rawSlots = data.slots && typeof data.slots === 'object' ? data.slots : {};
+        const mergedAssetsById = new Map<string, TextureAssetMeta>();
+        for (const a of DEFAULT_BUNDLED_TEXTURE_MANIFEST.assets) {
+          mergedAssetsById.set(a.id, { ...a });
         }
+        for (const a of rawAssets) {
+          if (a?.id) mergedAssetsById.set(a.id, a);
+        }
+        return {
+          assets: Array.from(mergedAssetsById.values()),
+          slots: { ...DEFAULT_BUNDLED_TEXTURE_MANIFEST.slots, ...rawSlots },
+          normalSlots: {
+            ...(DEFAULT_BUNDLED_TEXTURE_MANIFEST.normalSlots ?? {}),
+            ...(data.normalSlots && typeof data.normalSlots === 'object' ? data.normalSlots : {}),
+          },
+          writable: false,
+        };
       }
     }
   } catch {

@@ -32,7 +32,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as THREE from 'three';
 import { inspectModelFile, normalizeGlbMaterials } from './glbLoader';
-import { DEFAULT_BUNDLED_TEXTURE_MANIFEST } from './textureStore';
+import { DEFAULT_BUNDLED_TEXTURE_MANIFEST, prepareCanvasTextureForSize } from './textureStore';
 
 function installMockIndexedDb() {
   const stores = new Map<string, Map<string, unknown>>();
@@ -319,3 +319,31 @@ test('DEFAULT_BUNDLED_TEXTURE_MANIFEST references all 5 uploaded textures in pub
     assert.ok(fs.existsSync(diskPath), `Expected bundled texture file on disk: ${a.filename}`);
   }
 });
+
+test('prepareCanvasTextureForSize disposes CanvasTexture when resizing so WebGL2 reallocates immutable storage', () => {
+  const fakeCanvas = { width: 512, height: 512 } as unknown as HTMLCanvasElement;
+  const tex = new THREE.CanvasTexture(fakeCanvas);
+  let disposeCount = 0;
+  tex.addEventListener('dispose', () => {
+    disposeCount += 1;
+  });
+
+  // Same dimensions: should NOT dispose GPU texture
+  prepareCanvasTextureForSize(tex, 512, 512);
+  assert.equal(disposeCount, 0);
+  assert.equal(fakeCanvas.width, 512);
+  assert.equal(fakeCanvas.height, 512);
+
+  // Resizing 512 -> 1024 (async 2K texture loaded after Frame 1): MUST dispose first
+  prepareCanvasTextureForSize(tex, 1024, 1024);
+  assert.equal(disposeCount, 1);
+  assert.equal(fakeCanvas.width, 1024);
+  assert.equal(fakeCanvas.height, 1024);
+
+  // Restoring 1024 -> 512: MUST dispose again
+  prepareCanvasTextureForSize(tex, 512, 512);
+  assert.equal(disposeCount, 2);
+  assert.equal(fakeCanvas.width, 512);
+  assert.equal(fakeCanvas.height, 512);
+});
+
