@@ -81,6 +81,7 @@ const CLIP_ROLES: Array<{ key: GlbClipRole; label: string }> = [
 
 const ALL_SLOTS: GlbCharacterSlot[] = [
   'player',
+  'r2d2',
   'npc_bounty_hunter',
   'npc_merchant',
   'npc_dockworker',
@@ -140,6 +141,7 @@ export function ModelManagerModal({
   const textureLibraryInputRef = useRef<HTMLInputElement | null>(null);
   const playerCanonicalInputRef = useRef<HTMLInputElement | null>(null);
   const blasterCanonicalInputRef = useRef<HTMLInputElement | null>(null);
+  const r2d2CanonicalInputRef = useRef<HTMLInputElement | null>(null);
   const cantinaCanonicalInputRef = useRef<HTMLInputElement | null>(null);
   const mosEisleyPackInputRef = useRef<HTMLInputElement | null>(null);
   const mosEisleyBuildingsInputRef = useRef<HTMLInputElement | null>(null);
@@ -279,7 +281,7 @@ export function ModelManagerModal({
                     </div>
                     <div className="text-[10px] font-hud-mono text-emerald-200/75">
                       {diskStatus
-                        ? 'Upload .glb files here on the Dev App URL (the web code tree cannot move .glb binaries directly)'
+                        ? 'Upload .glb, .fbx, or .zip files here on the Dev App URL (the web code tree cannot move model binaries directly)'
                         : 'Read-only build — open the Dev App URL and upload here to save into public/models/'}
                     </div>
                   </div>
@@ -299,6 +301,19 @@ export function ModelManagerModal({
                           file: 'star_wars_blaster_e-11_free.glb',
                           saved: diskStatus?.blaster ?? null,
                           ref: blasterCanonicalInputRef,
+                        },
+                        {
+                          slot: 'r2d2' as const,
+                          label: 'R2-D2 (Astromech Droid)',
+                          file:
+                            diskStatus?.r2d2Filename
+                              ? diskStatus.r2d2Filename
+                              : 'r2d2_astromech.fbx (or .glb / .zip with textures)',
+                          saved: diskStatus ? Boolean(diskStatus.r2d2) : null,
+                          ref: r2d2CanonicalInputRef,
+                          multiple: true,
+                          uploadLabel: 'Upload .fbx / .glb',
+                          replaceLabel: 'Replace Model',
                         },
                         {
                           slot: 'cantina' as const,
@@ -433,7 +448,7 @@ export function ModelManagerModal({
                 }`}
               >
                 <div className="text-xs font-bold text-amber-200 mb-2">
-                  Add .glb, .fbx, or .zip animation packs permanently (public/models/)
+                  Add .glb, .fbx, or .zip models &amp; animation packs permanently (public/models/)
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <select
@@ -441,7 +456,7 @@ export function ModelManagerModal({
                     onChange={(e) => setUploadCategory(e.target.value as GlbCategory)}
                     className="px-2 py-1.5 text-xs bg-[#0e0906] border border-amber-700/70 text-amber-100"
                   >
-                    <option value="character">Category: Character / NPC</option>
+                    <option value="character">Category: Character / NPC / R2-D2</option>
                     <option value="animation">Category: Animation Clip / Pack (.fbx/.zip)</option>
                     <option value="prop">Category: Prop / Droid / Vehicle</option>
                     <option value="building">Category: Building / Architecture</option>
@@ -495,12 +510,12 @@ export function ModelManagerModal({
                     </span>
                   ) : (
                     <span>
-                      No upload limit · Character .glb uploads save to IndexedDB &amp; swap immediately. Default skin: Stormtrooper.
+                      No upload limit · Supports .fbx &amp; .glb models (plus .zip archives with textures or Mixamo/UE4 animations).
                     </span>
                   )}
                 </div>
                 <div className="text-[10px] text-amber-200/60 mt-1">
-                  Supports binary/ASCII .fbx, .glb, and .zip animation packs (Mixamo, UE4, Blender). Zips unpack automatically and wire cleanly in Characters &amp; NPCs.
+                  Files with &quot;r2d2&quot; / &quot;astromech&quot; auto-wire to R2-D2 &amp; your Astromech Companion Droid. You can also select an .fbx together with its .png/.jpg textures.
                 </div>
               </div>
 

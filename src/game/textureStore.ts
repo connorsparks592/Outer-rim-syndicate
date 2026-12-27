@@ -5,6 +5,7 @@ export type TextureSlotId =
   | 'desert_sand'
   | 'cobblestone_paving'
   | 'stone_wall_arcade'
+  | 'metal_floor'
   | 'metal_plating'
   | 'cargo_stripe'
   | 'cloth_fabric'
@@ -45,9 +46,17 @@ export const TEXTURE_SLOT_DEFS: readonly TextureSlotDef[] = [
     normalKey: 'stoneWallNormal',
   },
   {
+    id: 'metal_floor',
+    label: 'Metal Ground, Pads & Decks',
+    subtitle: 'Docking bay decks, landing pads, ramps, garage & dungeon metal floors',
+    suggestedFile: 'metal_plate.png / .jpg / .webp',
+    texKey: 'metalFloor',
+    normalKey: 'metalFloorNormal',
+  },
+  {
     id: 'metal_plating',
-    label: 'Durasteel Metal Plating',
-    subtitle: 'Docking bay decks, blast doors, ships & vaporators',
+    label: 'Durasteel Ships, Doors & Props',
+    subtitle: 'Starships, blast doors, droids, vaporators & industrial frames',
     suggestedFile: 'metal_plating.png / .jpg / .webp',
     texKey: 'metalPlating',
     normalKey: 'metalPlatingNormal',
@@ -70,9 +79,9 @@ export const TEXTURE_SLOT_DEFS: readonly TextureSlotDef[] = [
   },
   {
     id: 'bark_wood',
-    label: 'Desert Palm & Timber',
-    subtitle: 'Cantina beams, market posts & palm trunks',
-    suggestedFile: 'bark_wood.png / .jpg / .webp',
+    label: 'Wood, Timber & Palm Bark',
+    subtitle: 'Cantina bar & tables, market posts, pallets, furniture & palm trunks',
+    suggestedFile: 'wood_floor.png / .jpg / .webp',
     texKey: 'barkWood',
     normalKey: 'barkNormal',
   },

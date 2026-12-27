@@ -115,6 +115,7 @@ export type GlbClipRole =
 
 export type GlbCharacterSlot =
   | 'player'
+  | 'r2d2'
   | 'npc_bounty_hunter'
   | 'npc_merchant'
   | 'npc_dockworker'
@@ -124,6 +125,7 @@ export type GlbCharacterSlot =
 
 export const GLB_CHARACTER_SLOT_LABELS: Record<GlbCharacterSlot, string> = {
   player: 'Player Character',
+  r2d2: 'R2-D2 / Astromech',
   npc_bounty_hunter: 'Bounty Hunter NPCs',
   npc_merchant: 'Merchant NPCs',
   npc_dockworker: 'Dockworker NPCs',
@@ -140,6 +142,7 @@ export interface GlbAssetMeta {
   source: 'upload' | 'bundled';
   url?: string;
   filename?: string;
+  companionTextures?: string[];
   sizeBytes: number;
   addedAt: number;
   triangles: number;
@@ -179,6 +182,7 @@ export interface GlbManifest {
 export type CanonicalModelSlot =
   | 'player'
   | 'blaster'
+  | 'r2d2'
   | 'cantina'
   | 'mos_eisley_pack'
   | 'mos_eisley_buildings';
@@ -186,6 +190,8 @@ export type CanonicalModelSlot =
 export interface PermanentDiskStatus {
   player: boolean;
   blaster: boolean;
+  r2d2?: boolean;
+  r2d2Filename?: string;
   cantina: boolean;
   mosEisleyPack?: boolean;
   mosEisleyPackFiles?: string[];
@@ -440,6 +446,7 @@ export const DEFAULT_BUNDLED_MANIFEST: PermanentModelsPayload = {
 const assetUrlMap = new Map<string, string>(
   DEFAULT_BUNDLED_MANIFEST.assets.map((a) => [a.id, a.url || `./models/${a.filename}`])
 );
+const assetCompanionTextureMap = new Map<string, string[]>();
 
 function dedupeAssetsById(assets: GlbAssetMeta[]): GlbAssetMeta[] {
   const seen = new Set<string>();
@@ -454,13 +461,21 @@ function dedupeAssetsById(assets: GlbAssetMeta[]): GlbAssetMeta[] {
 
 function registerAssetUrls(assets: GlbAssetMeta[]) {
   assetUrlMap.clear();
+  assetCompanionTextureMap.clear();
   for (const b of DEFAULT_BUNDLED_MANIFEST.assets) {
     if (b.url) assetUrlMap.set(b.id, b.url);
   }
   for (const a of assets) {
     if (a.url) assetUrlMap.set(a.id, a.url);
     else if (a.filename) assetUrlMap.set(a.id, `./models/${a.filename}`);
+    if (Array.isArray(a.companionTextures) && a.companionTextures.length > 0) {
+      assetCompanionTextureMap.set(a.id, a.companionTextures);
+    }
   }
+}
+
+export function getGlbAssetCompanionTextures(assetId: string): string[] {
+  return assetCompanionTextureMap.get(assetId) ?? [];
 }
 
 function normalizeLoadedSlots(
@@ -680,6 +695,31 @@ export async function uploadPermanentGlbAsset(
     payload: { ...body.manifest, assets: dedupedAssets, diskStatus: body.diskStatus },
     diskStatus: body.diskStatus,
   };
+}
+
+export async function uploadModelCompanionTexture(
+  assetId: string,
+  filename: string,
+  data: Blob | ArrayBuffer
+): Promise<string | null> {
+  const blob = data instanceof Blob ? data : new Blob([data]);
+  const res = await fetch(
+    `./api/models/${encodeURIComponent(assetId)}/textures?filename=${encodeURIComponent(filename)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: blob,
+    }
+  );
+  if (!res.ok) {
+    throw new Error(await readUploadErrorMessage(res, `Companion texture upload failed (${res.status})`));
+  }
+  const body = (await res.json()) as { url?: string; manifest?: PermanentModelsPayload };
+  if (body.manifest?.assets) {
+    const deduped = dedupeAssetsById(body.manifest.assets);
+    registerAssetUrls(deduped);
+  }
+  return body.url ?? null;
 }
 
 export async function getGlbAssetUrl(assetId: string): Promise<string | null> {

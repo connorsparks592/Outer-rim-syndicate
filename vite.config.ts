@@ -40,7 +40,17 @@ export default defineConfig(({command}) => {
     // Pre-bundle pre-installed React hook & runtime libraries at boot so lazy discovery
     // with HMR disabled cannot split or invalidate .vite/deps hashes.
     optimizeDeps: {
-      include: ['react', 'react-dom', 'react-dom/client', 'lucide-react', 'three', 'peerjs'],
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'lucide-react',
+        'three',
+        'peerjs',
+        'firebase/app',
+        'firebase/auth',
+        'firebase/firestore',
+      ],
     },
     resolve: {
       dedupe: ['react', 'react-dom'],

@@ -550,11 +550,11 @@ function getAurebeshSignTexture(): THREE.CanvasTexture {
 export function buildHomesteadExteriorDome(tex: TextureLibrary): THREE.Group {
   const g = new THREE.Group();
   const plasterMat = new THREE.MeshLambertMaterial({
-    color: 0xd9b07e,
+    color: 0xf2e8da,
     map: tex.stoneWallArcade,
   });
   const trimMat = new THREE.MeshLambertMaterial({
-    color: 0x8f5b34,
+    color: 0xd4c3ae,
     map: tex.stoneWallArcade,
   });
   const metalMat = new THREE.MeshPhongMaterial({
@@ -670,10 +670,10 @@ export const FURNITURE_STORES: Record<string, FurnitureStoreDef> = {
 
 export function buildFurnitureStoreStallMesh(storeId: string, tex: TextureLibrary): THREE.Group {
   const g = new THREE.Group();
-  const woodMat = new THREE.MeshLambertMaterial({ color: 0x6b4226, map: tex.barkWood });
-  const metalMat = new THREE.MeshPhongMaterial({ color: 0x52525b, shininess: 50, specular: 0x9ca3af });
+  const woodMat = new THREE.MeshLambertMaterial({ color: 0xe6d8c6, map: tex.barkWood });
+  const metalMat = new THREE.MeshPhongMaterial({ color: 0xb2bac2, map: tex.metalPlating, shininess: 50, specular: 0xe2e8f0 });
   const tarpMat = new THREE.MeshLambertMaterial({ color: 0xd87432, map: tex.tarpStriped, side: THREE.DoubleSide });
-  const counterMat = new THREE.MeshLambertMaterial({ color: 0xc99c68, map: tex.stoneWallArcade });
+  const counterMat = new THREE.MeshLambertMaterial({ color: 0xe9dccb, map: tex.stoneWallArcade });
   const brassMat = new THREE.MeshPhongMaterial({ color: 0xd97706, emissive: 0xf59e0b, emissiveIntensity: 0.65, specular: 0xfef08a, shininess: 80 });
 
   const postGeo = createTurnedPostGeo(0.11, 3.65, 10);
@@ -696,7 +696,7 @@ export function buildFurnitureStoreStallMesh(storeId: string, tex: TextureLibrar
   // Beveled stone plinth extending -0.45m below grade + arched/beveled counter + polished slab
   const plinth = new THREE.Mesh(
     createBeveledBoxGeo(3.14, 0.62, 1.08, 0.08, 0.03, 1, TILE_METERS.STONE_WALL),
-    new THREE.MeshLambertMaterial({ color: 0x8f6239, map: tex.stoneWallArcade })
+    new THREE.MeshLambertMaterial({ color: 0xcab7a0, map: tex.stoneWallArcade })
   );
   plinth.position.set(0, -0.17, 0.4);
   g.add(plinth);
@@ -769,16 +769,16 @@ export interface PlayerHouseInteriorData {
 export function buildPlayerHouseInteriorGroup(tex: TextureLibrary): PlayerHouseInteriorData {
   const group = new THREE.Group();
   const plasterMat = new THREE.MeshLambertMaterial({
-    color: 0xd4aa79,
+    color: 0xf0e4d4,
     map: tex.stoneWallArcade,
     side: THREE.BackSide,
   });
   const trimMat = new THREE.MeshLambertMaterial({
-    color: 0x7e4e2a,
+    color: 0xc7b5a0,
     map: tex.stoneWallArcade,
   });
   const floorMat = new THREE.MeshLambertMaterial({
-    color: 0xc2935f,
+    color: 0xe0d1be,
     map: tex.stoneWallArcade,
   });
   const metalMat = new THREE.MeshPhongMaterial({
@@ -796,7 +796,7 @@ export function buildPlayerHouseInteriorGroup(tex: TextureLibrary): PlayerHouseI
   // Subtle decorative inner stone ring inlay
   const ringInlay = new THREE.Mesh(
     new THREE.RingGeometry(4.6, 4.95, 32),
-    new THREE.MeshLambertMaterial({ color: 0x8f5b34 })
+    new THREE.MeshLambertMaterial({ color: 0xbca892 })
   );
   ringInlay.rotation.x = -Math.PI / 2;
   ringInlay.position.y = 0.015;
@@ -892,10 +892,10 @@ export function buildPlayerHouseInteriorGroup(tex: TextureLibrary): PlayerHouseI
  */
 export function buildHouseItemMesh(itemId: string, tex: TextureLibrary): THREE.Group {
   const g = new THREE.Group();
-  const woodMat = new THREE.MeshLambertMaterial({ color: 0x6b4226 });
-  const sandstoneMat = new THREE.MeshLambertMaterial({ color: 0xc99c68, map: tex.stoneWallArcade });
-  const metalMat = new THREE.MeshPhongMaterial({ color: 0x64748b, shininess: 65, specular: 0xcbd5e1 });
-  const darkMetalMat = new THREE.MeshPhongMaterial({ color: 0x334155, shininess: 40, specular: 0x94a3b8 });
+  const woodMat = new THREE.MeshLambertMaterial({ color: 0xe4d6c4, map: tex.barkWood });
+  const sandstoneMat = new THREE.MeshLambertMaterial({ color: 0xe9dccb, map: tex.stoneWallArcade });
+  const metalMat = new THREE.MeshPhongMaterial({ color: 0xd0d6de, map: tex.metalPlating, shininess: 60, specular: 0xe2e8f0 });
+  const darkMetalMat = new THREE.MeshPhongMaterial({ color: 0x868f9a, map: tex.metalPlating, shininess: 44, specular: 0xcbd5e1 });
   const leatherMat = new THREE.MeshLambertMaterial({ color: 0x7c2d12 });
   const cushionMat = new THREE.MeshLambertMaterial({ color: 0x9a3412 });
   const boneMat = new THREE.MeshLambertMaterial({ color: 0xf1e5c8 });
@@ -1218,7 +1218,7 @@ export function buildHouseItemMesh(itemId: string, tex: TextureLibrary): THREE.G
     case 'potted_flora': {
       const pot = new THREE.Mesh(createDesertJarGeo(0.42, 0.58), new THREE.MeshLambertMaterial({ color: 0x9a4c2e }));
       g.add(pot);
-      const soil = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.08, 10), woodMat);
+      const soil = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.08, 10), new THREE.MeshLambertMaterial({ color: 0x4a3525 }));
       soil.position.y = 0.52;
       g.add(soil);
       const leafMat = new THREE.MeshLambertMaterial({ color: 0x3f7d41 });

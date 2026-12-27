@@ -31,6 +31,11 @@ export interface TextureLibrary {
   metalPlatingMetalness: THREE.CanvasTexture;
   metalPlatingSpecular: THREE.CanvasTexture;
 
+  metalFloor: THREE.CanvasTexture;
+  metalFloorNormal: THREE.CanvasTexture;
+  metalFloorRoughness: THREE.CanvasTexture;
+  metalFloorMetalness: THREE.CanvasTexture;
+
   aurebeshSignAmber: THREE.CanvasTexture;
   aurebeshSignCyan: THREE.CanvasTexture;
   tapestryBanner: THREE.CanvasTexture;
@@ -76,6 +81,15 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
   c.height = h;
   const ctx = c.getContext('2d')!;
   return [c, ctx];
+}
+
+function copyCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = src.width;
+  c.height = src.height;
+  const ctx = c.getContext('2d');
+  if (ctx) ctx.drawImage(src, 0, 0);
+  return c;
 }
 
 function finalizeTexture(
@@ -882,6 +896,11 @@ export function createProceduralTextures(maxAnisotropy: number): TextureLibrary 
   const metalPlatingMetalness = finalizeTexture(mpMC, 1, 1, false, maxAnisotropy);
   const metalPlatingSpecular = finalizeTexture(mpSC, 1, 1, false, maxAnisotropy);
 
+  const metalFloor = finalizeTexture(copyCanvas(mpC), 1, 1, true, maxAnisotropy);
+  const metalFloorNormal = buildNormalFromHeightCanvas(copyCanvas(mpHC), 1.55, 1, 1, maxAnisotropy);
+  const metalFloorRoughness = finalizeTexture(copyCanvas(mpRC), 1, 1, false, maxAnisotropy);
+  const metalFloorMetalness = finalizeTexture(copyCanvas(mpMC), 1, 1, false, maxAnisotropy);
+
   // ==========================================================================
   // 7. AUREBESH SIGNS, TAPESTRIES, SUN-BLEACHED MARKET TARPS, SCRUB FOLIAGE
   // ==========================================================================
@@ -1685,6 +1704,10 @@ export function createProceduralTextures(maxAnisotropy: number): TextureLibrary 
     metalPlatingRoughness,
     metalPlatingMetalness,
     metalPlatingSpecular,
+    metalFloor,
+    metalFloorNormal,
+    metalFloorRoughness,
+    metalFloorMetalness,
     aurebeshSignAmber,
     aurebeshSignCyan,
     tapestryBanner,

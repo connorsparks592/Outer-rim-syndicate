@@ -109,7 +109,7 @@ function ensureFirebase(): { app: FirebaseApp; auth: Auth; db: Firestore } {
     appInstance = initializeApp(firebaseConfig);
     dbInstance = initializeFirestore(
       appInstance,
-      { experimentalAutoDetectLongPolling: true },
+      { experimentalForceLongPolling: true },
       firebaseConfig.firestoreDatabaseId
     );
     authInstance = getAuth(appInstance);
@@ -212,13 +212,40 @@ export function handleFirestoreError(
 
 export async function testFirestoreConnection(): Promise<void> {
   if (connectionTested) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (typeof window !== 'undefined') {
+      const onOnline = () => {
+        window.removeEventListener('online', onOnline);
+        void testFirestoreConnection();
+      };
+      window.addEventListener('online', onOnline, { once: true });
+    }
+    return;
+  }
   connectionTested = true;
   const { db } = ensureFirebase();
+  const attemptProbe = () => getDocFromServer(doc(db, 'test', 'connection'));
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await attemptProbe();
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    const isOfflineErr =
+      error instanceof Error &&
+      (error.message.includes('the client is offline') ||
+        (error as { code?: unknown }).code === 'unavailable');
+    if (isOfflineErr) {
+      await new Promise((r) => setTimeout(r, 1200));
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      try {
+        await attemptProbe();
+      } catch (retryErr) {
+        if (
+          retryErr instanceof Error &&
+          (retryErr.message.includes('the client is offline') ||
+            (retryErr as { code?: unknown }).code === 'unavailable')
+        ) {
+          console.error('Please check your Firebase configuration.');
+        }
+      }
     }
   }
 }

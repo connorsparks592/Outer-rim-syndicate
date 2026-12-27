@@ -161,7 +161,7 @@ function buildXWing(tex: TextureLibrary, res: SharedAircraftResources): THREE.Gr
   const hull = makeHullMat(tex, 0xded8cc, 40, 0xd1d5db);
   const weather = makeHullMat(tex, 0x9fa3a8, 28, 0x94a3b8);
   const red = makeHullMat(tex, 0xa82e24, 34, 0xfca5a5);
-  const gunmetal = makeHullMat(tex, 0x353b44, 58, 0xcbd5e1);
+  const gunmetal = makeHullMat(tex, 0x8a929c, 58, 0xdbe4ee);
   const darkBore = new THREE.MeshBasicMaterial({ color: 0x090c10 });
   const glass = makeGlassMat(0x09131f, 0x13324f);
   const astroBody = makeHullMat(tex, 0x1d4ed8, 66, 0xbfdbfe);
@@ -345,7 +345,7 @@ function buildLambdaShuttle(tex: TextureLibrary, res: SharedAircraftResources): 
   const g = new THREE.Group();
   const white = makeHullMat(tex, 0xeae6de, 46, 0xf8fafc);
   const trim = makeHullMat(tex, 0xbec3ca, 38, 0xe2e8f0);
-  const dark = makeHullMat(tex, 0x3b424c, 50, 0x94a3b8);
+  const dark = makeHullMat(tex, 0x8e97a2, 50, 0xcbd5e1);
   const glass = makeGlassMat(0x08101a, 0x10314a);
 
   // 1. Sculpted tapered armored cabin hull via side extrusion
@@ -511,7 +511,7 @@ function buildYtFreighter(tex: TextureLibrary, res: SharedAircraftResources): TH
   const hull = makeHullMat(tex, 0xcac3b7, 34, 0xa8b0ba);
   const panel = makeHullMat(tex, 0x9ea2a6, 26, 0x94a3b8);
   const rust = makeHullMat(tex, 0x87452c, 24, 0x9a7b66);
-  const dark = makeHullMat(tex, 0x353b44, 46, 0xcbd5e1);
+  const dark = makeHullMat(tex, 0x8a929c, 46, 0xdbe4ee);
   const glass = makeGlassMat(0x09131f, 0x0f3b5c);
 
   // 1. Beveled stepped saucer profile via LatheGeometry (clean classic Falcon taper!)
@@ -669,7 +669,7 @@ function buildYtFreighter(tex: TextureLibrary, res: SharedAircraftResources): TH
 function buildTieFighter(tex: TextureLibrary, res: SharedAircraftResources): THREE.Group {
   const g = new THREE.Group();
   const hull = makeHullMat(tex, 0x8b95a3, 52, 0xe2e8f0);
-  const darkMetal = makeHullMat(tex, 0x262c34, 40, 0x64748b);
+  const darkMetal = makeHullMat(tex, 0x7c8490, 40, 0xb0bac6);
   const solarMat = new THREE.MeshPhongMaterial({
     color: 0x111827,
     emissive: 0x0f172a,
@@ -751,7 +751,7 @@ function buildYWing(tex: TextureLibrary, res: SharedAircraftResources): THREE.Gr
   const g = new THREE.Group();
   const hull = makeHullMat(tex, 0xc8c3b8, 38);
   const gold = makeHullMat(tex, 0xd9a13a, 42, 0xfde68a);
-  const dark = makeHullMat(tex, 0x374151, 52, 0x94a3b8);
+  const dark = makeHullMat(tex, 0x8c96a4, 52, 0xcbd5e1);
   const glass = makeGlassMat(0x0b1220, 0x1e3a5f);
   const head = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.84, 3.2), hull);
   head.position.set(0, 0, 2.35);
@@ -793,7 +793,7 @@ function buildSkyhopper(tex: TextureLibrary, res: SharedAircraftResources): THRE
   const g = new THREE.Group();
   const hull = makeHullMat(tex, 0xe8dfd0, 44);
   const orange = makeHullMat(tex, 0xd46a2c, 36, 0xfdba74);
-  const dark = makeHullMat(tex, 0x2f3640, 45);
+  const dark = makeHullMat(tex, 0x848d98, 45);
   const glass = makeGlassMat(0x0f172a, 0x38bdf8);
   const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.56, 4.8, 6), hull);
   fuselage.rotation.x = Math.PI / 2;

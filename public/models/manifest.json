@@ -144,6 +144,25 @@
       ],
       "boneNames": [],
       "clipNames": []
+    },
+    {
+      "id": "model_r2d2_astromech",
+      "name": "R2-D2 (Astromech)",
+      "category": "character",
+      "format": "fbx",
+      "source": "bundled",
+      "url": "./models/r2d2_astromech.fbx",
+      "filename": "r2d2_astromech.fbx",
+      "sizeBytes": 930524,
+      "addedAt": 1798394635537,
+      "triangles": 0,
+      "dimensions": [
+        1,
+        1,
+        1
+      ],
+      "boneNames": [],
+      "clipNames": []
     }
   ],
   "slots": {
@@ -172,6 +191,13 @@
         "walk_to_stop": "Rifle Walk To Stop",
         "aim_to_down": "Rifle Aim To Down"
       }
+    },
+    "r2d2": {
+      "assetId": "model_r2d2_astromech",
+      "scale": 1,
+      "yOffset": 0,
+      "yawOffsetDeg": 0,
+      "clipMap": {}
     }
   },
   "placements": [

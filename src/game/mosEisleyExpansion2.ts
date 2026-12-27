@@ -102,7 +102,7 @@ function buildStratifiedMesaWall(
   return g;
 }
 
-function buildDistantOutskirtHomestead(tex: TextureLibrary, tint = 0xe07b34): THREE.Group {
+function buildDistantOutskirtHomestead(tex: TextureLibrary, tint = 0xede0cf): THREE.Group {
   const g = new THREE.Group();
   const mat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
@@ -127,7 +127,7 @@ function buildOverheadSkybridge(span: number, width: number, height: number, tex
   const g = new THREE.Group();
   const stoneMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xe07b34,
+    color: 0xede0cf,
     vertexColors: true,
   });
   const darkMat = new THREE.MeshBasicMaterial({ color: 0x1c150f });
@@ -169,7 +169,7 @@ function buildOverheadSkybridge(span: number, width: number, height: number, tex
 
 function buildFloodlightTower(height: number, tex: TextureLibrary, glowHex = 0xffc86b): THREE.Group {
   const g = new THREE.Group();
-  const metalMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x454d57, shininess: 38 });
+  const metalMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x98a1ab, shininess: 38 });
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.72, 0.65, 6), metalMat);
   base.position.y = 0.32;
   g.add(base);
@@ -194,7 +194,7 @@ function buildFloodlightTower(height: number, tex: TextureLibrary, glowHex = 0xf
 
 function buildExhaustFan(tex: TextureLibrary): { group: THREE.Group; rotor: THREE.Group } {
   const g = new THREE.Group();
-  const frameMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x3f464f, shininess: 36 });
+  const frameMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x929aa4, shininess: 36 });
   const housing = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.16, 6, 14), frameMat);
   g.add(housing);
   const back = new THREE.Mesh(
@@ -220,7 +220,7 @@ function buildExhaustFan(tex: TextureLibrary): { group: THREE.Group; rotor: THRE
 
 function buildPipeRack(len: number, height: number, tex: TextureLibrary): THREE.Group {
   const g = new THREE.Group();
-  const metalMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x5c646f, shininess: 40 });
+  const metalMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0xaab2bc, shininess: 40 });
   const rustMat = new THREE.MeshPhongMaterial({ map: tex.cargoStripe, color: 0x8d5232, shininess: 18 });
 
   const posts = Math.max(2, Math.round(len / 4.5) + 1);
@@ -289,7 +289,7 @@ function buildStoneBench(tex: TextureLibrary): THREE.Group {
   const g = new THREE.Group();
   const stoneMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xe07b34,
+    color: 0xede0cf,
   });
   const seat = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.22, 0.68), stoneMat);
   seat.position.y = 0.52;
@@ -306,7 +306,7 @@ function buildStoneBench(tex: TextureLibrary): THREE.Group {
 
 function buildSalvageTurbine(tex: TextureLibrary): THREE.Group {
   const g = new THREE.Group();
-  const rustMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x7c5032, shininess: 22 });
+  const rustMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0xc49474, shininess: 22 });
   const darkMat = new THREE.MeshPhongMaterial({ color: 0x2c2f36, shininess: 30 });
   const cowling = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.32, 3.6, 12, 1, true), rustMat);
   cowling.rotation.z = Math.PI * 0.5;
@@ -354,19 +354,19 @@ export function buildMosEisleyExpansion2(
   // --------------------------------------------------------------------------
   const mesaSpots: [number, number, number, number, number, number][] = [
     // [x, z, w, h, d, tint] — framing West, East, South & far corners (North stays open to Dune Gate!)
-    [-128, -32, 34, 28, 28, 0xcc6528],
-    [-136, 12, 38, 34, 34, 0xb24f20],
-    [-130, 62, 36, 30, 32, 0xe07b34],
-    [-118, 118, 42, 32, 30, 0xcc6528],
-    [-70, 140, 46, 26, 30, 0xe07b34],
-    [-14, 148, 42, 34, 32, 0xb24f20],
-    [48, 144, 44, 28, 30, 0xe07b34],
-    [108, 126, 40, 36, 34, 0xcc6528],
-    [134, 72, 36, 32, 34, 0xb24f20],
-    [136, 18, 38, 35, 32, 0xe07b34],
-    [126, -34, 34, 29, 28, 0xcc6528],
-    [76, -68, 40, 26, 26, 0xe07b34],
-    [-78, -68, 42, 27, 26, 0xb24f20],
+    [-128, -32, 34, 28, 28, 0xe0ceb8],
+    [-136, 12, 38, 34, 34, 0xd5c0a8],
+    [-130, 62, 36, 30, 32, 0xede0cf],
+    [-118, 118, 42, 32, 30, 0xe0ceb8],
+    [-70, 140, 46, 26, 30, 0xede0cf],
+    [-14, 148, 42, 34, 32, 0xd5c0a8],
+    [48, 144, 44, 28, 30, 0xede0cf],
+    [108, 126, 40, 36, 34, 0xe0ceb8],
+    [134, 72, 36, 32, 34, 0xd5c0a8],
+    [136, 18, 38, 35, 32, 0xede0cf],
+    [126, -34, 34, 29, 28, 0xe0ceb8],
+    [76, -68, 40, 26, 26, 0xede0cf],
+    [-78, -68, 42, 27, 26, 0xd5c0a8],
   ];
   mesaSpots.forEach(([x, z, w, h, d, tint]) => {
     const mesa = buildStratifiedMesaWall(w, h, d, tex, tint);
@@ -384,7 +384,7 @@ export function buildMosEisleyExpansion2(
     [-46, 122, 0.8],
     [46, 122, -1.1],
   ].forEach(([ox, oz, yaw]) => {
-    const farm = buildDistantOutskirtHomestead(tex, 0xe07b34);
+    const farm = buildDistantOutskirtHomestead(tex, 0xede0cf);
     farm.position.set(ox, -0.2, oz);
     farm.rotation.y = yaw;
     mesaGroup.add(farm);
@@ -594,7 +594,7 @@ export function buildMosEisleyExpansion2(
   const chimneyGeo = new THREE.CylinderGeometry(0.32, 0.44, 1.55, 7);
   const chimneyMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xcc6528,
+    color: 0xe0ceb8,
   });
   const instChimneys = new THREE.InstancedMesh(chimneyGeo, chimneyMat, chimneySpots.length);
   chimneySpots.forEach(([x, y, z], i) => {

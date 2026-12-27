@@ -259,6 +259,8 @@ async function startServer() {
   const ensureModelsDir = () => {
     if (!fs.existsSync(modelsDir)) fs.mkdirSync(modelsDir, { recursive: true });
   };
+  const modelsTexDir = path.join(modelsDir, 'textures');
+  const distModelsTexDir = path.join(distModelsDir, 'textures');
   const syncDistModels = (onlyFilename?: string) => {
     const distRoot = path.resolve(__dirname, 'dist');
     if (!fs.existsSync(distRoot) || !fs.existsSync(modelsDir)) return;
@@ -274,16 +276,34 @@ async function startServer() {
         if (fs.existsSync(srcFile)) {
           fs.copyFileSync(srcFile, dstFile);
         }
-        return;
+      } else {
+        for (const f of fs.readdirSync(modelsDir)) {
+          if (f.startsWith('.tmp_upload_')) continue;
+          const srcFile = path.join(modelsDir, f);
+          const dstFile = path.join(distModelsDir, f);
+          const srcStat = fs.statSync(srcFile);
+          if (!srcStat.isFile()) continue;
+          if (!fs.existsSync(dstFile) || fs.statSync(dstFile).size !== srcStat.size) {
+            fs.copyFileSync(srcFile, dstFile);
+          }
+        }
       }
-      for (const f of fs.readdirSync(modelsDir)) {
-        if (f.startsWith('.tmp_upload_')) continue;
-        const srcFile = path.join(modelsDir, f);
-        const dstFile = path.join(distModelsDir, f);
-        const srcStat = fs.statSync(srcFile);
-        if (!srcStat.isFile()) continue;
-        if (!fs.existsSync(dstFile) || fs.statSync(dstFile).size !== srcStat.size) {
-          fs.copyFileSync(srcFile, dstFile);
+      if (fs.existsSync(modelsTexDir)) {
+        if (!fs.existsSync(distModelsTexDir)) fs.mkdirSync(distModelsTexDir, { recursive: true });
+        for (const sub of fs.readdirSync(modelsTexDir)) {
+          const srcSub = path.join(modelsTexDir, sub);
+          const dstSub = path.join(distModelsTexDir, sub);
+          if (!fs.statSync(srcSub).isDirectory()) continue;
+          if (!fs.existsSync(dstSub)) fs.mkdirSync(dstSub, { recursive: true });
+          for (const tf of fs.readdirSync(srcSub)) {
+            const srcT = path.join(srcSub, tf);
+            const dstT = path.join(dstSub, tf);
+            const tStat = fs.statSync(srcT);
+            if (!tStat.isFile()) continue;
+            if (!fs.existsSync(dstT) || fs.statSync(dstT).size !== tStat.size) {
+              fs.copyFileSync(srcT, dstT);
+            }
+          }
         }
       }
     } catch {
@@ -314,6 +334,7 @@ async function startServer() {
       source: 'bundled';
       url: string;
       filename: string;
+      companionTextures?: string[];
       sizeBytes: number;
       addedAt: number;
       triangles: number;
@@ -372,6 +393,52 @@ async function startServer() {
     }
   };
 
+  const isTexExt = (name: string): boolean => /\.(png|jpe?g|webp)$/i.test(name);
+  const getModelTexStem = (filenameOrId: string): string =>
+    path
+      .basename(filenameOrId)
+      .replace(/\.(glb|fbx)$/i, '')
+      .replace(/[^a-z0-9_-]+/gi, '_')
+      .slice(0, 48) || 'model';
+
+  const collectCompanionTexturesForAsset = (filename: string, assetId: string): string[] => {
+    const found = new Set<string>();
+    const stem = getModelTexStem(filename || assetId);
+    const subDir = path.join(modelsTexDir, stem);
+    if (fs.existsSync(subDir)) {
+      try {
+        for (const f of fs.readdirSync(subDir)) {
+          const full = path.join(subDir, f);
+          if (isTexExt(f) && fs.statSync(full).isFile()) {
+            found.add(`./models/textures/${stem}/${f}`);
+          }
+        }
+      } catch {
+        // ignore unreadable texture subdir
+      }
+    }
+    const baseStemLower = path.basename(filename || '', path.extname(filename || '')).toLowerCase();
+    if (baseStemLower && fs.existsSync(modelsDir)) {
+      try {
+        for (const f of fs.readdirSync(modelsDir)) {
+          if (!isTexExt(f)) continue;
+          const full = path.join(modelsDir, f);
+          if (!fs.statSync(full).isFile()) continue;
+          const fl = f.toLowerCase();
+          const isR2Match =
+            (baseStemLower.includes('r2d2') || baseStemLower.includes('astromech')) &&
+            (fl.includes('r2d2') || fl.includes('r2_d2') || fl.includes('r2-d2') || fl.includes('astromech'));
+          if (isR2Match || fl.startsWith(baseStemLower)) {
+            found.add(`./models/${f}`);
+          }
+        }
+      } catch {
+        // ignore unreadable modelsDir
+      }
+    }
+    return Array.from(found);
+  };
+
   const readDiskManifest = (): DiskManifest => {
     adoptStrayModelsToPublicModels();
     let parsed: Partial<DiskManifest> = {};
@@ -402,35 +469,49 @@ async function startServer() {
         file === CANONICAL_MODEL_TARGETS.blaster.filename ||
         file === 'e11_blaster.glb' ||
         file === 'blaster.glb';
-      const isCharName = /trooper|character|rigged|player|npc|droid/i.test(baseName);
+      const isDefaultR2d2 =
+        file === 'r2d2_astromech.fbx' ||
+        file === 'r2d2_astromech.glb' ||
+        /^r2[\s_-]*d2/i.test(baseName) ||
+        /astromech/i.test(baseName);
+      const isCharName = /trooper|character|rigged|player|npc|droid|r2[\s_-]*d2|astromech/i.test(baseName);
+      const isPropName = /blaster|weapon|speeder|crate|barrel|prop|lamp/i.test(baseName);
       const isBuildingName = /cantina|palace|building|bldg|house|compound|interior|arena|spaceport/i.test(baseName);
       const assetId = isDefaultTrooper
         ? CANONICAL_MODEL_TARGETS.player.id
         : isDefaultBlaster
         ? CANONICAL_MODEL_TARGETS.blaster.id
+        : isDefaultR2d2
+        ? CANONICAL_MODEL_TARGETS.r2d2.id
         : `model_${baseName}`;
+      const discoveredTextures = collectCompanionTexturesForAsset(file, assetId);
       assets.push({
         id: assetId,
         name: isDefaultTrooper
           ? CANONICAL_MODEL_TARGETS.player.defaultName
           : isDefaultBlaster
           ? CANONICAL_MODEL_TARGETS.blaster.defaultName
+          : isDefaultR2d2
+          ? CANONICAL_MODEL_TARGETS.r2d2.defaultName
           : baseName.replace(/[_-]+/g, ' '),
         category: isDefaultTrooper
           ? 'character'
           : isDefaultBlaster
           ? 'prop'
-          : isFbx
-          ? 'animation'
-          : isCharName
+          : isDefaultR2d2 || isCharName
           ? 'character'
+          : isPropName
+          ? 'prop'
           : isBuildingName
           ? 'building'
+          : isFbx
+          ? 'animation'
           : 'prop',
         format: isFbx ? 'fbx' : 'glb',
         source: 'bundled',
         url: `./models/${file}`,
         filename: file,
+        ...(discoveredTextures.length > 0 ? { companionTextures: discoveredTextures } : {}),
         sizeBytes: stat.size,
         addedAt: Math.round(stat.mtimeMs),
         triangles: isDefaultTrooper ? 34702 : isDefaultBlaster ? 7910 : 0,
@@ -449,6 +530,14 @@ async function startServer() {
           yOffset: 0,
           yawOffsetDeg: 0,
           clipMap: { ...DEFAULT_STORMTROOPER_CLIP_MAP },
+        };
+      } else if (isDefaultR2d2 && !nextSlots.r2d2) {
+        nextSlots.r2d2 = {
+          assetId,
+          scale: 1,
+          yOffset: 0,
+          yawOffsetDeg: 0,
+          clipMap: {},
         };
       }
       dirty = true;
@@ -470,7 +559,32 @@ async function startServer() {
         dirty = true;
       }
     }
-    const cleanAssets = Array.from(dedupMap.values());
+    const cleanAssets = Array.from(dedupMap.values()).map((a) => {
+      const file = path.basename(a.filename || a.url || '');
+      const discovered = collectCompanionTexturesForAsset(file, a.id);
+      const existing = Array.isArray(a.companionTextures)
+        ? a.companionTextures.filter((t) => {
+            if (typeof t !== 'string' || !t.startsWith('./models/')) return false;
+            const rel = t.slice('./models/'.length);
+            const abs = path.resolve(modelsDir, rel);
+            return abs.startsWith(modelsDir + path.sep) && fs.existsSync(abs);
+          })
+        : [];
+      const merged = Array.from(new Set([...existing, ...discovered]));
+      const prevLen = Array.isArray(a.companionTextures) ? a.companionTextures.length : 0;
+      if (merged.length !== prevLen || merged.some((u, idx) => u !== a.companionTextures?.[idx])) {
+        dirty = true;
+      }
+      if (merged.length > 0) {
+        return { ...a, companionTextures: merged };
+      }
+      if (a.companionTextures) {
+        const next = { ...a };
+        delete next.companionTextures;
+        return next;
+      }
+      return a;
+    });
     if (cleanAssets.length !== assets.length) dirty = true;
     const result: DiskManifest = {
       assets: cleanAssets,
@@ -513,6 +627,12 @@ async function startServer() {
       id: 'model_star_wars_blaster_e-11_free',
       category: 'prop' as const,
       defaultName: 'Imperial E-11 Blaster',
+    },
+    r2d2: {
+      filename: 'r2d2_astromech.fbx',
+      id: 'model_r2d2_astromech',
+      category: 'character' as const,
+      defaultName: 'R2-D2 (Astromech)',
     },
     cantina: {
       filename: 'mos_eisley_cantina_star_wars.glb',
@@ -558,6 +678,7 @@ async function startServer() {
     if (
       raw === 'player' ||
       raw === 'blaster' ||
+      raw === 'r2d2' ||
       raw === 'cantina' ||
       raw === 'mos_eisley_pack' ||
       raw === 'mos_eisley_buildings'
@@ -589,9 +710,20 @@ async function startServer() {
       )
       .sort();
   };
+  const findCanonicalR2d2Filename = (): string | undefined => {
+    ensureModelsDir();
+    for (const candidate of ['r2d2_astromech.fbx', 'r2d2_astromech.glb']) {
+      if (fs.existsSync(path.join(modelsDir, candidate))) return candidate;
+    }
+    return fs
+      .readdirSync(modelsDir)
+      .find((f) => isModelExt(f) && (/^r2[\s_-]*d2/i.test(f) || /astromech/i.test(f)));
+  };
   const getDiskDefaultStatus = (): {
     player: boolean;
     blaster: boolean;
+    r2d2: boolean;
+    r2d2Filename?: string;
     cantina: boolean;
     mosEisleyPack: boolean;
     mosEisleyPackFiles: string[];
@@ -601,6 +733,7 @@ async function startServer() {
     ensureModelsDir();
     const mosEisleyPackFiles = getMosEisleyPackFiles();
     const mosEisleyBuildingsFiles = getMosEisleyBuildingsFiles();
+    const r2d2Filename = findCanonicalR2d2Filename();
     return {
       player:
         fs.existsSync(path.join(modelsDir, CANONICAL_MODEL_TARGETS.player.filename)) ||
@@ -609,6 +742,8 @@ async function startServer() {
         fs.existsSync(path.join(modelsDir, CANONICAL_MODEL_TARGETS.blaster.filename)) ||
         fs.existsSync(path.join(modelsDir, 'e11_blaster.glb')) ||
         fs.existsSync(path.join(modelsDir, 'blaster.glb')),
+      r2d2: Boolean(r2d2Filename),
+      r2d2Filename,
       cantina: fs.existsSync(path.join(modelsDir, CANONICAL_MODEL_TARGETS.cantina.filename)),
       mosEisleyPack: mosEisleyPackFiles.length > 0,
       mosEisleyPackFiles,
@@ -626,8 +761,8 @@ async function startServer() {
   ) => {
     ensureModelsDir();
     const canonicalSlot = parseCanonicalSlot(metaIn.canonicalSlot);
-    if (canonicalSlot && !isGlb) {
-      throw new Error('Permanent default slots require a valid .glb binary file.');
+    if (canonicalSlot && canonicalSlot !== 'r2d2' && !isGlb) {
+      throw new Error('This permanent default slot requires a valid .glb binary file.');
     }
     const isMosEisleyPackMember = metaIn.packGroup === 'mos_eisley_pack';
     const isMosEisleyBuildingMember = metaIn.packGroup === 'mos_eisley_buildings';
@@ -635,7 +770,9 @@ async function startServer() {
     const canonical = canonicalSlot ? CANONICAL_MODEL_TARGETS[canonicalSlot] : null;
     const requestedName = typeof metaIn.filename === 'string' ? metaIn.filename : `model${detectedExt}`;
     let filename = canonical
-      ? canonical.filename
+      ? canonicalSlot === 'r2d2'
+        ? `r2d2_astromech${detectedExt}`
+        : canonical.filename
       : safeModelFilename(requestedName, detectedExt);
     if (!canonical && isMosEisleyPackMember && !filename.startsWith('mos_eisley_pack_')) {
       const stem = filename.replace(/\.(glb|fbx)$/i, '').slice(0, 48);
@@ -671,8 +808,10 @@ async function startServer() {
 
     const dimsRaw = Array.isArray(metaIn.dimensions) ? metaIn.dimensions : [1, 1, 1];
     const stemName = filename.replace(/\.(glb|fbx)$/i, '');
+    const assetId = canonical ? canonical.id : `model_${stemName}`;
+    const companionTextures = collectCompanionTexturesForAsset(filename, assetId);
     const asset = {
-      id: canonical ? canonical.id : `model_${stemName}`,
+      id: assetId,
       name: canonical
         ? canonical.defaultName
         : typeof metaIn.name === 'string' && metaIn.name.trim()
@@ -683,6 +822,7 @@ async function startServer() {
       source: 'bundled' as const,
       url: `./models/${filename}`,
       filename,
+      ...(companionTextures.length > 0 ? { companionTextures } : {}),
       sizeBytes,
       addedAt: Date.now(),
       triangles: typeof metaIn.triangles === 'number' && Number.isFinite(metaIn.triangles) ? Math.max(0, Math.round(metaIn.triangles)) : 0,
@@ -698,6 +838,27 @@ async function startServer() {
       (a) => a.id !== asset.id && path.basename(a.filename || a.url || '') !== filename
     );
     manifest.assets.unshift(asset);
+
+    if (canonicalSlot === 'r2d2') {
+      const altExt = detectedExt === '.fbx' ? '.glb' : '.fbx';
+      const altFile = `r2d2_astromech${altExt}`;
+      const altPath = path.join(modelsDir, altFile);
+      if (fs.existsSync(altPath)) {
+        try {
+          fs.unlinkSync(altPath);
+        } catch {
+          // ignore
+        }
+      }
+      const distAltPath = path.join(distModelsDir, altFile);
+      if (fs.existsSync(distAltPath)) {
+        try {
+          fs.unlinkSync(distAltPath);
+        } catch {
+          // ignore
+        }
+      }
+    }
 
     if (canonicalSlot === 'player') {
       const hasDefaultPack = asset.clipNames.some((c) => c.toLowerCase() === 'pack idle');
@@ -724,6 +885,24 @@ async function startServer() {
             ? prevSlot.yawOffsetDeg
             : 0,
         clipMap: nextClipMap,
+      };
+    } else if (canonicalSlot === 'r2d2') {
+      const prevSlot =
+        manifest.slots.r2d2 && typeof manifest.slots.r2d2 === 'object'
+          ? (manifest.slots.r2d2 as Record<string, unknown>)
+          : {};
+      manifest.slots.r2d2 = {
+        assetId: asset.id,
+        scale: typeof prevSlot.scale === 'number' && Number.isFinite(prevSlot.scale) ? prevSlot.scale : 1,
+        yOffset: typeof prevSlot.yOffset === 'number' && Number.isFinite(prevSlot.yOffset) ? prevSlot.yOffset : 0,
+        yawOffsetDeg:
+          typeof prevSlot.yawOffsetDeg === 'number' && Number.isFinite(prevSlot.yawOffsetDeg)
+            ? prevSlot.yawOffsetDeg
+            : 0,
+        clipMap:
+          prevSlot.assetId === asset.id && prevSlot.clipMap && typeof prevSlot.clipMap === 'object'
+            ? (prevSlot.clipMap as Record<string, string>)
+            : {},
       };
     } else if (canonicalSlot === 'cantina') {
       const hasCantinaPlacement = manifest.placements.some(
@@ -1006,6 +1185,54 @@ async function startServer() {
     }
   });
 
+  app.post(
+    '/api/models/:id/textures',
+    express.raw({ type: () => true, limit: '32mb' }),
+    (req, res) => {
+      try {
+        const id = String(req.params.id || '');
+        const rawTexName = String(req.query.filename || '');
+        const cleanBase = path.basename(rawTexName).replace(/[^a-z0-9._-]+/gi, '_');
+        if (!cleanBase || !/\.(png|jpe?g|webp)$/i.test(cleanBase)) {
+          res.status(400).json({ error: 'Invalid companion texture filename (must be .png, .jpg, or .webp).' });
+          return;
+        }
+        const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+        if (buf.length < 16) {
+          res.status(400).json({ error: 'Empty companion texture file.' });
+          return;
+        }
+        const manifest = readDiskManifest();
+        const target = manifest.assets.find((a) => a.id === id);
+        if (!target) {
+          res.status(404).json({ error: 'Model asset not found.' });
+          return;
+        }
+        const stem = (target.filename || target.id)
+          .replace(/\.(glb|fbx)$/i, '')
+          .replace(/[^a-z0-9_-]+/gi, '_')
+          .slice(0, 48) || 'model';
+        const assetTexDir = path.join(modelsTexDir, stem);
+        if (!fs.existsSync(assetTexDir)) fs.mkdirSync(assetTexDir, { recursive: true });
+        const destFile = path.join(assetTexDir, cleanBase);
+        if (!path.resolve(destFile).startsWith(assetTexDir + path.sep)) {
+          res.status(400).json({ error: 'Invalid texture path.' });
+          return;
+        }
+        fs.writeFileSync(destFile, buf);
+        const texUrl = `./models/textures/${stem}/${cleanBase}`;
+        const existing = Array.isArray(target.companionTextures) ? target.companionTextures : [];
+        if (!existing.includes(texUrl)) {
+          target.companionTextures = [...existing, texUrl];
+        }
+        writeDiskManifest(manifest);
+        res.json({ ok: true, url: texUrl, manifest });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to save companion texture.' });
+      }
+    }
+  );
+
   app.delete('/api/models/:id', (req, res) => {
     try {
       const id = String(req.params.id || '');
@@ -1027,6 +1254,22 @@ async function startServer() {
             fs.unlinkSync(distFile);
           } catch {
             // ignore
+          }
+        }
+      }
+      const stem = (removed.filename || removed.id)
+        .replace(/\.(glb|fbx)$/i, '')
+        .replace(/[^a-z0-9_-]+/gi, '_')
+        .slice(0, 48);
+      if (stem) {
+        for (const dirRoot of [modelsTexDir, distModelsTexDir]) {
+          const texSub = path.join(dirRoot, stem);
+          if (fs.existsSync(texSub)) {
+            try {
+              fs.rmSync(texSub, { recursive: true, force: true });
+            } catch {
+              // ignore
+            }
           }
         }
       }
@@ -1078,6 +1321,7 @@ async function startServer() {
     'desert_sand',
     'cobblestone_paving',
     'stone_wall_arcade',
+    'metal_floor',
     'metal_plating',
     'cargo_stripe',
     'cloth_fabric',
@@ -1172,13 +1416,14 @@ async function startServer() {
   };
   const inferTextureSlotFromName = (nameOrFile: string): ServerTextureSlotId | null => {
     const lower = nameOrFile.toLowerCase();
-    if (/gravely|gravel|desert.?sand|orange.?sand|\bsand\b/i.test(lower)) return 'desert_sand';
-    if (/cobble|paving|road|plaza/i.test(lower)) return 'cobblestone_paving';
-    if (/stone.?wall|adobe|sandstone|stucco|plaster/i.test(lower)) return 'stone_wall_arcade';
-    if (/metal|durasteel|plating|steel/i.test(lower)) return 'metal_plating';
+    if (/gravel+y|gravely|gravel|desert.?sand|orange.?sand|\bsand\b/i.test(lower)) return 'desert_sand';
+    if (/bark|wood|timber|plank|lumber|oak|walnut|pine|parquet|palm/i.test(lower)) return 'bark_wood';
+    if (/metal.?plate|steel.?plate|metal.?floor|metal.?ground|floor.?plate|deck.?plate|diamond.?plate|tread.?plate|metal.?deck/i.test(lower)) return 'metal_floor';
+    if (/cobble|paving|pave|brick.?floor|worn.?brick|brick|flagstone|sidewalk|walkway|courtyard|plaza|road|street|terrace|floor/i.test(lower)) return 'cobblestone_paving';
+    if (/stone.?wall|adobe|sandstone|stucco|plaster|limestone|mud.?brick|masonry|rock.?wall/i.test(lower)) return 'stone_wall_arcade';
+    if (/metal|durasteel|plating|steel|iron|aluminum|chrome|alloy/i.test(lower)) return 'metal_plating';
     if (/cargo|stripe|crate/i.test(lower)) return 'cargo_stripe';
     if (/cloth|fabric|awning|canopy/i.test(lower)) return 'cloth_fabric';
-    if (/bark|wood|timber|palm/i.test(lower)) return 'bark_wood';
     return null;
   };
 
@@ -1296,6 +1541,7 @@ async function startServer() {
     };
     if (dirty || !fs.existsSync(texturesManifestPath)) {
       fs.writeFileSync(texturesManifestPath, JSON.stringify(result, null, 2), 'utf8');
+      syncDistTextures();
     }
     return result;
   };

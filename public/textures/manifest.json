@@ -1,5 +1,57 @@
 {
-  "assets": [],
-  "slots": {},
+  "assets": [
+    {
+      "id": "tex_gravelly_sand_diff_2k",
+      "name": "gravelly sand diff 2k",
+      "filename": "gravelly_sand_diff_2k.jpg",
+      "url": "./textures/gravelly_sand_diff_2k.jpg",
+      "ext": "jpg",
+      "sizeBytes": 4402825,
+      "addedAt": 1798391649910
+    },
+    {
+      "id": "tex_worn_brick_floor_diff_2k",
+      "name": "worn brick floor diff 2k",
+      "filename": "worn_brick_floor_diff_2k.jpg",
+      "url": "./textures/worn_brick_floor_diff_2k.jpg",
+      "ext": "jpg",
+      "sizeBytes": 3211102,
+      "addedAt": 1798392065252
+    },
+    {
+      "id": "tex_metal_plate_diff_2k",
+      "name": "metal plate diff 2k",
+      "filename": "metal_plate_diff_2k.jpg",
+      "url": "./textures/metal_plate_diff_2k.jpg",
+      "ext": "jpg",
+      "sizeBytes": 2670774,
+      "addedAt": 1798393040872
+    },
+    {
+      "id": "tex_old_sandstone_02_diff_2k",
+      "name": "old sandstone 02 diff 2k",
+      "filename": "old_sandstone_02_diff_2k.jpg",
+      "url": "./textures/old_sandstone_02_diff_2k.jpg",
+      "ext": "jpg",
+      "sizeBytes": 3149934,
+      "addedAt": 1798392578189
+    },
+    {
+      "id": "tex_wood_floor_worn_diff_2k",
+      "name": "wood floor worn diff 2k",
+      "filename": "wood_floor_worn_diff_2k.jpg",
+      "url": "./textures/wood_floor_worn_diff_2k.jpg",
+      "ext": "jpg",
+      "sizeBytes": 2531019,
+      "addedAt": 1798393035734
+    }
+  ],
+  "slots": {
+    "desert_sand": "tex_gravelly_sand_diff_2k",
+    "cobblestone_paving": "tex_worn_brick_floor_diff_2k",
+    "metal_floor": "tex_metal_plate_diff_2k",
+    "stone_wall_arcade": "tex_old_sandstone_02_diff_2k",
+    "bark_wood": "tex_wood_floor_worn_diff_2k"
+  },
   "normalSlots": {}
 }

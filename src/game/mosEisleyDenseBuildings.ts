@@ -31,12 +31,12 @@ export interface DenseBuildingSpec {
 }
 
 const ADOBE_PALETTE = [
-  0xe07b34, // sun-baked ochre
-  0xcc6528, // deep terracotta
-  0xf29f54, // warm golden sandstone
-  0xd69056, // bleached clay
-  0xb86d3b, // weathered sienna
-  0xc99c6d, // dusty cream-adobe
+  0xede0cf, // sun-baked pale sandstone
+  0xe0ceb8, // warm desert sandstone
+  0xf5ede2, // bleached sandstone plaster
+  0xeae0d1, // light weathered clay
+  0xd8c4ad, // toasted sandstone masonry
+  0xe4d5c0, // dusty cream sandstone
 ] as const;
 
 const AWNING_PALETTE = [
@@ -58,173 +58,173 @@ export const DENSE_MOS_EISLEY_BUILDINGS: DenseBuildingSpec[] = [
   // 1. NORTH OUTER WALL — WEST & MID-NW (flush against inner face z = -22.9)
   // =========================================================================
   // NW wall strip clearing tNW (-89,-24 r=4) & mast0 (-79.5,-18.5)
-  { x: -83.4, z: -20.2, w: 3.4, h: 9.8, d: 3.2, tint: 0xb86d3b, domes: 1, wallEdge: 'n', roofDetail: 'chimney' },
-  { x: -73.0, z: -20.4, w: 10.6, h: 8.6, d: 4.8, tint: 0xcc6528, domes: 2, upperTier: true, tierHeight: 2.6, tierAlign: 'n', wallEdge: 'n', awnings: true, roofDetail: 'tank', archDoors: true },
-  { x: -62.2, z: -21.0, w: 10.8, h: 9.2, d: 3.6, tint: 0xe07b34, domes: 2, upperTier: true, tierHeight: 2.2, tierAlign: 'c', wallEdge: 'n', awnings: true, roofDetail: 'solar', archDoors: true },
+  { x: -83.4, z: -20.2, w: 3.4, h: 9.8, d: 3.2, tint: 0xd8c4ad, domes: 1, wallEdge: 'n', roofDetail: 'chimney' },
+  { x: -73.0, z: -20.4, w: 10.6, h: 8.6, d: 4.8, tint: 0xe0ceb8, domes: 2, upperTier: true, tierHeight: 2.6, tierAlign: 'n', wallEdge: 'n', awnings: true, roofDetail: 'tank', archDoors: true },
+  { x: -62.2, z: -21.0, w: 10.8, h: 9.2, d: 3.6, tint: 0xede0cf, domes: 2, upperTier: true, tierHeight: 2.2, tierAlign: 'c', wallEdge: 'n', awnings: true, roofDetail: 'solar', archDoors: true },
   // Tucked cleanly north of al0 (-57.5,-15.5, d=6.8 => z=-18.9)
-  { x: -53.6, z: -20.9, w: 6.4, h: 7.8, d: 3.6, tint: 0xf29f54, domes: 1, wallEdge: 'n', banner: true, roofDetail: 'chimney' },
+  { x: -53.6, z: -20.9, w: 6.4, h: 7.8, d: 3.6, tint: 0xf5ede2, domes: 1, wallEdge: 'n', banner: true, roofDetail: 'chimney' },
   // Mid-NW North Wall directly behind arcadeSpecs[3] (z = -22.9..-17.2)
-  { x: -36.0, z: -20.1, w: 10.6, h: 8.8, d: 5.5, tint: 0xb86d3b, domes: 2, upperTier: true, tierHeight: 2.8, tierAlign: 'n', wallEdge: 'n', roofDetail: 'solar', banner: true },
+  { x: -36.0, z: -20.1, w: 10.6, h: 8.8, d: 5.5, tint: 0xd8c4ad, domes: 2, upperTier: true, tierHeight: 2.8, tierAlign: 'n', wallEdge: 'n', roofDetail: 'solar', banner: true },
   // Small NW bastion tucked beside West Market Street
-  { x: -27.8, z: -21.2, w: 5.4, h: 7.6, d: 3.2, tint: 0xd69056, domes: 1, wallEdge: 'n', roofDetail: 'tank' },
+  { x: -27.8, z: -21.2, w: 5.4, h: 7.6, d: 3.2, tint: 0xeae0d1, domes: 1, wallEdge: 'n', roofDetail: 'tank' },
 
   // =========================================================================
   // 2. NORTH OUTER WALL — EAST WING (flush against inner face z = -22.9)
   // =========================================================================
-  { x: 56.2, z: -21.3, w: 11.4, h: 8.4, d: 3.0, tint: 0xe07b34, domes: 1, wallEdge: 'n', banner: true, roofDetail: 'tank' },
-  { x: 67.2, z: -20.2, w: 10.4, h: 9.6, d: 5.2, tint: 0xcc6528, domes: 2, upperTier: true, tierHeight: 2.6, tierAlign: 'c', wallEdge: 'n', awnings: true, roofDetail: 'mixed', archDoors: true },
-  { x: 76.6, z: -20.2, w: 8.0, h: 8.2, d: 5.2, tint: 0xf29f54, domes: 1, upperTier: true, tierHeight: 2.2, tierAlign: 'n', wallEdge: 'n', roofDetail: 'solar', archDoors: true },
+  { x: 56.2, z: -21.3, w: 11.4, h: 8.4, d: 3.0, tint: 0xede0cf, domes: 1, wallEdge: 'n', banner: true, roofDetail: 'tank' },
+  { x: 67.2, z: -20.2, w: 10.4, h: 9.6, d: 5.2, tint: 0xe0ceb8, domes: 2, upperTier: true, tierHeight: 2.6, tierAlign: 'c', wallEdge: 'n', awnings: true, roofDetail: 'mixed', archDoors: true },
+  { x: 76.6, z: -20.2, w: 8.0, h: 8.2, d: 5.2, tint: 0xf5ede2, domes: 1, upperTier: true, tierHeight: 2.2, tierAlign: 'n', wallEdge: 'n', roofDetail: 'solar', archDoors: true },
   // NE corner bastion clearing tNE (91,-24 r=4) & mast1 (82.5,-17.5)
-  { x: 87.2, z: -18.8, w: 5.0, h: 10.4, d: 2.6, tint: 0xb86d3b, domes: 1, upperTier: true, tierHeight: 2.6, tierAlign: 'e', wallEdge: 'e', roofDetail: 'antenna' },
-  { x: 82.6, z: -21.2, w: 3.6, h: 7.8, d: 3.0, tint: 0xc99c6d, domes: 0, wallEdge: 'n', roofDetail: 'chimney' },
+  { x: 87.2, z: -18.8, w: 5.0, h: 10.4, d: 2.6, tint: 0xd8c4ad, domes: 1, upperTier: true, tierHeight: 2.6, tierAlign: 'e', wallEdge: 'e', roofDetail: 'antenna' },
+  { x: 82.6, z: -21.2, w: 3.6, h: 7.8, d: 3.0, tint: 0xe4d5c0, domes: 0, wallEdge: 'n', roofDetail: 'chimney' },
 
   // =========================================================================
   // 3. WEST OUTER WALL — NORTH-WEST QUARTER (flush against x = -87.8)
   // =========================================================================
-  { x: -84.2, z: -12.8, w: 7.2, h: 9.0, d: 10.4, tint: 0xc99c6d, domes: 2, upperTier: true, tierHeight: 2.6, tierAlign: 'w', wallEdge: 'w', awnings: true, roofDetail: 'mixed', archDoors: true },
-  { x: -85.8, z: -2.0, w: 4.0, h: 8.0, d: 11.2, tint: 0xb86d3b, domes: 1, wallEdge: 'w', roofDetail: 'chimney' },
+  { x: -84.2, z: -12.8, w: 7.2, h: 9.0, d: 10.4, tint: 0xe4d5c0, domes: 2, upperTier: true, tierHeight: 2.6, tierAlign: 'w', wallEdge: 'w', awnings: true, roofDetail: 'mixed', archDoors: true },
+  { x: -85.8, z: -2.0, w: 4.0, h: 8.0, d: 11.2, tint: 0xd8c4ad, domes: 1, wallEdge: 'w', roofDetail: 'chimney' },
   // Dense stepped warehouses directly behind the Jawa Sandcrawler (-87.8..-76.5)
-  { x: -83.4, z: 8.8, w: 8.8, h: 10.0, d: 9.6, tint: 0xcc6528, domes: 2, upperTier: true, tierHeight: 3.2, tierAlign: 'w', wallEdge: 'w', roofDetail: 'tank', banner: true },
-  { x: -85.0, z: 19.0, w: 5.6, h: 8.6, d: 10.2, tint: 0xe07b34, domes: 1, upperTier: true, tierHeight: 2.4, tierAlign: 'c', wallEdge: 'w', roofDetail: 'solar' },
-  { x: -85.2, z: 27.2, w: 5.2, h: 7.2, d: 5.6, tint: 0xf29f54, domes: 1, wallEdge: 'w', roofDetail: 'chimney' },
+  { x: -83.4, z: 8.8, w: 8.8, h: 10.0, d: 9.6, tint: 0xe0ceb8, domes: 2, upperTier: true, tierHeight: 3.2, tierAlign: 'w', wallEdge: 'w', roofDetail: 'tank', banner: true },
+  { x: -85.0, z: 19.0, w: 5.6, h: 8.6, d: 10.2, tint: 0xede0cf, domes: 1, upperTier: true, tierHeight: 2.4, tierAlign: 'c', wallEdge: 'w', roofDetail: 'solar' },
+  { x: -85.2, z: 27.2, w: 5.2, h: 7.2, d: 5.6, tint: 0xf5ede2, domes: 1, wallEdge: 'w', roofDetail: 'chimney' },
 
   // =========================================================================
   // 4. NW INTERIOR BLOCK INFILL (between West Wall, Sandcrawler & West Market St)
   // =========================================================================
-  { x: -78.2, z: -12.6, w: 4.4, h: 7.6, d: 8.0, tint: 0xf29f54, domes: 1, awnings: true, roofDetail: 'solar', archDoors: true },
+  { x: -78.2, z: -12.6, w: 4.4, h: 7.6, d: 8.0, tint: 0xf5ede2, domes: 1, awnings: true, roofDetail: 'solar', archDoors: true },
   // Narrow NW West Market Street frontage (clear of al0, cr_a, al2)
-  { x: -51.8, z: -15.6, w: 3.0, h: 8.0, d: 4.8, tint: 0xcc6528, domes: 1, roofDetail: 'antenna' },
-  { x: -57.2, z: 4.8, w: 6.2, h: 6.6, d: 4.8, tint: 0xe07b34, domes: 1, awnings: true, roofDetail: 'tank', archDoors: true },
-  { x: -52.0, z: 2.4, w: 3.2, h: 8.2, d: 6.2, tint: 0xb86d3b, domes: 1, upperTier: true, tierHeight: 2.0, awnings: true, roofDetail: 'mixed', archDoors: true },
-  { x: -51.8, z: -3.2, w: 2.6, h: 7.2, d: 4.4, tint: 0xc99c6d, domes: 0, roofDetail: 'chimney' },
+  { x: -51.8, z: -15.6, w: 3.0, h: 8.0, d: 4.8, tint: 0xe0ceb8, domes: 1, roofDetail: 'antenna' },
+  { x: -57.2, z: 4.8, w: 6.2, h: 6.6, d: 4.8, tint: 0xede0cf, domes: 1, awnings: true, roofDetail: 'tank', archDoors: true },
+  { x: -52.0, z: 2.4, w: 3.2, h: 8.2, d: 6.2, tint: 0xd8c4ad, domes: 1, upperTier: true, tierHeight: 2.0, awnings: true, roofDetail: 'mixed', archDoors: true },
+  { x: -51.8, z: -3.2, w: 2.6, h: 7.2, d: 4.4, tint: 0xe4d5c0, domes: 0, roofDetail: 'chimney' },
   // Corner townhouse lining West Market St south of Sandcrawler (z = 28.4..30.5, clear of ft3)
-  { x: -79.4, z: 29.8, w: 5.4, h: 6.2, d: 1.5, tint: 0xd69056, domes: 0, roofDetail: 'tank' },
-  { x: -67.8, z: 29.4, w: 14.0, h: 6.4, d: 2.4, tint: 0xcc6528, domes: 1, awnings: true, roofDetail: 'chimney', archDoors: true },
-  { x: -53.2, z: 28.6, w: 4.4, h: 6.8, d: 3.6, tint: 0xe07b34, domes: 1, awnings: true, roofDetail: 'tank' },
-  { x: -52.0, z: 10.6, w: 3.2, h: 7.4, d: 4.6, tint: 0xf29f54, domes: 1, roofDetail: 'chimney' },
+  { x: -79.4, z: 29.8, w: 5.4, h: 6.2, d: 1.5, tint: 0xeae0d1, domes: 0, roofDetail: 'tank' },
+  { x: -67.8, z: 29.4, w: 14.0, h: 6.4, d: 2.4, tint: 0xe0ceb8, domes: 1, awnings: true, roofDetail: 'chimney', archDoors: true },
+  { x: -53.2, z: 28.6, w: 4.4, h: 6.8, d: 3.6, tint: 0xede0cf, domes: 1, awnings: true, roofDetail: 'tank' },
+  { x: -52.0, z: 10.6, w: 3.2, h: 7.4, d: 4.6, tint: 0xf5ede2, domes: 1, roofDetail: 'chimney' },
   // Tucked alley house west of cityBlocks[0] (-68.5,-11.5) & south of North Wall rowhouse
-  { x: -64.4, z: -17.6, w: 4.2, h: 7.0, d: 1.4, tint: 0xc99c6d, domes: 0, roofDetail: 'chimney' },
+  { x: -64.4, z: -17.6, w: 4.2, h: 7.0, d: 1.4, tint: 0xe4d5c0, domes: 0, roofDetail: 'chimney' },
 
   // =========================================================================
   // 5. MID-WEST OUTER WALL & BLOCK INFILL (z = 39.6..61.4, x = -87.8..-50.4)
   // =========================================================================
   // Flush along West Wall (wrapping around existing alley house -82, 54.5!)
-  { x: -84.2, z: 45.0, w: 7.2, h: 9.4, d: 10.2, tint: 0xe07b34, domes: 2, upperTier: true, tierHeight: 2.8, tierAlign: 'w', wallEdge: 'w', awnings: true, roofDetail: 'mixed', archDoors: true },
-  { x: -84.4, z: 60.0, w: 6.8, h: 8.6, d: 2.8, tint: 0xb86d3b, domes: 0, wallEdge: 'w', roofDetail: 'chimney' },
+  { x: -84.2, z: 45.0, w: 7.2, h: 9.4, d: 10.2, tint: 0xede0cf, domes: 2, upperTier: true, tierHeight: 2.8, tierAlign: 'w', wallEdge: 'w', awnings: true, roofDetail: 'mixed', archDoors: true },
+  { x: -84.4, z: 60.0, w: 6.8, h: 8.6, d: 2.8, tint: 0xd8c4ad, domes: 0, wallEdge: 'w', roofDetail: 'chimney' },
   // West Wall strip behind cityBlocks[1]
-  { x: -79.4, z: 46.8, w: 2.4, h: 7.2, d: 6.8, tint: 0xc99c6d, domes: 1, roofDetail: 'tank' },
+  { x: -79.4, z: 46.8, w: 2.4, h: 7.2, d: 6.8, tint: 0xe4d5c0, domes: 1, roofDetail: 'tank' },
   // South flank of cityBlocks[1] along Freighter Row north sidewalk
-  { x: -67.8, z: 59.8, w: 12.2, h: 7.2, d: 3.0, tint: 0xc99c6d, domes: 2, awnings: true, banner: true, roofDetail: 'chimney', archDoors: true },
+  { x: -67.8, z: 59.8, w: 12.2, h: 7.2, d: 3.0, tint: 0xe4d5c0, domes: 2, awnings: true, banner: true, roofDetail: 'chimney', archDoors: true },
   // Along West Market St edge (strictly clear of cs1, vap0, tr2, st9, cr_d, cr_f)
-  { x: -55.8, z: 50.4, w: 5.0, h: 6.8, d: 3.8, tint: 0xd69056, domes: 1, awnings: true, roofDetail: 'tank', archDoors: true },
-  { x: -58.8, z: 59.4, w: 3.6, h: 6.4, d: 3.4, tint: 0xe07b34, domes: 1, awnings: true, roofDetail: 'chimney' },
-  { x: -51.8, z: 46.2, w: 2.8, h: 7.6, d: 4.2, tint: 0xb86d3b, domes: 1, roofDetail: 'chimney' },
+  { x: -55.8, z: 50.4, w: 5.0, h: 6.8, d: 3.8, tint: 0xeae0d1, domes: 1, awnings: true, roofDetail: 'tank', archDoors: true },
+  { x: -58.8, z: 59.4, w: 3.6, h: 6.4, d: 3.4, tint: 0xede0cf, domes: 1, awnings: true, roofDetail: 'chimney' },
+  { x: -51.8, z: 46.2, w: 2.8, h: 7.6, d: 4.2, tint: 0xd8c4ad, domes: 1, roofDetail: 'chimney' },
 
   // =========================================================================
   // 6. SOUTH-WEST OUTER WALL & BLOCK INFILL (z = 70.6..87.8, x = -87.8..-50.4)
   // =========================================================================
   // Flush along West Wall wrapping around existing alley houses (-82,74) & (-81.8,86.5)
-  { x: -84.4, z: 80.5, w: 6.8, h: 9.6, d: 5.4, tint: 0xcc6528, domes: 1, upperTier: true, tierHeight: 2.8, tierAlign: 'w', wallEdge: 'w', awnings: true, roofDetail: 'antenna', archDoors: true },
+  { x: -84.4, z: 80.5, w: 6.8, h: 9.6, d: 5.4, tint: 0xe0ceb8, domes: 1, upperTier: true, tierHeight: 2.8, tierAlign: 'w', wallEdge: 'w', awnings: true, roofDetail: 'antenna', archDoors: true },
   // North rim along Freighter Row south sidewalk
-  { x: -69.5, z: 71.5, w: 15.2, h: 6.8, d: 2.2, tint: 0xd69056, domes: 1, awnings: true, roofDetail: 'chimney', archDoors: true },
+  { x: -69.5, z: 71.5, w: 15.2, h: 6.8, d: 2.2, tint: 0xeae0d1, domes: 1, awnings: true, roofDetail: 'chimney', archDoors: true },
   // South rim above Rim Blvd
-  { x: -69.6, z: 86.6, w: 16.0, h: 7.2, d: 2.4, tint: 0xe07b34, domes: 2, awnings: true, banner: true, roofDetail: 'solar', archDoors: true },
+  { x: -69.6, z: 86.6, w: 16.0, h: 7.2, d: 2.4, tint: 0xede0cf, domes: 2, awnings: true, banner: true, roofDetail: 'solar', archDoors: true },
   // Along West Market St edge (clear of cr_h at -54.5, 77.2)
-  { x: -58.4, z: 79.6, w: 4.8, h: 7.4, d: 5.2, tint: 0xf29f54, domes: 1, upperTier: true, tierHeight: 2.2, awnings: true, roofDetail: 'mixed', archDoors: true },
-  { x: -52.2, z: 72.8, w: 3.4, h: 7.2, d: 4.8, tint: 0xb86d3b, domes: 1, roofDetail: 'tank' },
-  { x: -52.2, z: 84.8, w: 3.4, h: 7.8, d: 4.8, tint: 0xcc6528, domes: 1, roofDetail: 'chimney' },
+  { x: -58.4, z: 79.6, w: 4.8, h: 7.4, d: 5.2, tint: 0xf5ede2, domes: 1, upperTier: true, tierHeight: 2.2, awnings: true, roofDetail: 'mixed', archDoors: true },
+  { x: -52.2, z: 72.8, w: 3.4, h: 7.2, d: 4.8, tint: 0xd8c4ad, domes: 1, roofDetail: 'tank' },
+  { x: -52.2, z: 84.8, w: 3.4, h: 7.8, d: 4.8, tint: 0xe0ceb8, domes: 1, roofDetail: 'chimney' },
 
   // =========================================================================
   // 7. EAST OUTER WALL — NORTH-EAST QUARTER (flush against x = +89.8)
   // =========================================================================
-  { x: 86.4, z: -2.0, w: 6.8, h: 9.8, d: 11.4, tint: 0xe07b34, domes: 2, upperTier: true, tierHeight: 2.8, tierAlign: 'e', wallEdge: 'e', awnings: true, roofDetail: 'mixed', archDoors: true },
-  { x: 86.4, z: 9.4, w: 6.8, h: 8.8, d: 10.6, tint: 0xcc6528, domes: 1, upperTier: true, tierHeight: 2.4, tierAlign: 'e', wallEdge: 'e', roofDetail: 'tank', banner: true },
-  { x: 86.4, z: 18.0, w: 6.8, h: 7.6, d: 6.0, tint: 0xd69056, domes: 1, wallEdge: 'e', roofDetail: 'solar' },
-  { x: 86.4, z: 29.3, w: 6.8, h: 8.0, d: 2.4, tint: 0xb86d3b, domes: 0, wallEdge: 'e', roofDetail: 'chimney' },
+  { x: 86.4, z: -2.0, w: 6.8, h: 9.8, d: 11.4, tint: 0xede0cf, domes: 2, upperTier: true, tierHeight: 2.8, tierAlign: 'e', wallEdge: 'e', awnings: true, roofDetail: 'mixed', archDoors: true },
+  { x: 86.4, z: 9.4, w: 6.8, h: 8.8, d: 10.6, tint: 0xe0ceb8, domes: 1, upperTier: true, tierHeight: 2.4, tierAlign: 'e', wallEdge: 'e', roofDetail: 'tank', banner: true },
+  { x: 86.4, z: 18.0, w: 6.8, h: 7.6, d: 6.0, tint: 0xeae0d1, domes: 1, wallEdge: 'e', roofDetail: 'solar' },
+  { x: 86.4, z: 29.3, w: 6.8, h: 8.0, d: 2.4, tint: 0xd8c4ad, domes: 0, wallEdge: 'e', roofDetail: 'chimney' },
 
   // =========================================================================
   // 8. NE INTERIOR BLOCK INFILL (between Bay 94, East Starport Rd & Grand Bazaar)
   // =========================================================================
   // Tucked cleanly east of pipe rack pr1 (68.5,-8.5) & north of Bay 94
-  { x: 78.6, z: -14.8, w: 3.0, h: 8.2, d: 4.6, tint: 0xf29f54, domes: 1, roofDetail: 'chimney' },
+  { x: 78.6, z: -14.8, w: 3.0, h: 8.2, d: 4.6, tint: 0xf5ede2, domes: 1, roofDetail: 'chimney' },
   // Flanking East Starport Road north of crane cr0 (54,-7.5) & clear of cr_k & vap1
-  { x: 51.6, z: -13.0, w: 2.2, h: 7.0, d: 1.6, tint: 0xd69056, domes: 0, roofDetail: 'tank' },
-  { x: 64.6, z: -15.2, w: 5.0, h: 7.6, d: 4.4, tint: 0xc99c6d, domes: 1, awnings: true, roofDetail: 'solar' },
+  { x: 51.6, z: -13.0, w: 2.2, h: 7.0, d: 1.6, tint: 0xeae0d1, domes: 0, roofDetail: 'tank' },
+  { x: 64.6, z: -15.2, w: 5.0, h: 7.6, d: 4.4, tint: 0xe4d5c0, domes: 1, awnings: true, roofDetail: 'solar' },
   // Rowhouses south of Bay 94 along Grand Bazaar Ave north sidewalk
-  { x: 57.8, z: 28.6, w: 7.2, h: 6.8, d: 3.6, tint: 0xcc6528, domes: 1, awnings: true, banner: true, roofDetail: 'tank', archDoors: true },
-  { x: 73.6, z: 29.0, w: 10.6, h: 6.6, d: 2.8, tint: 0xe07b34, domes: 1, awnings: true, roofDetail: 'solar', archDoors: true },
-  { x: 55.2, z: 24.4, w: 2.4, h: 7.4, d: 1.8, tint: 0xb86d3b, domes: 0, roofDetail: 'chimney' },
+  { x: 57.8, z: 28.6, w: 7.2, h: 6.8, d: 3.6, tint: 0xe0ceb8, domes: 1, awnings: true, banner: true, roofDetail: 'tank', archDoors: true },
+  { x: 73.6, z: 29.0, w: 10.6, h: 6.6, d: 2.8, tint: 0xede0cf, domes: 1, awnings: true, roofDetail: 'solar', archDoors: true },
+  { x: 55.2, z: 24.4, w: 2.4, h: 7.4, d: 1.8, tint: 0xd8c4ad, domes: 0, roofDetail: 'chimney' },
 
   // =========================================================================
   // 9. MID-EAST OUTER WALL & BLOCK INFILL (z = 39.6..61.4, x = 50.4..89.8)
   //    Wrapping densely around the Dowager Queen Wreck (69, 47 r=6.6)
   // =========================================================================
   // Flush along East Wall (clearing bay95 ring at 72,66 r=12.8!)
-  { x: 85.8, z: 45.2, w: 8.0, h: 10.0, d: 10.8, tint: 0xcc6528, domes: 2, upperTier: true, tierHeight: 3.0, tierAlign: 'e', wallEdge: 'e', awnings: true, roofDetail: 'antenna', archDoors: true },
-  { x: 86.4, z: 54.6, w: 6.8, h: 8.6, d: 7.6, tint: 0xf29f54, domes: 1, upperTier: true, tierHeight: 2.4, tierAlign: 'e', wallEdge: 'e', awnings: true, roofDetail: 'mixed', archDoors: true },
-  { x: 88.2, z: 60.0, w: 3.2, h: 9.2, d: 2.8, tint: 0xb86d3b, domes: 0, wallEdge: 'e', roofDetail: 'chimney' },
+  { x: 85.8, z: 45.2, w: 8.0, h: 10.0, d: 10.8, tint: 0xe0ceb8, domes: 2, upperTier: true, tierHeight: 3.0, tierAlign: 'e', wallEdge: 'e', awnings: true, roofDetail: 'antenna', archDoors: true },
+  { x: 86.4, z: 54.6, w: 6.8, h: 8.6, d: 7.6, tint: 0xf5ede2, domes: 1, upperTier: true, tierHeight: 2.4, tierAlign: 'e', wallEdge: 'e', awnings: true, roofDetail: 'mixed', archDoors: true },
+  { x: 88.2, z: 60.0, w: 3.2, h: 9.2, d: 2.8, tint: 0xd8c4ad, domes: 0, wallEdge: 'e', roofDetail: 'chimney' },
   // Flanking Grand Bazaar Ave south sidewalk (east of East Starport Rd & clear of pr2 + wreck)
-  { x: 52.8, z: 41.2, w: 4.4, h: 7.2, d: 3.2, tint: 0xe07b34, domes: 1, awnings: true, banner: true, roofDetail: 'tank' },
-  { x: 61.6, z: 40.6, w: 4.4, h: 6.8, d: 2.0, tint: 0xd69056, domes: 1, awnings: true, roofDetail: 'chimney' },
-  { x: 78.8, z: 44.6, w: 5.4, h: 8.2, d: 9.6, tint: 0xc99c6d, domes: 1, upperTier: true, tierHeight: 2.2, awnings: true, roofDetail: 'solar', archDoors: true },
+  { x: 52.8, z: 41.2, w: 4.4, h: 7.2, d: 3.2, tint: 0xede0cf, domes: 1, awnings: true, banner: true, roofDetail: 'tank' },
+  { x: 61.6, z: 40.6, w: 4.4, h: 6.8, d: 2.0, tint: 0xeae0d1, domes: 1, awnings: true, roofDetail: 'chimney' },
+  { x: 78.8, z: 44.6, w: 5.4, h: 8.2, d: 9.6, tint: 0xe4d5c0, domes: 1, upperTier: true, tierHeight: 2.2, awnings: true, roofDetail: 'solar', archDoors: true },
   // East Starport Road edge (south of pr2, north of st10/dw1)
-  { x: 52.6, z: 50.6, w: 4.0, h: 7.8, d: 6.4, tint: 0xd69056, domes: 1, upperTier: true, tierHeight: 2.0, awnings: true, roofDetail: 'chimney', archDoors: true },
+  { x: 52.6, z: 50.6, w: 4.0, h: 7.8, d: 6.4, tint: 0xeae0d1, domes: 1, upperTier: true, tierHeight: 2.0, awnings: true, roofDetail: 'chimney', archDoors: true },
 
   // =========================================================================
   // 10. SOUTH-EAST OUTER WALL & BLOCK INFILL (z = 70.6..87.8, x = 50.4..89.8)
   // =========================================================================
   // Flush along East Wall (clearing bay95 ring & existing alley house 83, 81.5 & fl4)
-  { x: 87.2, z: 73.2, w: 5.2, h: 9.0, d: 5.0, tint: 0xb86d3b, domes: 1, upperTier: true, tierHeight: 2.6, tierAlign: 'e', wallEdge: 'e', roofDetail: 'tank', banner: true },
-  { x: 86.2, z: 86.6, w: 7.2, h: 8.4, d: 2.6, tint: 0xd69056, domes: 0, wallEdge: 'e', roofDetail: 'chimney' },
+  { x: 87.2, z: 73.2, w: 5.2, h: 9.0, d: 5.0, tint: 0xd8c4ad, domes: 1, upperTier: true, tierHeight: 2.6, tierAlign: 'e', wallEdge: 'e', roofDetail: 'tank', banner: true },
+  { x: 86.2, z: 86.6, w: 7.2, h: 8.4, d: 2.6, tint: 0xeae0d1, domes: 0, wallEdge: 'e', roofDetail: 'chimney' },
   // Along East Starport Road edge (clear of cr1, vap2, sk1, al11, cr_q)
-  { x: 51.8, z: 81.6, w: 2.6, h: 7.8, d: 4.0, tint: 0xf29f54, domes: 0, awnings: true, roofDetail: 'solar' },
-  { x: 56.2, z: 87.0, w: 8.2, h: 6.6, d: 1.6, tint: 0xcc6528, domes: 0, roofDetail: 'chimney' },
+  { x: 51.8, z: 81.6, w: 2.6, h: 7.8, d: 4.0, tint: 0xf5ede2, domes: 0, awnings: true, roofDetail: 'solar' },
+  { x: 56.2, z: 87.0, w: 8.2, h: 6.6, d: 1.6, tint: 0xe0ceb8, domes: 0, roofDetail: 'chimney' },
   // Extra SE block edge house north of bh3 (63..76, 87..90) & south of cb4 (z=85.5)
-  { x: 69.5, z: 86.1, w: 6.4, h: 7.0, d: 1.0, tint: 0xc99c6d, domes: 0, roofDetail: 'tank' },
+  { x: 69.5, z: 86.1, w: 6.4, h: 7.0, d: 1.0, tint: 0xe4d5c0, domes: 0, roofDetail: 'tank' },
 
   // =========================================================================
   // 11. SOUTH OUTER WALL — FULL PERIMETER PACK (flush against z = 103.4)
   //     Fills EVERY corner & gap around existing cityBlocks[9..12]
   // =========================================================================
   // Far SW Corner (clearing tSW -89,104.5 r=4 & mast2 -80,96)
-  { x: -82.0, z: 100.4, w: 5.4, h: 10.6, d: 6.0, tint: 0xb86d3b, domes: 1, upperTier: true, tierHeight: 3.0, tierAlign: 's', wallEdge: 's', roofDetail: 'antenna', archDoors: true },
-  { x: -86.2, z: 98.2, w: 3.2, h: 9.2, d: 3.6, tint: 0xcc6528, domes: 1, wallEdge: 'w', roofDetail: 'chimney' },
+  { x: -82.0, z: 100.4, w: 5.4, h: 10.6, d: 6.0, tint: 0xd8c4ad, domes: 1, upperTier: true, tierHeight: 3.0, tierAlign: 's', wallEdge: 's', roofDetail: 'antenna', archDoors: true },
+  { x: -86.2, z: 98.2, w: 3.2, h: 9.2, d: 3.6, tint: 0xe0ceb8, domes: 1, wallEdge: 'w', roofDetail: 'chimney' },
   // Gap between cityBlocks[9] (-79..-60) and West Market St (-50.1)
-  { x: -55.1, z: 100.0, w: 9.2, h: 8.6, d: 6.8, tint: 0xd69056, domes: 1, upperTier: true, tierHeight: 2.4, tierAlign: 's', wallEdge: 's', awnings: true, roofDetail: 'tank', archDoors: true },
+  { x: -55.1, z: 100.0, w: 9.2, h: 8.6, d: 6.8, tint: 0xeae0d1, domes: 1, upperTier: true, tierHeight: 2.4, tierAlign: 's', wallEdge: 's', awnings: true, roofDetail: 'tank', archDoors: true },
   // Between West Market St (-41.9) and cityBlocks[10] (-34.5) (clearing cs3 at -38, 97.6)
-  { x: -38.2, z: 101.2, w: 6.8, h: 9.0, d: 4.4, tint: 0xcc6528, domes: 1, upperTier: true, tierHeight: 2.6, tierAlign: 'w', wallEdge: 's', banner: true, roofDetail: 'chimney' },
+  { x: -38.2, z: 101.2, w: 6.8, h: 9.0, d: 4.4, tint: 0xe0ceb8, domes: 1, upperTier: true, tierHeight: 2.6, tierAlign: 'w', wallEdge: 's', banner: true, roofDetail: 'chimney' },
   // Between cityBlocks[10] (-14.5) and South Gate West (-5.6) (clearing gb2 at -8.8, 97.5)
-  { x: -10.2, z: 101.4, w: 8.2, h: 9.4, d: 4.0, tint: 0xe07b34, domes: 1, upperTier: true, tierHeight: 2.6, tierAlign: 's', wallEdge: 's', awnings: true, roofDetail: 'solar', archDoors: true },
+  { x: -10.2, z: 101.4, w: 8.2, h: 9.4, d: 4.0, tint: 0xede0cf, domes: 1, upperTier: true, tierHeight: 2.6, tierAlign: 's', wallEdge: 's', awnings: true, roofDetail: 'solar', archDoors: true },
   // Between South Gate East (+5.6) and cityBlocks[11] (+14.5) (clearing gb3 at 8.8, 97.5)
-  { x: 10.2, z: 101.4, w: 8.2, h: 9.2, d: 4.0, tint: 0xc99c6d, domes: 1, upperTier: true, tierHeight: 2.4, tierAlign: 's', wallEdge: 's', awnings: true, roofDetail: 'tank', archDoors: true },
+  { x: 10.2, z: 101.4, w: 8.2, h: 9.2, d: 4.0, tint: 0xe4d5c0, domes: 1, upperTier: true, tierHeight: 2.4, tierAlign: 's', wallEdge: 's', awnings: true, roofDetail: 'tank', archDoors: true },
   // Between cityBlocks[11] (+34.5) and East Starport Rd (+41.9) (clearing cs4 at 38, 97.6)
-  { x: 38.2, z: 101.2, w: 6.8, h: 8.8, d: 4.4, tint: 0xf29f54, domes: 1, upperTier: true, tierHeight: 2.6, tierAlign: 'e', wallEdge: 's', banner: true, roofDetail: 'mixed' },
+  { x: 38.2, z: 101.2, w: 6.8, h: 8.8, d: 4.4, tint: 0xf5ede2, domes: 1, upperTier: true, tierHeight: 2.6, tierAlign: 'e', wallEdge: 's', banner: true, roofDetail: 'mixed' },
   // Between East Starport Rd (+50.1) and cityBlocks[12] (+60)
-  { x: 55.1, z: 100.0, w: 9.2, h: 8.8, d: 6.8, tint: 0xcc6528, domes: 2, upperTier: true, tierHeight: 2.4, tierAlign: 's', wallEdge: 's', awnings: true, roofDetail: 'chimney', archDoors: true },
+  { x: 55.1, z: 100.0, w: 9.2, h: 8.8, d: 6.8, tint: 0xe0ceb8, domes: 2, upperTier: true, tierHeight: 2.4, tierAlign: 's', wallEdge: 's', awnings: true, roofDetail: 'chimney', archDoors: true },
   // Far SE Corner (clearing tSE 91,104.5 r=4 & mast3 82,96)
-  { x: 82.6, z: 100.4, w: 6.8, h: 10.8, d: 6.0, tint: 0xb86d3b, domes: 2, upperTier: true, tierHeight: 3.2, tierAlign: 's', wallEdge: 's', roofDetail: 'antenna', archDoors: true },
-  { x: 88.0, z: 98.2, w: 3.4, h: 9.4, d: 3.6, tint: 0xcc6528, domes: 1, wallEdge: 'e', roofDetail: 'chimney' },
+  { x: 82.6, z: 100.4, w: 6.8, h: 10.8, d: 6.0, tint: 0xd8c4ad, domes: 2, upperTier: true, tierHeight: 3.2, tierAlign: 's', wallEdge: 's', roofDetail: 'antenna', archDoors: true },
+  { x: 88.0, z: 98.2, w: 3.4, h: 9.4, d: 3.6, tint: 0xe0ceb8, domes: 1, wallEdge: 'e', roofDetail: 'chimney' },
 
   // =========================================================================
   // 12. INNER QUARTER INFILL (strictly clear of streets, spokes, decks & landmarks)
   // =========================================================================
   // East of Krayt's Luck Casino & West of East Starport Rd (clear of bay7 & sp0 35.5,8.2)
-  { x: 36.2, z: 12.8, w: 9.2, h: 7.8, d: 4.8, tint: 0xe07b34, domes: 1, upperTier: true, tierHeight: 2.4, awnings: true, banner: true, roofDetail: 'mixed', archDoors: true },
-  { x: 39.8, z: 7.6, w: 3.6, h: 8.6, d: 5.2, tint: 0xb86d3b, domes: 1, roofDetail: 'antenna' },
+  { x: 36.2, z: 12.8, w: 9.2, h: 7.8, d: 4.8, tint: 0xede0cf, domes: 1, upperTier: true, tierHeight: 2.4, awnings: true, banner: true, roofDetail: 'mixed', archDoors: true },
+  { x: 39.8, z: 7.6, w: 3.6, h: 8.6, d: 5.2, tint: 0xd8c4ad, domes: 1, roofDetail: 'antenna' },
   // Inner SW/SE corner shops strictly clear of diagonal spokes, st7/8, p4/5, al10/13
-  { x: -22.2, z: 86.2, w: 3.8, h: 6.6, d: 2.8, tint: 0xe07b34, domes: 0, awnings: true, roofDetail: 'chimney' },
-  { x: 22.2, z: 86.2, w: 3.8, h: 6.8, d: 2.8, tint: 0xcc6528, domes: 0, awnings: true, roofDetail: 'chimney' },
+  { x: -22.2, z: 86.2, w: 3.8, h: 6.6, d: 2.8, tint: 0xede0cf, domes: 0, awnings: true, roofDetail: 'chimney' },
+  { x: 22.2, z: 86.2, w: 3.8, h: 6.8, d: 2.8, tint: 0xe0ceb8, domes: 0, awnings: true, roofDetail: 'chimney' },
   // NW inner corner between West Market St & Grand Bazaar Ave
-  { x: -35.8, z: 29.0, w: 7.2, h: 6.2, d: 2.4, tint: 0xf29f54, domes: 1, awnings: true, roofDetail: 'chimney' },
+  { x: -35.8, z: 29.0, w: 7.2, h: 6.2, d: 2.4, tint: 0xf5ede2, domes: 1, awnings: true, roofDetail: 'chimney' },
   // NE inner corner behind eastDeckBlock
-  { x: 39.8, z: 28.8, w: 3.2, h: 6.4, d: 2.6, tint: 0xe07b34, domes: 0, awnings: true, roofDetail: 'tank' },
+  { x: 39.8, z: 28.8, w: 3.2, h: 6.4, d: 2.6, tint: 0xede0cf, domes: 0, awnings: true, roofDetail: 'tank' },
   // Mid-East corner strictly east of Control Tower & SE of NE Starport Spoke
-  { x: 39.4, z: 60.0, w: 3.4, h: 7.8, d: 3.0, tint: 0xb86d3b, domes: 0, roofDetail: 'tank' },
+  { x: 39.4, z: 60.0, w: 3.4, h: 7.8, d: 3.0, tint: 0xd8c4ad, domes: 0, roofDetail: 'tank' },
   // Extra dense wall-hugging compound along West of East Starport Rd
-  { x: 40.2, z: 2.6, w: 2.8, h: 8.8, d: 4.2, tint: 0xb86d3b, domes: 0, roofDetail: 'antenna' },
+  { x: 40.2, z: 2.6, w: 2.8, h: 8.8, d: 4.2, tint: 0xd8c4ad, domes: 0, roofDetail: 'antenna' },
   // Extra outer South-Wall buttress towers hugging far SE & SW corners
-  { x: -64.4, z: 96.8, w: 4.0, h: 6.4, d: 1.2, tint: 0xc99c6d, domes: 0, awnings: true, roofDetail: 'chimney' },
-  { x: 64.4, z: 96.8, w: 4.0, h: 6.6, d: 1.2, tint: 0xe07b34, domes: 0, awnings: true, roofDetail: 'chimney' },
+  { x: -64.4, z: 96.8, w: 4.0, h: 6.4, d: 1.2, tint: 0xe4d5c0, domes: 0, awnings: true, roofDetail: 'chimney' },
+  { x: 64.4, z: 96.8, w: 4.0, h: 6.6, d: 1.2, tint: 0xede0cf, domes: 0, awnings: true, roofDetail: 'chimney' },
 ];
 
 function edgeHas(edge: WallEdge | undefined, side: 'n' | 's' | 'e' | 'w'): boolean {
@@ -261,12 +261,12 @@ export function buildDenseMosEisleyBuildings(
     }
     return m;
   };
-  const trimMat = getWallMat(0xefc08b);
+  const trimMat = getWallMat(0xf6efe5);
   const darkArchMat = new THREE.MeshBasicMaterial({ color: 0x16100b });
   const metalMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x5c636b,
-    specular: 0x94a3b8,
+    color: 0xb2bac2,
+    specular: 0xcbd5e1,
     shininess: 36,
   });
   const solarMat = new THREE.MeshPhongMaterial({

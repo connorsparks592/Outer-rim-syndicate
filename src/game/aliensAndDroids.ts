@@ -259,9 +259,9 @@ export function buildStarWarsDroid(kind: DroidKind, tex: TextureLibrary): Animat
 
   if (kind === 'hover_probe') {
     const bodyMat = new THREE.MeshPhongMaterial({
-      color: 0x334155,
+      color: 0x8893a2,
       map: tex.metalPlating,
-      specular: 0x94a3b8,
+      specular: 0xcbd5e1,
       shininess: 68,
     });
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
@@ -293,9 +293,9 @@ export function buildStarWarsDroid(kind: DroidKind, tex: TextureLibrary): Animat
 
   // MSE-6 Mouse Droid zipping along streets
   const shellMat = new THREE.MeshPhongMaterial({
-    color: 0x2a303c,
+    color: 0x7c8492,
     map: tex.metalPlating,
-    specular: 0x64748b,
+    specular: 0xb0bac6,
     shininess: 55,
   });
   const body = new THREE.Mesh(createBeveledBoxGeo(0.28, 0.14, 0.44, 0.04, 0.02, 2), shellMat);
@@ -340,7 +340,7 @@ export function buildCustomCompanionDroid(
       shininess: 68,
     });
     const domeMat = new THREE.MeshPhongMaterial({
-      color: bodyHex === 0x2b313c ? 0x3b4252 : 0xdbe3ec,
+      color: bodyHex === 0x2b313c ? 0x7c8492 : 0xdbe3ec,
       map: tex.metalPlating,
       specular: 0xe2e8f0,
       shininess: 85,

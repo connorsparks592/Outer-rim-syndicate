@@ -248,6 +248,7 @@ import {
   saveGlbManifest,
   storeGlbModel,
   updateGlbAssetCategory,
+  uploadModelCompanionTexture,
   uploadPermanentGlbAsset,
   type CanonicalModelSlot,
   type GlbAssetMeta,
@@ -291,7 +292,11 @@ import {
   type MosEisleyKitbashDecor,
   type MosEisleyPackDecor,
 } from './game/glbLoader';
-import { extractModelFilesFromZip, isZipArchiveFile } from './game/modelPackUnzip';
+import {
+  extractModelFilesFromZip,
+  isModelCompanionImageFile,
+  isZipArchiveFile,
+} from './game/modelPackUnzip';
 import {
   classifyTextureMapRole,
   extractTextureFilesFromZip,
@@ -3480,6 +3485,7 @@ export default function App() {
       setGlbUploading(true);
       try {
         const items: Array<{ name: string; data: Blob | ArrayBuffer; sizeBytes: number }> = [];
+        const companionTexs: Array<{ name: string; data: Blob | ArrayBuffer }> = [];
         const notes: string[] = [];
 
         for (const file of files) {
@@ -3504,6 +3510,9 @@ export default function App() {
             for (const entry of extracted.entries) {
               items.push({ name: entry.name, data: entry.buffer, sizeBytes: entry.buffer.byteLength });
             }
+            for (const texEntry of extracted.textures) {
+              companionTexs.push({ name: texEntry.name, data: texEntry.buffer });
+            }
             if (extracted.entries.length === 0) {
               notes.push(`No .fbx or .glb files found in ${file.name}`);
             } else if (extracted.skippedTooLargeCount > 0) {
@@ -3516,6 +3525,8 @@ export default function App() {
               ? file.name
               : `${file.name || 'model'}${isFbxMagic ? '.fbx' : '.glb'}`;
             items.push({ name: normalizedName, data: file, sizeBytes: file.size });
+          } else if (isModelCompanionImageFile(file.name)) {
+            companionTexs.push({ name: file.name, data: file });
           } else {
             notes.push(`Skipped unsupported file ${file.name}`);
           }
@@ -3532,7 +3543,29 @@ export default function App() {
         const uploadedAssets: Array<{ asset: GlbAssetMeta; filename: string }> = [];
         let latestPayload: PermanentModelsPayload | null = null;
         let savedCharacterOverrideMeta: GlbAssetMeta | null = null;
+        let resolvedCanonicalLabel: CanonicalModelSlot | null = canonicalSlot ?? null;
         const failedItems: string[] = [];
+
+        const uploadCompanionTexturesForAsset = async (assetId: string) => {
+          if (companionTexs.length === 0) return;
+          for (let t = 0; t < companionTexs.length; t++) {
+            const cTex = companionTexs[t];
+            setGlbUploadStatus(`Uploading FBX texture (${t + 1}/${companionTexs.length}): ${cTex.name}...`);
+            try {
+              await uploadModelCompanionTexture(assetId, cTex.name, cTex.data);
+            } catch (texErr) {
+              notes.push(
+                `Texture ${cTex.name}: ${texErr instanceof Error ? texErr.message : 'upload failed'}`
+              );
+            }
+          }
+          const refreshed = await fetchPermanentModels();
+          if (refreshed) {
+            latestPayload = refreshed;
+            if (refreshed.diskStatus) setGlbDiskStatus(refreshed.diskStatus);
+          }
+          clearGlbCache(assetId);
+        };
 
         for (let i = 0; i < items.length; i++) {
           const item = items[i];
@@ -3547,7 +3580,7 @@ export default function App() {
                 ? 'animation'
                 : category;
 
-            // Auto-route dropped/selected Stormtrooper, E-11 Blaster, or Cantina .glb files to canonical public/models/ slots
+            // Auto-route dropped/selected Stormtrooper, R2-D2, E-11 Blaster, or Cantina files to canonical public/models/ slots
             const lowerItemName = item.name.toLowerCase();
             const effectiveCanonicalSlot: CanonicalModelSlot | undefined =
               canonicalSlot ??
@@ -3555,6 +3588,8 @@ export default function App() {
               (/ue4_storm_trooper|storm_?trooper\.glb$/i.test(lowerItemName) ||
                 (effectiveCategory === 'character' && /storm\s*trooper/i.test(lowerItemName)))
                 ? 'player'
+                : effectiveCategory !== 'animation' && /r2[\s_-]*d2|astromech/i.test(lowerItemName)
+                ? 'r2d2'
                 : info.format === 'glb' &&
                   /star_wars_blaster|blaster.*e-?11|e-?11.*blaster|^blaster\.glb$/i.test(lowerItemName)
                 ? 'blaster'
@@ -3562,13 +3597,14 @@ export default function App() {
                 ? 'cantina'
                 : undefined);
 
-            // Canonical permanent game-file upload (Stormtrooper / E-11 Blaster / Cantina / Market & Props / Buildings Pack)
+            // Canonical permanent game-file upload (Stormtrooper / R2-D2 / E-11 Blaster / Cantina / Market & Props / Buildings Pack)
             if (effectiveCanonicalSlot) {
               const isPropsPackSlot = effectiveCanonicalSlot === 'mos_eisley_pack';
               const isBuildingsPackSlot = effectiveCanonicalSlot === 'mos_eisley_buildings';
               const isPackSlot = isPropsPackSlot || isBuildingsPackSlot;
+              const isR2d2Slot = effectiveCanonicalSlot === 'r2d2';
               const isMultiPackUpload = isPackSlot && (items.length > 1 || info.format !== 'glb');
-              if (!isPackSlot && info.format !== 'glb') {
+              if (!isPackSlot && !isR2d2Slot && info.format !== 'glb') {
                 throw new Error('Please choose a valid .glb binary file for permanent default slots.');
               }
               const rawBuffer =
@@ -3578,7 +3614,7 @@ export default function App() {
                 item.name
               );
               const slotCat: GlbCategory =
-                effectiveCanonicalSlot === 'player'
+                effectiveCanonicalSlot === 'player' || effectiveCanonicalSlot === 'r2d2'
                   ? 'character'
                   : effectiveCanonicalSlot === 'blaster'
                   ? 'prop'
@@ -3619,7 +3655,16 @@ export default function App() {
                 clearGlbCache(res.asset.id);
                 if (res.diskStatus) setGlbDiskStatus(res.diskStatus);
                 latestPayload = res.payload;
-                uploadedAssets.push({ asset: res.asset, filename: res.asset.filename || item.name });
+                resolvedCanonicalLabel = effectiveCanonicalSlot;
+                if (info.format === 'fbx' && companionTexs.length > 0) {
+                  await uploadCompanionTexturesForAsset(res.asset.id);
+                }
+                const syncedAsset =
+                  latestPayload?.assets.find((a) => a.id === res.asset.id) ?? res.asset;
+                uploadedAssets.push({
+                  asset: syncedAsset,
+                  filename: syncedAsset.filename || item.name,
+                });
 
                 if (effectiveCanonicalSlot === 'player') {
                   await clearSavedCharacterGlb();
@@ -3627,21 +3672,29 @@ export default function App() {
                   clearGlbCache(INDEXEDDB_PLAYER_ASSET_ID);
                   setCustomCharOverrideName(null);
                   const nextManifest: GlbManifest = {
-                    slots: { ...res.payload.slots },
-                    placements: res.payload.placements,
+                    slots: { ...(latestPayload?.slots ?? res.payload.slots) },
+                    placements: latestPayload?.placements ?? res.payload.placements,
                   };
                   glbManifestRef.current = nextManifest;
                   setGlbManifest(nextManifest);
                   engineBridgeRef.current.syncGlbPlayer?.(nextManifest.slots.player ?? null, {
                     forceReload: true,
                   });
+                } else if (effectiveCanonicalSlot === 'r2d2') {
+                  const nextManifest: GlbManifest = {
+                    slots: { ...(latestPayload?.slots ?? res.payload.slots) },
+                    placements: latestPayload?.placements ?? res.payload.placements,
+                  };
+                  glbManifestRef.current = nextManifest;
+                  setGlbManifest(nextManifest);
+                  engineBridgeRef.current.syncGlbNpcRole?.('r2d2', nextManifest.slots.r2d2 ?? null);
                 } else if (effectiveCanonicalSlot === 'blaster') {
                   clearE11BlasterCache();
                   engineBridgeRef.current.reloadBlasterGlb?.();
                 } else if (effectiveCanonicalSlot === 'cantina') {
                   const nextManifest: GlbManifest = {
-                    slots: { ...res.payload.slots },
-                    placements: res.payload.placements,
+                    slots: { ...(latestPayload?.slots ?? res.payload.slots) },
+                    placements: latestPayload?.placements ?? res.payload.placements,
                   };
                   glbManifestRef.current = nextManifest;
                   setGlbManifest(nextManifest);
@@ -3839,7 +3892,12 @@ export default function App() {
             clearGlbCache(res.asset.id);
             if (res.diskStatus) setGlbDiskStatus(res.diskStatus);
             latestPayload = res.payload;
-            uploadedAssets.push({ asset: res.asset, filename: item.name });
+            if (info.format === 'fbx' && companionTexs.length > 0) {
+              await uploadCompanionTexturesForAsset(res.asset.id);
+            }
+            const syncedAsset =
+              latestPayload?.assets.find((a) => a.id === res.asset.id) ?? res.asset;
+            uploadedAssets.push({ asset: syncedAsset, filename: item.name });
           } catch (itemErr) {
             failedItems.push(
               `${item.name} (${itemErr instanceof Error ? itemErr.message : 'invalid file'})`
@@ -3947,19 +4005,21 @@ export default function App() {
           glbManifestRef.current = nextManifest;
           setGlbManifest(nextManifest);
           setGlbUploadStatus(
-            canonicalSlot
-              ? canonicalSlot === 'mos_eisley_buildings'
+            resolvedCanonicalLabel
+              ? resolvedCanonicalLabel === 'mos_eisley_buildings'
                 ? `Saved Mos Eisley Buildings Pack (${uploadedAssets.length} file${
                     uploadedAssets.length === 1 ? '' : 's'
                   }) permanently into public/models/! Ready to replace city buildings.`
-                : canonicalSlot === 'mos_eisley_pack'
+                : resolvedCanonicalLabel === 'mos_eisley_pack'
                 ? `Saved Mos Eisley Market & Props Pack (${uploadedAssets.length} file${
                     uploadedAssets.length === 1 ? '' : 's'
                   }) permanently into public/models/!`
+                : resolvedCanonicalLabel === 'r2d2'
+                ? `Saved R2-D2 (Astromech) permanently into public/models/ and applied to world droids & Astromech Companion!`
                 : `Saved ${
-                    canonicalSlot === 'player'
+                    resolvedCanonicalLabel === 'player'
                       ? 'Stormtrooper (Player)'
-                      : canonicalSlot === 'blaster'
+                      : resolvedCanonicalLabel === 'blaster'
                       ? 'E-11 Blaster'
                       : 'Mos Eisley Cantina'
                   } permanently into public/models/! Ready for GitHub Pages & APK.`
@@ -4029,7 +4089,7 @@ export default function App() {
           setGlbAssets((prev) => prev.filter((a) => a.id !== assetId));
         }
         engineBridgeRef.current.syncGlbPlayer?.(glbManifestRef.current.slots.player ?? null);
-        (['npc_bounty_hunter', 'npc_merchant', 'npc_dockworker', 'npc_spacer', 'npc_guard', 'npc_droid'] as GlbCharacterSlot[]).forEach((slot) => {
+        (['r2d2', 'npc_bounty_hunter', 'npc_merchant', 'npc_dockworker', 'npc_spacer', 'npc_guard', 'npc_droid'] as GlbCharacterSlot[]).forEach((slot) => {
           engineBridgeRef.current.syncGlbNpcRole?.(slot, glbManifestRef.current.slots[slot] ?? null);
         });
         engineBridgeRef.current.syncGlbPlacements?.(glbManifestRef.current.placements);
@@ -4880,7 +4940,7 @@ export default function App() {
 
     const wallMat = new THREE.MeshLambertMaterial({
       map: tex.stoneWallArcade,
-      color: 0xf29f54,
+      color: 0xf5ede2,
       vertexColors: true,
     });
     const floorMat = new THREE.MeshLambertMaterial({
@@ -4893,10 +4953,10 @@ export default function App() {
       color: 0x7c4a2a,
     });
     const woodMetalMat = new THREE.MeshPhongMaterial({
-      map: tex.metalPlating,
-      color: 0x8a6a4e,
-      specular: 0x5c4c3c,
-      shininess: 32,
+      map: tex.barkWood,
+      color: 0xe2d4c2,
+      specular: 0x7c6854,
+      shininess: 24,
     });
     const brassTrimMat = new THREE.MeshPhongMaterial({
       color: 0xd4a95e,
@@ -4905,8 +4965,8 @@ export default function App() {
     });
     const darkSteelMat = new THREE.MeshPhongMaterial({
       map: tex.metalPlating,
-      color: 0x5c6672,
-      specular: 0x94a3b8,
+      color: 0x9aa4b0,
+      specular: 0xcbd5e1,
       shininess: 60,
     });
     const boothPadMat = new THREE.MeshLambertMaterial({
@@ -5214,7 +5274,7 @@ export default function App() {
 
     const barTop = new THREE.Mesh(
       new THREE.CylinderGeometry(3.25, 3.25, 0.14, 16),
-      new THREE.MeshPhongMaterial({ color: 0x4f3526, specular: 0x6b4f3a, shininess: 52 })
+      new THREE.MeshPhongMaterial({ map: tex.barkWood, color: 0xd6c5b0, specular: 0x7c624a, shininess: 36 })
     );
     barTop.position.set(0, 1.18, 0);
     cantinaShellGroup.add(barTop);
@@ -5694,7 +5754,7 @@ export default function App() {
     // Unified city foundation slab is built inside buildMosEisleyExpansion() (zero z-fighting)
     const plazaMat = new THREE.MeshLambertMaterial({
       map: tex.cobblestonePaving,
-      color: 0xf29f54,
+      color: 0xf5ece0,
       vertexColors: true,
     });
 
@@ -5767,29 +5827,29 @@ export default function App() {
     spaceportGroup.add(skyStairs);
 
     // Complete Adobe Parapets enclosing all walkable terrace edges (leaving ONLY stair landing z = 9.6..14.4 open)
-    const terraceBalMain = buildBalustradeRun(29.2, tex, 0xe07b34);
+    const terraceBalMain = buildBalustradeRun(29.2, tex, 0xede0cf);
     terraceBalMain.rotation.y = Math.PI / 2;
     terraceBalMain.position.set(-18.55, 3.85, -5.2);
     spaceportGroup.add(terraceBalMain);
     spaceBoxes.push({ minX: -19.0, maxX: -18.1, minZ: -19.8, maxZ: 9.4 });
 
     // South stair-landing corner cap
-    const terraceBalEastCap = buildBalustradeRun(1.6, tex, 0xe07b34);
+    const terraceBalEastCap = buildBalustradeRun(1.6, tex, 0xede0cf);
     terraceBalEastCap.rotation.y = Math.PI / 2;
     terraceBalEastCap.position.set(-18.55, 3.85, 15.2);
     spaceportGroup.add(terraceBalEastCap);
 
     // North & South terrace end parapets
-    const terraceBalNorth = buildBalustradeRun(12.0, tex, 0xe07b34);
+    const terraceBalNorth = buildBalustradeRun(12.0, tex, 0xede0cf);
     terraceBalNorth.position.set(-24.3, 3.85, -19.75);
     spaceportGroup.add(terraceBalNorth);
 
-    const terraceBalSouth = buildBalustradeRun(12.0, tex, 0xe07b34);
+    const terraceBalSouth = buildBalustradeRun(12.0, tex, 0xede0cf);
     terraceBalSouth.position.set(-24.3, 3.85, 15.75);
     spaceportGroup.add(terraceBalSouth);
 
     // Ground-level bazaar lane curb parapet (leaves clean south entry open to the staircase)
-    const balWestCurb = buildBalustradeRun(21.0, tex, 0xcc6528);
+    const balWestCurb = buildBalustradeRun(21.0, tex, 0xe0ceb8);
     balWestCurb.rotation.y = Math.PI / 2;
     balWestCurb.position.set(-14.2, 0.05, -4.5);
     spaceportGroup.add(balWestCurb);
@@ -5930,11 +5990,11 @@ export default function App() {
 
     // Multi-Sector Mos Eisley Domed Mud-Plaster Compounds (shifted west for wide rooftop walkway & clear West Cantina Lane!)
     const arcadeSpecs = [
-      { x: -26.0, y: 3.8, z: 8.5, w: 7.8, h: 7.4, d: 10.5, tint: 0xf29f54, domes: 2, banners: true },
-      { x: -26.0, y: 3.8, z: -10.5, w: 8.2, h: 8.6, d: 11.5, tint: 0xe07b34, domes: 2, banners: true },
-      { x: -35.8, y: 0.0, z: 10.5, w: 9.5, h: 9.8, d: 12.0, tint: 0xcc6528, domes: 1, banners: false },
-      { x: -35.8, y: 0.0, z: -10.0, w: 10.0, h: 10.5, d: 13.0, tint: 0xe07b34, domes: 2, banners: true },
-      { x: -23.8, y: 0.0, z: 22.8, w: 9.6, h: 7.2, d: 8.8, tint: 0xf29f54, domes: 1, banners: false },
+      { x: -26.0, y: 3.8, z: 8.5, w: 7.8, h: 7.4, d: 10.5, tint: 0xf5ede2, domes: 2, banners: true },
+      { x: -26.0, y: 3.8, z: -10.5, w: 8.2, h: 8.6, d: 11.5, tint: 0xede0cf, domes: 2, banners: true },
+      { x: -35.8, y: 0.0, z: 10.5, w: 9.5, h: 9.8, d: 12.0, tint: 0xe0ceb8, domes: 1, banners: false },
+      { x: -35.8, y: 0.0, z: -10.0, w: 10.0, h: 10.5, d: 13.0, tint: 0xede0cf, domes: 2, banners: true },
+      { x: -23.8, y: 0.0, z: 22.8, w: 9.6, h: 7.2, d: 8.8, tint: 0xf5ede2, domes: 1, banners: false },
     ];
     const arcadeBuildingGroups: THREE.Group[] = [];
     arcadeSpecs.forEach((b) => {
@@ -6051,9 +6111,10 @@ export default function App() {
     const padDeck = new THREE.Mesh(
       applyWorldCylinderUVs(new THREE.CylinderGeometry(9.2, 9.6, 0.24, 16), 9.4, 0.24, TILE_METERS.METAL),
       new THREE.MeshPhongMaterial({
-        map: tex.metalPlating,
-        color: 0x62686e,
-        specular: 0x94a3b8,
+        map: tex.metalFloor,
+        normalMap: tex.metalFloorNormal,
+        color: 0xc2c9d1,
+        specular: 0xdbeafe,
         shininess: 48,
       })
     );
@@ -6064,9 +6125,10 @@ export default function App() {
     const padRamp = new THREE.Mesh(
       applyWorldBoxUVs(new THREE.BoxGeometry(5.5, 0.24, 5.8), 5.5, 0.24, 5.8, TILE_METERS.METAL),
       new THREE.MeshPhongMaterial({
-        map: tex.metalPlating,
-        color: 0x565b61,
-        specular: 0x85909d,
+        map: tex.metalFloor,
+        normalMap: tex.metalFloorNormal,
+        color: 0xb2bac4,
+        specular: 0xcbd5e1,
         shininess: 42,
       })
     );
@@ -6193,8 +6255,8 @@ export default function App() {
     // Walkable North Dune Gate leading straight from Mos Eisley Spaceport into Jundland Wastes Dunes
     const buildTrailGateArch = (beaconHex: number, stripeHex: number): THREE.Group => {
       const g = new THREE.Group();
-      const stoneMat = new THREE.MeshLambertMaterial({ map: tex.stoneWallArcade, color: 0xc98a55 });
-      const darkTrimMat = new THREE.MeshLambertMaterial({ map: tex.metalPlating, color: 0x3b2f26 });
+      const stoneMat = new THREE.MeshLambertMaterial({ map: tex.stoneWallArcade, color: 0xe6d8c5 });
+      const darkTrimMat = new THREE.MeshLambertMaterial({ map: tex.metalPlating, color: 0x929aa4 });
       const beaconMat = new THREE.MeshBasicMaterial({
         color: beaconHex,
         transparent: true,
@@ -6281,12 +6343,15 @@ export default function App() {
     spaceCircles.push({ x: 4.8, z: -64.5, r: 1.35 });
 
     // Lit desert trail & beacon pylons guiding directly from North City Gate (z=-24) to Jundland Wastes Dune Gate (z=-64.5)
-    const wastesPostMat = new THREE.MeshLambertMaterial({ map: tex.metalPlating, color: 0x4b3b2e });
+    const wastesPostMat = new THREE.MeshLambertMaterial({ map: tex.metalPlating, color: 0x9ca4ae });
     const wastesBeaconMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
-    const wastesTrailMat = new THREE.MeshLambertMaterial({ map: tex.cobblestonePaving, color: 0xd99b5e });
+    const wastesTrailMat = new THREE.MeshLambertMaterial({ map: tex.cobblestonePaving, color: 0xeadfd2 });
     for (let tz = -27.5; tz >= -61.5; tz -= 4.0) {
       const ty = getDesertHeight(0, tz);
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.12, 3.6), wastesTrailMat);
+      const slab = new THREE.Mesh(
+        applyWorldBoxUVs(new THREE.BoxGeometry(5.8, 0.12, 3.6), 5.8, 0.12, 3.6, TILE_METERS.PAVING),
+        wastesTrailMat
+      );
       slab.position.set(0, ty + 0.03, tz);
       slab.receiveShadow = true;
       spaceportGroup.add(slab);
@@ -6317,7 +6382,7 @@ export default function App() {
     jundlandData.circles.push({ x: 4.8, z: 46.5, r: 1.35 });
     const boulderMat = new THREE.MeshLambertMaterial({
       map: tex.stoneWallArcade,
-      color: 0xcc6528,
+      color: 0xdfd0bc,
     });
     const boulderSpots: [number, number, number][] = [
       [-6, -34, 1.9],
@@ -6521,6 +6586,12 @@ export default function App() {
       CitizenActor,
       { slot: GlbCharacterSlot; assetId: string; inst: GlbCharacterInstance; blaster?: GlbBlasterInstance | null }
     >();
+    const customR2d2Rigs = new Map<
+      AnimatedDroid,
+      { zone: ZoneId; assetId: string; inst: GlbCharacterInstance }
+    >();
+    let r2d2WorldReqSeq = 0;
+    let r2d2CompanionReqSeq = 0;
     const glbNpcReqSeq: Partial<Record<GlbCharacterSlot, number>> = {};
     const glbStaticInsts = new Map<string, GlbStaticInstance>();
     const glbPlacementsPending = new Map<string, Promise<GlbStaticInstance | null>>();
@@ -6548,9 +6619,27 @@ export default function App() {
       glbE11Tpv.group.rotation.set(0, 0, 0);
     };
 
-    const setActorNativeMeshesVisible = (root: THREE.Object3D, visible: boolean) => {
+    const setActorNativeMeshesVisible = (
+      root: THREE.Object3D,
+      visible: boolean,
+      skipRoot?: THREE.Object3D | null
+    ) => {
+      const isInsideSkipped = (obj: THREE.Object3D): boolean => {
+        if (!skipRoot) return false;
+        let cur: THREE.Object3D | null = obj;
+        while (cur && cur !== root) {
+          if (cur === skipRoot) return true;
+          cur = cur.parent;
+        }
+        return false;
+      };
       root.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh && obj !== localSpeechBubble.sprite && obj.name !== 'blobShadow') {
+        if (
+          (obj as THREE.Mesh).isMesh &&
+          obj !== localSpeechBubble.sprite &&
+          obj.name !== 'blobShadow' &&
+          !isInsideSkipped(obj)
+        ) {
           obj.visible = visible;
         }
       });
@@ -6640,7 +6729,13 @@ export default function App() {
       ...mosEspaData.citizens,
     ];
 
+    let syncR2d2DroidsImpl: (cfg: GlbSlotAssignment | null) => Promise<void> = async () => {};
+
     const syncGlbNpcRoleImpl = async (slot: GlbCharacterSlot, cfg: GlbSlotAssignment | null) => {
+      if (slot === 'r2d2') {
+        await syncR2d2DroidsImpl(cfg);
+        return;
+      }
       const reqId = (glbNpcReqSeq[slot] ?? 0) + 1;
       glbNpcReqSeq[slot] = reqId;
       const targets = allCitizenLists().filter((c) => citizenRoleToGlbSlot(c) === slot);
@@ -6689,7 +6784,7 @@ export default function App() {
         }
         inst.blobShadow.visible = false;
         // Hide built-in meshes cleanly and attach skeleton-cloned GLB inside the NPC's patrol root
-        setActorNativeMeshesVisible(c.group, false);
+        setActorNativeMeshesVisible(c.group, false, inst.group);
         c.group.add(inst.group);
         glbNpcClones.set(c, { slot, assetId: cfg.assetId, inst, blaster });
       }
@@ -8143,10 +8238,58 @@ export default function App() {
       y: number;
       z: number;
       yaw: number;
+      customGlbInst?: GlbCharacterInstance | null;
+      customAssetId?: string | null;
     } | null = null;
 
+    const syncLocalCompanionR2d2 = async (cfg: GlbSlotAssignment | null) => {
+      const reqId = ++r2d2CompanionReqSeq;
+      const rig = localCompanionRig;
+      if (!rig || rig.cfg.type !== 'astromech' || !cfg) {
+        if (rig?.customGlbInst) {
+          rig.group.remove(rig.customGlbInst.group);
+          rig.customGlbInst.dispose();
+          rig.customGlbInst = null;
+          rig.customAssetId = null;
+        }
+        if (rig) setActorNativeMeshesVisible(rig.group, true);
+        return;
+      }
+      if (rig.customGlbInst && rig.customAssetId === cfg.assetId) {
+        rig.customGlbInst.applySlotTransform(cfg);
+        rig.customGlbInst.applyClipMap(cfg.clipMap || {});
+        setActorNativeMeshesVisible(rig.group, false, rig.customGlbInst.group);
+        return;
+      }
+      const inst = await createGlbCharacterRigInstance(cfg.assetId, cfg, tex.blobShadow, 1.05, {
+        slot: 'r2d2',
+      });
+      if (engineDisposed || reqId !== r2d2CompanionReqSeq || localCompanionRig !== rig) {
+        inst?.dispose();
+        return;
+      }
+      if (!inst) {
+        setActorNativeMeshesVisible(rig.group, true, rig.customGlbInst?.group);
+        return;
+      }
+      if (rig.customGlbInst) {
+        rig.group.remove(rig.customGlbInst.group);
+        rig.customGlbInst.dispose();
+      }
+      rig.customGlbInst = inst;
+      rig.customAssetId = cfg.assetId;
+      setActorNativeMeshesVisible(rig.group, false, inst.group);
+      rig.group.add(inst.group);
+    };
+
     const rebuildLocalCompanion = (cfg: CompanionDroidConfig | null) => {
+      r2d2CompanionReqSeq += 1;
       if (localCompanionRig) {
+        if (localCompanionRig.customGlbInst) {
+          localCompanionRig.group.remove(localCompanionRig.customGlbInst.group);
+          localCompanionRig.customGlbInst.dispose();
+          localCompanionRig.customGlbInst = null;
+        }
         scene.remove(localCompanionRig.group);
         localCompanionRig = null;
       }
@@ -8170,6 +8313,9 @@ export default function App() {
         z: sz,
         yaw: game.playerYaw,
       };
+      if (cfg.type === 'astromech' && glbManifestRef.current.slots.r2d2) {
+        void syncLocalCompanionR2d2(glbManifestRef.current.slots.r2d2 ?? null);
+      }
     };
 
     // ------------------------------------------------------------------------
@@ -8186,11 +8332,15 @@ export default function App() {
       emoteUntilSec: number;
       companion?: {
         key: string;
+        type: 'astromech' | 'protocol';
         group: THREE.Group;
         head: THREE.Group;
         x: number;
         y: number;
         z: number;
+        customGlbInst?: GlbCharacterInstance | null;
+        customAssetId?: string | null;
+        reqSeq?: number;
       } | null;
       vehicleLandspeeder?: ReturnType<typeof buildLandspeederModel> | null;
       vehicleSwoop?: ReturnType<typeof buildSwoopBikeModel> | null;
@@ -8312,7 +8462,14 @@ export default function App() {
         entry.glbBlaster = null;
       }
       scene.remove(entry.rig.group);
-      if (entry.companion) scene.remove(entry.companion.group);
+      if (entry.companion) {
+        if (entry.companion.customGlbInst) {
+          entry.companion.group.remove(entry.companion.customGlbInst.group);
+          entry.companion.customGlbInst.dispose();
+          entry.companion.customGlbInst = null;
+        }
+        scene.remove(entry.companion.group);
+      }
       if (entry.vehicleLandspeeder) scene.remove(entry.vehicleLandspeeder.group);
       if (entry.vehicleSwoop) scene.remove(entry.vehicleSwoop.group);
       if (entry.downedBeacon) {
@@ -8325,11 +8482,129 @@ export default function App() {
       (entry.nameplate.sprite.material as THREE.Material).dispose();
     };
 
+    const syncRemoteCompanionR2d2 = async (
+      entry: RemoteActorEntry,
+      cfg: GlbSlotAssignment | null
+    ) => {
+      const comp = entry.companion;
+      if (!comp) return;
+      const reqId = (comp.reqSeq ?? 0) + 1;
+      comp.reqSeq = reqId;
+      if (comp.type !== 'astromech' || !cfg) {
+        if (comp.customGlbInst) {
+          comp.group.remove(comp.customGlbInst.group);
+          comp.customGlbInst.dispose();
+          comp.customGlbInst = null;
+          comp.customAssetId = null;
+        }
+        setActorNativeMeshesVisible(comp.group, true);
+        return;
+      }
+      if (comp.customGlbInst && comp.customAssetId === cfg.assetId) {
+        comp.customGlbInst.applySlotTransform(cfg);
+        comp.customGlbInst.applyClipMap(cfg.clipMap || {});
+        setActorNativeMeshesVisible(comp.group, false, comp.customGlbInst.group);
+        return;
+      }
+      const inst = await createGlbCharacterRigInstance(cfg.assetId, cfg, tex.blobShadow, 1.05, {
+        slot: 'r2d2',
+      });
+      if (
+        engineDisposed ||
+        comp.reqSeq !== reqId ||
+        entry.companion !== comp ||
+        remoteActors.get(entry.state.id) !== entry
+      ) {
+        inst?.dispose();
+        return;
+      }
+      if (!inst) {
+        setActorNativeMeshesVisible(comp.group, true, comp.customGlbInst?.group);
+        return;
+      }
+      if (comp.customGlbInst) {
+        comp.group.remove(comp.customGlbInst.group);
+        comp.customGlbInst.dispose();
+      }
+      comp.customGlbInst = inst;
+      comp.customAssetId = cfg.assetId;
+      setActorNativeMeshesVisible(comp.group, false, inst.group);
+      comp.group.add(inst.group);
+    };
+
+    syncR2d2DroidsImpl = async (cfg: GlbSlotAssignment | null) => {
+      const reqId = ++r2d2WorldReqSeq;
+      const worldTargets: Array<{ zone: ZoneId; droid: AnimatedDroid }> = [];
+      (Object.keys(zoneDroids) as ZoneId[]).forEach((z) => {
+        for (const d of zoneDroids[z]) {
+          if (d.kind === 'astromech_blue') {
+            worldTargets.push({ zone: z, droid: d });
+          }
+        }
+      });
+
+      void syncLocalCompanionR2d2(cfg);
+      remoteActors.forEach((entry) => {
+        if (entry.companion) {
+          void syncRemoteCompanionR2d2(entry, cfg);
+        }
+      });
+
+      if (!cfg) {
+        for (const { droid } of worldTargets) {
+          const prev = customR2d2Rigs.get(droid);
+          if (prev) {
+            droid.group.remove(prev.inst.group);
+            prev.inst.dispose();
+            customR2d2Rigs.delete(droid);
+          }
+          setActorNativeMeshesVisible(droid.group, true);
+        }
+        return;
+      }
+
+      for (const { zone, droid } of worldTargets) {
+        const prev = customR2d2Rigs.get(droid);
+        if (prev && prev.assetId === cfg.assetId) {
+          prev.inst.applySlotTransform(cfg);
+          prev.inst.applyClipMap(cfg.clipMap || {});
+          setActorNativeMeshesVisible(droid.group, false, prev.inst.group);
+          continue;
+        }
+        const inst = await createGlbCharacterRigInstance(cfg.assetId, cfg, tex.blobShadow, 1.08, {
+          slot: 'r2d2',
+        });
+        if (engineDisposed || r2d2WorldReqSeq !== reqId) {
+          inst?.dispose();
+          return;
+        }
+        if (!inst) {
+          setActorNativeMeshesVisible(droid.group, true, prev?.inst.group);
+          continue;
+        }
+        if (prev) {
+          droid.group.remove(prev.inst.group);
+          prev.inst.dispose();
+        }
+        if (zone === 'spaceport') {
+          stripCityShadows(inst.group);
+        }
+        setActorNativeMeshesVisible(droid.group, false, inst.group);
+        droid.group.add(inst.group);
+        customR2d2Rigs.set(droid, { zone, assetId: cfg.assetId, inst });
+      }
+    };
+
     const syncRemoteCompanion = (entry: RemoteActorEntry, cfg: CompanionDroidConfig | null | undefined) => {
       const clean = sanitizeCompanionDroid(cfg);
       const nextKey = clean ? `${clean.type}:${clean.colorId}` : '';
       if ((entry.companion?.key ?? '') === nextKey) return;
       if (entry.companion) {
+        if (entry.companion.customGlbInst) {
+          entry.companion.group.remove(entry.companion.customGlbInst.group);
+          entry.companion.customGlbInst.dispose();
+          entry.companion.customGlbInst = null;
+        }
         scene.remove(entry.companion.group);
         entry.companion = null;
       }
@@ -8341,7 +8616,18 @@ export default function App() {
       built.group.position.set(cx, entry.ry, cz);
       built.group.visible = entry.state.zone === game.zone;
       scene.add(built.group);
-      entry.companion = { key: nextKey, group: built.group, head: built.head, x: cx, y: entry.ry, z: cz };
+      entry.companion = {
+        key: nextKey,
+        type: clean.type,
+        group: built.group,
+        head: built.head,
+        x: cx,
+        y: entry.ry,
+        z: cz,
+      };
+      if (clean.type === 'astromech' && glbManifestRef.current.slots.r2d2) {
+        void syncRemoteCompanionR2d2(entry, glbManifestRef.current.slots.r2d2 ?? null);
+      }
     };
 
     const upsertRemoteActor = (remote: RemotePlayerState) => {
@@ -13525,7 +13811,13 @@ export default function App() {
           if (!show) continue;
         }
         d.phase += dt;
-        if (d.kind === 'astromech_blue' || d.kind === 'astromech_red' || d.kind === 'astromech_ochre') {
+        const customR2 = d.kind === 'astromech_blue' ? customR2d2Rigs.get(d) : undefined;
+        if (customR2) {
+          customR2.inst.updateAnimation(dt, elapsed, 0, false, false, false);
+          if (!customR2.inst.hasEmbeddedAnimations) {
+            customR2.inst.group.rotation.y = Math.sin(elapsed * 0.65 + d.phase) * 0.14;
+          }
+        } else if (d.kind === 'astromech_blue' || d.kind === 'astromech_red' || d.kind === 'astromech_ochre') {
           if (d.head) d.head.rotation.y = Math.sin(elapsed * 0.85 + d.phase) * 0.85;
           if (d.blinkMat) {
             const on = Math.sin(elapsed * 4.5 + d.phase) > 0;
@@ -15047,7 +15339,12 @@ export default function App() {
             entry.companion.y = getGroundHeight(game.zone, entry.companion.x, entry.companion.z);
             entry.companion.group.position.set(entry.companion.x, entry.companion.y, entry.companion.z);
             entry.companion.group.rotation.y = entry.ryaw;
-            entry.companion.head.rotation.y = Math.sin(elapsed * 2.1 + entry.rx) * 0.28;
+            if (entry.companion.customGlbInst) {
+              const rCompSpeed = Math.hypot(tx - entry.companion.x, tz - entry.companion.z) > 0.25 ? 2.2 : 0;
+              entry.companion.customGlbInst.updateAnimation(dt, elapsed, rCompSpeed, false, false, false);
+            } else {
+              entry.companion.head.rotation.y = Math.sin(elapsed * 2.1 + entry.rx) * 0.28;
+            }
           }
         }
       });
@@ -15075,13 +15372,22 @@ export default function App() {
             localCompanionRig.z = cz;
           }
           localCompanionRig.y = getGroundHeight(game.zone, localCompanionRig.x, localCompanionRig.z, game.py);
-          const bob = localCompanionRig.cfg.type === 'astromech' ? Math.sin(elapsed * 5.2) * 0.015 : 0;
+          const hasCustomLocalR2 = Boolean(localCompanionRig.customGlbInst);
+          const bob =
+            !hasCustomLocalR2 && localCompanionRig.cfg.type === 'astromech'
+              ? Math.sin(elapsed * 5.2) * 0.015
+              : 0;
           localCompanionRig.group.position.set(localCompanionRig.x, localCompanionRig.y + bob, localCompanionRig.z);
           localCompanionRig.group.rotation.y = Math.atan2(
             game.px - localCompanionRig.x,
             game.pz - localCompanionRig.z
           );
-          localCompanionRig.head.rotation.y = Math.sin(elapsed * 2.4) * 0.35;
+          if (localCompanionRig.customGlbInst) {
+            const compMoveSpeed = distToTarget > 0.35 ? 2.4 : 0;
+            localCompanionRig.customGlbInst.updateAnimation(dt, elapsed, compMoveSpeed, false, false, false);
+          } else {
+            localCompanionRig.head.rotation.y = Math.sin(elapsed * 2.4) * 0.35;
+          }
         }
       }
 
@@ -17288,6 +17594,16 @@ export default function App() {
         entry.inst.dispose();
       });
       glbNpcClones.clear();
+      customR2d2Rigs.forEach((entry, droid) => {
+        droid.group.remove(entry.inst.group);
+        entry.inst.dispose();
+      });
+      customR2d2Rigs.clear();
+      if (localCompanionRig?.customGlbInst) {
+        localCompanionRig.group.remove(localCompanionRig.customGlbInst.group);
+        localCompanionRig.customGlbInst.dispose();
+        localCompanionRig.customGlbInst = null;
+      }
       glbStaticInsts.forEach((inst) => {
         zoneGroupMap[inst.zone as ZoneId]?.remove(inst.group);
         inst.dispose();

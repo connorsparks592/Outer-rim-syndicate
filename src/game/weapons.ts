@@ -192,34 +192,34 @@ export function buildStarWarsBlaster(
 
   // Fast PS2-era MeshPhongMaterial metallic & wood materials
   const bodyMat = new THREE.MeshPhongMaterial({
-    color: isE11 ? 0x3b434f : isCarbine ? 0x62544a : 0x4b5563,
+    color: isE11 ? 0x88919c : isCarbine ? 0xa69488 : 0x949ea8,
     map: tex.metalPlating,
-    specular: 0x64748b,
+    specular: 0xcbd5e1,
     shininess: 65,
   });
   const silverMat = new THREE.MeshPhongMaterial({
-    color: isCarbine ? 0xb8966b : 0xc0cad8,
+    color: isCarbine ? 0xd8b88c : 0xdce4ee,
     map: tex.metalPlating,
-    specular: 0xe2e8f0,
+    specular: 0xf1f5f9,
     shininess: 85,
   });
   const brassMat = new THREE.MeshPhongMaterial({
-    color: 0xd4a652,
+    color: 0xe6be72,
     map: tex.metalPlating,
     specular: 0xffe4b5,
     shininess: 82,
   });
   const woodTex = getWoodGripTexture();
   const gripMat = new THREE.MeshPhongMaterial({
-    color: isE11 ? 0x3b3f47 : isCarbine ? 0xc09574 : 0xd4a47e,
+    color: isE11 ? 0x848c96 : isCarbine ? 0xc09574 : 0xd4a47e,
     map: isE11 ? tex.metalPlating : woodTex,
-    specular: isE11 ? 0x64748b : 0x3b2818,
+    specular: isE11 ? 0xb0bac6 : 0x3b2818,
     shininess: isE11 ? 45 : 18,
   });
   const guardMat = new THREE.MeshPhongMaterial({
-    color: isE11 ? 0x3b434f : isCarbine ? 0x62544a : 0x4b5563,
+    color: isE11 ? 0x88919c : isCarbine ? 0xa69488 : 0x949ea8,
     map: tex.metalPlating,
-    specular: 0x64748b,
+    specular: 0xcbd5e1,
     shininess: 60,
     side: THREE.DoubleSide,
   });

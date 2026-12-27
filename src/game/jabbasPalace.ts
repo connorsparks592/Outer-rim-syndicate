@@ -111,8 +111,8 @@ function buildBomarrWalker(tex: TextureLibrary): BomarrWalkerRig {
   const group = new THREE.Group();
   const ironMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x333942,
-    specular: 0x94a3b8,
+    color: 0x88919c,
+    specular: 0xcbd5e1,
     shininess: 54,
   });
   const jarMat = new THREE.MeshPhongMaterial({
@@ -423,20 +423,20 @@ export function buildJabbasPalaceInteriorGroup(tex: TextureLibrary): JabbaPalace
 
   const stoneMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0x865d42,
+    color: 0xac9a87,
   });
   const darkStoneMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0x4d3426,
+    color: 0x756658,
   });
   const floorMat = new THREE.MeshLambertMaterial({
     map: tex.cobblestonePaving,
-    color: 0x6b4b35,
+    color: 0x9c8b7a,
   });
   const ironMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x2f2a29,
-    specular: 0x78716c,
+    color: 0x867e78,
+    specular: 0xb8b0a8,
     shininess: 46,
   });
   const brassMat = new THREE.MeshPhongMaterial({
@@ -467,9 +467,16 @@ export function buildJabbasPalaceInteriorGroup(tex: TextureLibrary): JabbaPalace
   group.add(hallFloor);
 
   // EV-9D9 Dungeon Floor (x: -24..-5.5, z: 12..26)
+  const dungeonFloorMat = new THREE.MeshPhongMaterial({
+    map: tex.metalFloor,
+    normalMap: tex.metalFloorNormal,
+    color: 0x9c9894,
+    specular: 0xcbd5e1,
+    shininess: 46,
+  });
   const dungeonFloor = new THREE.Mesh(
     applyWorldPlaneUVs(new THREE.PlaneGeometry(19, 14.5), 19, 14.5, TILE_METERS.METAL),
-    ironMat
+    dungeonFloorMat
   );
   dungeonFloor.rotation.x = -Math.PI / 2;
   dungeonFloor.position.set(-14.8, 0, 19.0);
@@ -866,8 +873,8 @@ export function buildJabbasPalaceInteriorGroup(tex: TextureLibrary): JabbaPalace
   const carboniteMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
     normalMap: tex.metalPlatingNormal,
-    color: 0x64748b,
-    specular: 0xcbd5e1,
+    color: 0xaab4c0,
+    specular: 0xe2e8f0,
     shininess: 78,
   });
   const carboniteSlab = new THREE.Mesh(

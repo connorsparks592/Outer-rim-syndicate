@@ -8,6 +8,7 @@ import {
   ACTIVE_CHARACTER_IDB_SLOT,
   DEFAULT_CANTINA_GLB_ASSET_ID,
   DEFAULT_PLAYER_GLB_ASSET_ID,
+  getGlbAssetCompanionTextures,
   getGlbAssetUrl,
   INDEXEDDB_PLAYER_ASSET_ID,
   loadGlbArrayBuffer,
@@ -222,8 +223,114 @@ loader.register((parser) => {
   };
 });
 
-const fbxLoader = new FBXLoader();
-fbxLoader.setCrossOrigin('anonymous');
+const TINY_WHITE_PNG_DATA_URI =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+function resolveFbxTextureTarget(
+  rawUrl: string,
+  companionByBase: Map<string, string>,
+  suppressExternalTextures?: boolean
+): { resolved: string; isMissing: boolean } {
+  if (!rawUrl || /^(data:|blob:)/i.test(rawUrl)) {
+    return { resolved: rawUrl, isMissing: false };
+  }
+  if (/\.fbx(?:$|\?)/i.test(rawUrl)) {
+    return { resolved: rawUrl, isMissing: false };
+  }
+  if (suppressExternalTextures) {
+    return { resolved: TINY_WHITE_PNG_DATA_URI, isMissing: true };
+  }
+  const norm = rawUrl.replace(/\\/g, '/').split('?')[0];
+  const base = norm.split('/').pop() || '';
+  const lowerBase = base.toLowerCase();
+  if (companionByBase.has(lowerBase)) {
+    return { resolved: companionByBase.get(lowerBase)!, isMissing: false };
+  }
+  // Unbundled external FBX textures (e.g. C:\..., .tga, or bare R2D2_color.png not uploaded yet)
+  // must never fire 404 requests that leave Three.js textures black (vec4(0,0,0,1)).
+  return { resolved: TINY_WHITE_PNG_DATA_URI, isMissing: true };
+}
+
+class SafeFbxTextureLoader extends THREE.TextureLoader {
+  private readonly companionByBase: Map<string, string>;
+  private readonly suppressExternalTextures: boolean;
+
+  constructor(
+    manager: THREE.LoadingManager,
+    companionByBase: Map<string, string>,
+    suppressExternalTextures: boolean
+  ) {
+    super(manager);
+    this.companionByBase = companionByBase;
+    this.suppressExternalTextures = suppressExternalTextures;
+  }
+
+  override load(
+    url: string,
+    onLoad?: (data: THREE.Texture<HTMLImageElement>) => void,
+    onProgress?: (event: ProgressEvent) => void,
+    onError?: (err: unknown) => void
+  ): THREE.Texture<HTMLImageElement> {
+    const { resolved, isMissing } = resolveFbxTextureTarget(
+      url,
+      this.companionByBase,
+      this.suppressExternalTextures
+    );
+    if (isMissing) {
+      const placeholder = new THREE.Texture() as THREE.Texture<HTMLImageElement>;
+      placeholder.userData.__isMissingExternalTex = true;
+      return placeholder;
+    }
+    const tex = super.load(
+      resolved,
+      onLoad,
+      onProgress,
+      (err) => {
+        tex.userData.__isMissingExternalTex = true;
+        tex.userData.__brokenLoadError = true;
+        const listeners = tex.userData.__onMissingListeners as Array<() => void> | undefined;
+        if (listeners) {
+          for (const fn of listeners) fn();
+        }
+        onError?.(err);
+      }
+    );
+    tex.userData.__isMissingExternalTex = false;
+    return tex;
+  }
+}
+
+function buildFbxLoader(opts?: {
+  suppressExternalTextures?: boolean;
+  companionTextures?: string[];
+  modelUrl?: string;
+}): FBXLoader {
+  const manager = new THREE.LoadingManager();
+  const companionByBase = new Map<string, string>();
+  if (opts?.companionTextures && opts.companionTextures.length > 0) {
+    for (const texUrl of opts.companionTextures) {
+      const base = texUrl.replace(/\\/g, '/').split('/').pop()?.toLowerCase();
+      if (base) {
+        companionByBase.set(base, resolveModelUrl(texUrl));
+      }
+    }
+  }
+  const safeTexLoader = new SafeFbxTextureLoader(
+    manager,
+    companionByBase,
+    Boolean(opts?.suppressExternalTextures)
+  );
+  manager.addHandler(/\.(png|jpe?g|webp|tga|bmp|psd|tif|tiff)$/i, safeTexLoader);
+  manager.setURLModifier((url) => {
+    return resolveFbxTextureTarget(url, companionByBase, opts?.suppressExternalTextures).resolved;
+  });
+  const inst = new FBXLoader(manager);
+  inst.setCrossOrigin('anonymous');
+  return inst;
+}
+
+const fbxLoader = buildFbxLoader();
+const fbxInspectLoader = buildFbxLoader({ suppressExternalTextures: true });
 const gltfCache = new Map<string, Promise<ParsedModelBundle | null>>();
 const retargetedClipCache = new Map<string, THREE.AnimationClip>();
 const activeSlotObjectUrls = new Map<string, string>();
@@ -355,13 +462,22 @@ function detectModelFormat(buffer: ArrayBuffer, filenameHint?: string): 'glb' | 
   return 'glb';
 }
 
-function parseArrayBuffer(buffer: ArrayBuffer, filenameHint?: string): Promise<ParsedModelBundle> {
+function parseArrayBuffer(
+  buffer: ArrayBuffer,
+  filenameHint?: string,
+  opts?: { suppressExternalTextures?: boolean; companionTextures?: string[] }
+): Promise<ParsedModelBundle> {
   const safeCopy = buffer.slice(0);
   const fmt = detectModelFormat(safeCopy, filenameHint);
   if (fmt === 'fbx') {
     return new Promise((resolve, reject) => {
       try {
-        const group = fbxLoader.parse(safeCopy, '');
+        const loaderToUse = opts?.suppressExternalTextures
+          ? fbxInspectLoader
+          : opts?.companionTextures && opts.companionTextures.length > 0
+          ? buildFbxLoader({ companionTextures: opts.companionTextures, modelUrl: filenameHint })
+          : fbxLoader;
+        const group = loaderToUse.parse(safeCopy, '');
         resolve({
           scene: group,
           animations: Array.isArray(group.animations) ? group.animations : [],
@@ -416,7 +532,10 @@ async function loadBundleFromIndexedDbBuffer(
   return parseArrayBuffer(buffer, filenameHint);
 }
 
-async function tryFetchAndParseModel(url: string): Promise<ParsedModelBundle> {
+async function tryFetchAndParseModel(
+  url: string,
+  companionTextures?: string[]
+): Promise<ParsedModelBundle> {
   const res = await fetch(url, { cache: 'default' });
   if (!res.ok) {
     throw new Error(`HTTP ${res.status} fetching ${url}`);
@@ -429,18 +548,30 @@ async function tryFetchAndParseModel(url: string): Promise<ParsedModelBundle> {
   if (buf.byteLength < 12) {
     throw new Error(`Empty/truncated model response (${buf.byteLength} bytes) at ${url}`);
   }
-  return parseArrayBuffer(buf, url);
+  return parseArrayBuffer(buf, url, { companionTextures });
 }
 
-async function tryLoadModelUrl(url: string): Promise<ParsedModelBundle> {
+async function tryLoadModelUrl(
+  url: string,
+  companionTextures?: string[]
+): Promise<ParsedModelBundle> {
   const resolved = resolveModelUrl(url);
   if (/\.fbx(?:$|\?)/i.test(resolved)) {
-    const group = await fbxLoader.loadAsync(resolved);
-    return {
-      scene: group,
-      animations: Array.isArray(group.animations) ? group.animations : [],
-      format: 'fbx',
-    };
+    const loaderToUse = buildFbxLoader({ companionTextures, modelUrl: resolved });
+    try {
+      const group = await loaderToUse.loadAsync(resolved);
+      return {
+        scene: group,
+        animations: Array.isArray(group.animations) ? group.animations : [],
+        format: 'fbx',
+      };
+    } catch (fbxErr) {
+      try {
+        return await tryFetchAndParseModel(resolved, companionTextures);
+      } catch (fetchErr) {
+        throw fetchErr ?? fbxErr;
+      }
+    }
   }
   try {
     const gltf = await loader.loadAsync(resolved);
@@ -519,10 +650,11 @@ export async function loadCachedGltf(
           )
         );
 
+        const companionTextures = getGlbAssetCompanionTextures(assetId);
         let lastErr: unknown = null;
         for (const url of candidateUrls) {
           try {
-            bundle = await tryLoadModelUrl(url);
+            bundle = await tryLoadModelUrl(url, companionTextures);
             break;
           } catch (err) {
             lastErr = err;
@@ -533,7 +665,7 @@ export async function loadCachedGltf(
         if (!bundle) {
           const buf = await loadGlbArrayBuffer(assetId).catch(() => null);
           if (buf && buf.byteLength >= 12) {
-            bundle = await parseArrayBuffer(buf);
+            bundle = await parseArrayBuffer(buf, primaryUrl ?? undefined, { companionTextures });
           } else {
             if (lastErr) throw lastErr;
             return null;
@@ -799,7 +931,7 @@ export async function inspectGlbArrayBuffer(
 
   let bundle: ParsedModelBundle;
   try {
-    bundle = await parseArrayBuffer(buffer, filenameHint);
+    bundle = await parseArrayBuffer(buffer, filenameHint, { suppressExternalTextures: true });
   } catch (err) {
     if (hasGlbMagic) {
       return {
@@ -857,16 +989,180 @@ export async function inspectGlbArrayBuffer(
   };
 }
 
+function stripEmbeddedCamerasAndLights(root: THREE.Object3D): void {
+  const toRemove: THREE.Object3D[] = [];
+  root.traverse((obj) => {
+    if ((obj as THREE.Light).isLight || (obj as THREE.Camera).isCamera) {
+      toRemove.push(obj);
+    }
+  });
+  for (const node of toRemove) {
+    node.parent?.remove(node);
+  }
+}
+
 /**
  * Harmonizes imported GLB/FBX materials with our Natural Golden Hour lighting:
  * - Enables crisp cast/receive shadows on meshes.
  * - Prevents plastic mirror glare on clothes/stone downloaded from mixed exporters.
+ * - Fixes FBX exporter opacity=0 / single-sided negative-scale quirks.
  * - Preserves skinning, textures, alpha cutouts, and double-sided cloaks safely.
  */
-function normalizeGlbMaterials(
+type AstromechFallbackRole = 'head' | 'accent' | 'eye' | 'chassis';
+
+function isBrokenOrPlaceholderTexture(tex: THREE.Texture | null | undefined): boolean {
+  if (!tex) return false;
+  if (tex.userData?.__isMissingExternalTex === true || tex.userData?.__brokenLoadError === true) {
+    return true;
+  }
+  const img = tex.image as
+    | (Partial<HTMLImageElement> & { currentSrc?: string; width?: number })
+    | undefined;
+  if (img) {
+    const src = img.currentSrc || img.src || '';
+    if (src === TINY_WHITE_PNG_DATA_URI) return true;
+    if (img.complete === true && (img.naturalWidth ?? img.width ?? 0) === 0) return true;
+  }
+  return false;
+}
+
+function getAstromechFallbackRole(
+  meshLowerName: string,
+  matLowerName: string
+): AstromechFallbackRole | null {
+  const isAstromechMesh =
+    matLowerName.includes('astromech') ||
+    matLowerName.includes('r2d2') ||
+    matLowerName.includes('r2-d2') ||
+    meshLowerName === 'body' ||
+    meshLowerName === 'head' ||
+    meshLowerName === 'main_legs' ||
+    meshLowerName === 'middle_foot' ||
+    meshLowerName === 'front_arms' ||
+    meshLowerName === 'front_side_panels' ||
+    meshLowerName.includes('r2d2') ||
+    meshLowerName.includes('astromech');
+  if (!isAstromechMesh) return null;
+  if (
+    meshLowerName.includes('eye') ||
+    meshLowerName.includes('lens') ||
+    meshLowerName.includes('sensor') ||
+    meshLowerName.includes('projector')
+  ) {
+    return 'eye';
+  }
+  if (meshLowerName.includes('head') || meshLowerName.includes('dome')) {
+    return 'head';
+  }
+  if (
+    meshLowerName.includes('arm') ||
+    meshLowerName.includes('panel') ||
+    meshLowerName.includes('door') ||
+    meshLowerName.includes('flap') ||
+    meshLowerName.includes('light') ||
+    meshLowerName.includes('trim') ||
+    meshLowerName.includes('stripe') ||
+    meshLowerName.includes('vent')
+  ) {
+    return 'accent';
+  }
+  return 'chassis';
+}
+
+function applyMissingMapMaterialFallback(
+  mat: THREE.Material,
+  astromechRole: AstromechFallbackRole | null
+): void {
+  const mAny = mat as THREE.MeshStandardMaterial & THREE.MeshPhongMaterial & THREE.MeshLambertMaterial;
+  const texSlots = [
+    'map',
+    'normalMap',
+    'bumpMap',
+    'roughnessMap',
+    'metalnessMap',
+    'aoMap',
+    'emissiveMap',
+    'specularMap',
+    'alphaMap',
+  ] as const;
+  for (const slot of texSlots) {
+    const tex = (mAny as unknown as Record<string, THREE.Texture | null | undefined>)[slot];
+    if (isBrokenOrPlaceholderTexture(tex)) {
+      (mAny as unknown as Record<string, THREE.Texture | null>)[slot] = null;
+    }
+  }
+
+  if (mAny.map) return;
+
+  if (mAny.emissive && !mAny.emissiveMap) {
+    mAny.emissive.setHex(0x000000);
+  }
+
+  if (astromechRole) {
+    const palette: Record<
+      AstromechFallbackRole,
+      { color: number; specular: number; shininess: number; roughness: number; metalness: number }
+    > = {
+      head: {
+        color: 0xd4dce6,
+        specular: 0x64748b,
+        shininess: 46,
+        roughness: 0.34,
+        metalness: 0.52,
+      },
+      accent: {
+        color: 0x1d4ed8,
+        specular: 0x3b82f6,
+        shininess: 38,
+        roughness: 0.42,
+        metalness: 0.18,
+      },
+      eye: {
+        color: 0x0f172a,
+        specular: 0x60a5fa,
+        shininess: 64,
+        roughness: 0.2,
+        metalness: 0.45,
+      },
+      chassis: {
+        color: 0xeef3f8,
+        specular: 0x475569,
+        shininess: 28,
+        roughness: 0.48,
+        metalness: 0.1,
+      },
+    };
+    const spec = palette[astromechRole];
+    if (mAny.color) mAny.color.setHex(spec.color);
+    if (mAny.isMeshPhongMaterial) {
+      mAny.specular?.setHex(spec.specular);
+      mAny.shininess = spec.shininess;
+    } else if (mAny.isMeshStandardMaterial) {
+      mAny.roughness = spec.roughness;
+      mAny.metalness = spec.metalness;
+    }
+  } else if (mAny.color) {
+    const lum = mAny.color.r * 0.299 + mAny.color.g * 0.587 + mAny.color.b * 0.114;
+    if (lum < 0.08) {
+      mAny.color.setHex(0x7c8796);
+    }
+  }
+  mat.needsUpdate = true;
+}
+
+/**
+ * Harmonizes imported GLB/FBX materials with our Natural Golden Hour lighting:
+ * - Enables crisp cast/receive shadows on meshes & hides 0-triangle curve helpers.
+ * - Prevents plastic mirror glare on clothes/stone downloaded from mixed exporters.
+ * - Fixes FBX exporter opacity=0, #0025cc Blender tints, and missing external textures.
+ * - Preserves skinning, textures, alpha cutouts, and double-sided cloaks safely.
+ */
+export function normalizeGlbMaterials(
   root: THREE.Object3D,
   opts?: { isInteriorShell?: boolean }
 ): void {
+  stripEmbeddedCamerasAndLights(root);
+  root.updateMatrixWorld(true);
   const clonedByUuid = new Map<string, THREE.Material>();
   const isInteriorShell = Boolean(opts?.isInteriorShell);
 
@@ -874,15 +1170,32 @@ function normalizeGlbMaterials(
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     const lowerName = (mesh.name || '').toLowerCase();
+    const geo = mesh.geometry;
+    const vertCount = geo?.index ? geo.index.count : geo?.attributes?.position?.count ?? 0;
+    if (vertCount < 3 || lowerName === 'nurbspath' || lowerName.startsWith('nurbspath.')) {
+      mesh.visible = false;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      return;
+    }
+
     // Interior shell buildings (e.g. custom Cantina GLB) don't need exterior directional shadow casting
     mesh.castShadow = !isInteriorShell;
     mesh.receiveShadow = true;
     mesh.frustumCulled = !(mesh as THREE.SkinnedMesh).isSkinnedMesh;
+    const hasNegativeDeterminant = mesh.matrixWorld.determinant() < 0;
 
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const clonedMats = mats.map((m) => {
       if (!m) return m;
-      let clone = clonedByUuid.get(m.uuid);
+      const matLowerName = (m.name || '').toLowerCase();
+      const srcMap = (m as THREE.MeshStandardMaterial & THREE.MeshPhongMaterial).map;
+      const mapIsMissing = !srcMap || isBrokenOrPlaceholderTexture(srcMap);
+      const astromechRole = getAstromechFallbackRole(lowerName, matLowerName);
+      const cacheKey =
+        mapIsMissing && astromechRole ? `${m.uuid}::astro::${astromechRole}` : m.uuid;
+
+      let clone = clonedByUuid.get(cacheKey);
       if (!clone) {
         clone = m.clone();
         const std = clone as THREE.MeshStandardMaterial;
@@ -900,33 +1213,97 @@ function normalizeGlbMaterials(
           phys.depthWrite = false;
         }
 
+        if (!isTransmissiveGlass && 'opacity' in clone && typeof clone.opacity === 'number') {
+          // Many Blender/Maya FBX exporters write TransparencyFactor=1 -> opacity=0 on solid opaque parts
+          if (clone.opacity <= 0.02) {
+            clone.opacity = 1;
+            clone.transparent = false;
+          } else if (
+            clone.transparent &&
+            clone.opacity >= 0.99 &&
+            !('alphaMap' in clone && (clone as THREE.MeshPhongMaterial).alphaMap)
+          ) {
+            clone.transparent = false;
+          }
+        }
+
         if (std.isMeshStandardMaterial) {
           if (!std.metalnessMap && std.metalness < 0.35) {
             std.roughness = Math.max(std.roughness, 0.58);
           }
           // Subtle safety so dark hair/robes don't clip to flat black
           std.envMapIntensity = Math.min(std.envMapIntensity ?? 1, 0.85);
+          if (std.map) {
+            if (isBrokenOrPlaceholderTexture(std.map)) {
+              applyMissingMapMaterialFallback(clone, astromechRole);
+            } else {
+              std.map.colorSpace = THREE.SRGBColorSpace;
+              std.map.needsUpdate = true;
+            }
+          }
         } else if ((clone as THREE.MeshPhongMaterial).isMeshPhongMaterial) {
           const phong = clone as THREE.MeshPhongMaterial;
-          phong.shininess = Math.min(phong.shininess ?? 30, 26);
-          if (phong.specular) {
-            phong.specular.multiplyScalar(0.35);
-          }
-          if (phong.map) {
+          if (phong.map && !isBrokenOrPlaceholderTexture(phong.map)) {
             phong.map.colorSpace = THREE.SRGBColorSpace;
             phong.map.needsUpdate = true;
+            const colorHex = phong.color ? phong.color.getHex() : 0xffffff;
+            const emissiveHex = phong.emissive ? phong.emissive.getHex() : 0x000000;
+            const isBlenderPlaceholderTint =
+              colorHex === 0x0025cc ||
+              (emissiveHex === colorHex && colorHex !== 0x000000 && colorHex !== 0xffffff) ||
+              (Boolean(astromechRole) && colorHex !== 0xffffff);
+            if (isBlenderPlaceholderTint) {
+              phong.color?.setHex(0xffffff);
+              phong.emissive?.setHex(0x000000);
+              phong.specular?.setHex(0x334155);
+            } else {
+              if (phong.specular) {
+                phong.specular.multiplyScalar(0.42);
+              }
+              if (
+                phong.emissive &&
+                !phong.emissiveMap &&
+                emissiveHex === colorHex &&
+                emissiveHex !== 0x000000
+              ) {
+                phong.emissive.setHex(0x000000);
+              }
+            }
+            phong.shininess = Math.min(phong.shininess ?? 30, 32);
+            const listeners =
+              (phong.map.userData.__onMissingListeners as Array<() => void> | undefined) ?? [];
+            listeners.push(() => applyMissingMapMaterialFallback(clone!, astromechRole));
+            phong.map.userData.__onMissingListeners = listeners;
+          } else {
+            if (phong.map || astromechRole) {
+              applyMissingMapMaterialFallback(clone, astromechRole);
+            } else {
+              phong.shininess = Math.min(phong.shininess ?? 30, 32);
+              if (phong.specular) {
+                phong.specular.multiplyScalar(0.42);
+              }
+              if (phong.emissive && !phong.emissiveMap && phong.emissive.getHex() === phong.color?.getHex()) {
+                phong.emissive.setHex(0x000000);
+              }
+            }
           }
         } else if ((clone as THREE.MeshLambertMaterial).isMeshLambertMaterial) {
           const lamb = clone as THREE.MeshLambertMaterial;
           if (lamb.map) {
-            lamb.map.colorSpace = THREE.SRGBColorSpace;
-            lamb.map.needsUpdate = true;
+            if (isBrokenOrPlaceholderTexture(lamb.map)) {
+              applyMissingMapMaterialFallback(clone, astromechRole);
+            } else {
+              lamb.map.colorSpace = THREE.SRGBColorSpace;
+              lamb.map.needsUpdate = true;
+            }
           }
         }
+
         if (!isTransmissiveGlass && std.transparent && std.opacity < 0.98) {
           std.alphaTest = Math.max(std.alphaTest || 0, 0.05);
         }
         if (
+          hasNegativeDeterminant ||
           lowerName.includes('cape') ||
           lowerName.includes('cloak') ||
           lowerName.includes('robe') ||
@@ -937,7 +1314,7 @@ function normalizeGlbMaterials(
         ) {
           clone.side = THREE.DoubleSide;
         }
-        clonedByUuid.set(m.uuid, clone);
+        clonedByUuid.set(cacheKey, clone);
       }
       return clone;
     });

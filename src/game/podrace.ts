@@ -340,7 +340,7 @@ function buildCaveTunnelMesh(
 
   const innerMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0x8f4c24,
+    color: 0xbba892,
     vertexColors: true,
     side: THREE.DoubleSide,
   });
@@ -353,7 +353,7 @@ function buildCaveTunnelMesh(
   outerGeo.computeVertexNormals();
   const outerMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xcc6528,
+    color: 0xdfd0bc,
     side: THREE.DoubleSide,
   });
   const outerMesh = new THREE.Mesh(outerGeo, outerMat);
@@ -364,7 +364,7 @@ function buildCaveTunnelMesh(
   // Jagged hanging stalactites & wall guide beacons inside the cave
   const stalMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0x7a3d1c,
+    color: 0xa89580,
   });
   const beaconMat = new THREE.MeshBasicMaterial({ color: beaconColor });
 
@@ -422,7 +422,7 @@ function buildTuskenRaiderModel(tex: TextureLibrary): {
   const leatherMat = new THREE.MeshPhongMaterial({ color: 0x3f2918, shininess: 18 });
   const metalMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x6b7280,
+    color: 0xb0b7c0,
     specular: 0xdbeafe,
     shininess: 52,
   });
@@ -608,7 +608,7 @@ export function buildPodraceTrackMesh(
   g.add(new THREE.Mesh(curbGeo, curbMat));
 
   // Glowing Trackside Route Banners & Canyon Marker Pylons around the expansive circuit
-  const metalMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x4f5660, shininess: 46 });
+  const metalMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x9aa2ac, shininess: 46 });
   const flagTs = [0.09, 0.14, 0.21, 0.28, 0.34, 0.41, 0.48, 0.62, 0.74, 0.81, 0.91, 0.96];
   flagTs.forEach((ft, idx) => {
     const p = curve.getPointAt(ft);
@@ -662,7 +662,7 @@ export function buildPodraceTrackMesh(
   const tuskenSnipers: TuskenSniperRuntime[] = [];
   const ledgeMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xb24f20,
+    color: 0xd6c3ab,
     vertexColors: true,
   });
   const sniperTs = [0.638, 0.656, 0.676, 0.696, 0.715];
@@ -942,7 +942,7 @@ function buildJumbotronAssembly(
   const housingMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
     normalMap: tex.metalPlatingNormal,
-    color: 0x3b424c,
+    color: 0x929ba6,
     shininess: 46,
     vertexColors: true,
   });
@@ -1003,8 +1003,8 @@ function buildPersonalSeatPodium(
   const metalMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
     normalMap: tex.metalPlatingNormal,
-    color: 0x373f4a,
-    specular: 0x94a3b8,
+    color: 0x9099a4,
+    specular: 0xcbd5e1,
     shininess: 52,
   });
   const trimMat = new THREE.MeshPhongMaterial({
@@ -1158,8 +1158,8 @@ export function buildPodracerModel(
   });
   const darkMetal = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x262b33,
-    specular: 0x64748b,
+    color: 0x7e8792,
+    specular: 0xb0bac6,
     shininess: 48,
   });
   const chromeMat = new THREE.MeshPhongMaterial({

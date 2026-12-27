@@ -124,12 +124,12 @@ export function buildLandspeederModel(tex: TextureLibrary): {
   });
   const trimMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x475569,
+    color: 0x9aa4b0,
     shininess: 48,
   });
   const darkMetalMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x334155,
+    color: 0x828c98,
     shininess: 64,
   });
   const glassMat = new THREE.MeshPhongMaterial({
@@ -283,12 +283,12 @@ export function buildSwoopBikeModel(tex: TextureLibrary): {
 
   const chromeMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x94a3b8,
+    color: 0xd0d8e2,
     shininess: 72,
   });
   const engineMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x334155,
+    color: 0x86909c,
     shininess: 55,
   });
   const paintMat = new THREE.MeshPhongMaterial({
@@ -399,7 +399,7 @@ export function buildSpeederGaragePad(
   });
   const metalMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x475569,
+    color: 0x9ca4b0,
     shininess: 45,
   });
 

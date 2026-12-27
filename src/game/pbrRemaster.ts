@@ -13,7 +13,7 @@ export function upgradeTreeToPBR(
   tex: TextureLibrary,
   cache = new Map<THREE.Material, THREE.Material>()
 ): Map<THREE.Material, THREE.Material> {
-  const metalMaps = new Set<THREE.Texture>([tex.metalPlating]);
+  const metalMaps = new Set<THREE.Texture>([tex.metalPlating, tex.metalFloor]);
   const stoneMaps = new Set<THREE.Texture>([
     tex.stoneWallArcade,
     tex.cobblestonePaving,
@@ -60,9 +60,10 @@ export function upgradeTreeToPBR(
     let normalMap: THREE.Texture | null = src.normalMap ?? null;
 
     if (src.map && metalMaps.has(src.map)) {
-      roughnessMap = tex.metalPlatingRoughness;
-      metalnessMap = tex.metalPlatingMetalness;
-      normalMap = normalMap ?? tex.metalPlatingNormal;
+      const isFloor = src.map === tex.metalFloor;
+      roughnessMap = isFloor ? tex.metalFloorRoughness : tex.metalPlatingRoughness;
+      metalnessMap = isFloor ? tex.metalFloorMetalness : tex.metalPlatingMetalness;
+      normalMap = normalMap ?? (isFloor ? tex.metalFloorNormal : tex.metalPlatingNormal);
       metalness = shininess >= 68 ? 1.0 : 0.84;
       roughness = shininess >= 68 ? 0.78 : 0.94;
     } else if (src.map && src.map === tex.cargoStripe) {

@@ -321,7 +321,7 @@ function buildAlleySignpost(
   accentHex = '#fbbf24'
 ): THREE.Group {
   const g = new THREE.Group();
-  const metalMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x3b4149, shininess: 35 });
+  const metalMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x929ba6, shininess: 35 });
   const pole = new THREE.Mesh(createTurnedPostGeo(0.085, 3.08, 10), metalMat);
   pole.castShadow = true;
   g.add(pole);
@@ -427,7 +427,7 @@ function buildHydraulicCrane(tex: TextureLibrary, accentHex = 0xc27d38): { group
   const metalMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
     normalMap: tex.metalPlatingNormal,
-    color: 0x4b535e,
+    color: 0x9aa3af,
     shininess: 36,
   });
   const hazardMat = new THREE.MeshPhongMaterial({
@@ -516,7 +516,7 @@ function buildFuelTankCluster(tex: TextureLibrary, tint = 0xe07b34): THREE.Group
     color: tint,
     shininess: 36,
   });
-  const pipeMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x4b5563, shininess: 40 });
+  const pipeMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x9ea6b0, shininess: 40 });
   const stripeMat = new THREE.MeshPhongMaterial({ map: tex.cargoStripe, color: 0xb24f20, shininess: 20 });
 
   for (const dz of [-1.2, 1.2]) {
@@ -564,7 +564,7 @@ function buildFuelTankCluster(tex: TextureLibrary, tint = 0xe07b34): THREE.Group
  */
 function buildScaffoldingGantry(len: number, h: number, tex: TextureLibrary): THREE.Group {
   const g = new THREE.Group();
-  const metalMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x515861, shininess: 32 });
+  const metalMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0xa8b0ba, shininess: 32 });
   const deckMat = new THREE.MeshLambertMaterial({ map: tex.cargoStripe, color: 0xb24f20 });
 
   const posts = Math.max(2, Math.round(len / 3.6) + 1);
@@ -596,8 +596,8 @@ function buildScaffoldingGantry(len: number, h: number, tex: TextureLibrary): TH
  */
 function buildCommsMast(height: number, tex: TextureLibrary, beaconColor = 0xff6b35): THREE.Group {
   const g = new THREE.Group();
-  const metalMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x4e5661, shininess: 40 });
-  const rustMat = new THREE.MeshLambertMaterial({ map: tex.stoneWallArcade, color: 0xcc6528 });
+  const metalMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0xa4acb6, shininess: 40 });
+  const rustMat = new THREE.MeshLambertMaterial({ map: tex.stoneWallArcade, color: 0xdccab4 });
 
   const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.5, 2.2, 8), rustMat);
   plinth.position.y = 1.1;
@@ -776,7 +776,7 @@ function buildExteriorStairMesh(ramp: StairRamp, tex: TextureLibrary): THREE.Gro
   const g = new THREE.Group();
   const stoneMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xe07b34,
+    color: 0xede0cf,
     vertexColors: true,
   });
   const spanX = ramp.maxX - ramp.minX;
@@ -863,12 +863,16 @@ export function buildMosEisleyDetails(
 
   const wallMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xe07b34,
+    color: 0xede0cf,
     vertexColors: true,
+  });
+  const pavingMat = new THREE.MeshLambertMaterial({
+    map: tex.cobblestonePaving,
+    color: 0xf6eee4,
   });
   const metalMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x4f5761,
+    color: 0xa2aab4,
     shininess: 38,
   });
 
@@ -896,6 +900,13 @@ export function buildMosEisleyDetails(
   westLookout.castShadow = true;
   westLookout.receiveShadow = true;
   terraceStatic.add(westLookout);
+  const westLookoutCap = new THREE.Mesh(
+    applyWorldBoxUVs(new THREE.BoxGeometry(9.5, 0.08, 11.0), 9.5, 0.08, 11.0, TILE_METERS.PAVING),
+    pavingMat
+  );
+  westLookoutCap.position.set(-34.25, 3.82, 22.0);
+  westLookoutCap.receiveShadow = true;
+  terraceStatic.add(westLookoutCap);
   const westParapetW = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.72, 11.0), wallMat);
   westParapetW.position.set(-38.82, 4.16, 22.0);
   terraceStatic.add(westParapetW);
@@ -913,6 +924,13 @@ export function buildMosEisleyDetails(
   skyBridge.castShadow = true;
   skyBridge.receiveShadow = true;
   terraceStatic.add(skyBridge);
+  const skyBridgeCap = new THREE.Mesh(
+    applyWorldBoxUVs(new THREE.BoxGeometry(6.0, 0.08, 4.2), 6.0, 0.08, 4.2, TILE_METERS.PAVING),
+    pavingMat
+  );
+  skyBridgeCap.position.set(-28.5, 3.82, 15.9);
+  skyBridgeCap.receiveShadow = true;
+  terraceStatic.add(skyBridgeCap);
 
   // East Bazaar Sniper / Lookout Platform (walkable via East exterior stair, clear of Casino!)
   const eastDeckBlock = new THREE.Mesh(
@@ -929,6 +947,13 @@ export function buildMosEisleyDetails(
   eastDeckBlock.castShadow = true;
   eastDeckBlock.receiveShadow = true;
   terraceStatic.add(eastDeckBlock);
+  const eastDeckCap = new THREE.Mesh(
+    applyWorldBoxUVs(new THREE.BoxGeometry(8.0, 0.08, 11.0), 8.0, 0.08, 11.0, TILE_METERS.PAVING),
+    pavingMat
+  );
+  eastDeckCap.position.set(36.0, 3.82, 21.5);
+  eastDeckCap.receiveShadow = true;
+  terraceStatic.add(eastDeckCap);
   // Subtle rooftop parapet rim around East Lookout (keeps center deck open for walking!)
   const eastParapetS = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.75, 0.35), wallMat);
   eastParapetS.position.set(37.9, 4.18, 26.82);
@@ -952,6 +977,13 @@ export function buildMosEisleyDetails(
   soukDeck.castShadow = true;
   soukDeck.receiveShadow = true;
   terraceStatic.add(soukDeck);
+  const soukDeckCap = new THREE.Mesh(
+    applyWorldBoxUVs(new THREE.BoxGeometry(11.4, 0.08, 7.2), 11.4, 0.08, 7.2, TILE_METERS.PAVING),
+    pavingMat
+  );
+  soukDeckCap.position.set(-33.5, 4.22, 55.6);
+  soukDeckCap.receiveShadow = true;
+  terraceStatic.add(soukDeckCap);
 
   // Build exterior walkable stairs for the two new ramps (original West Bazaar stair already exists!)
   buildExteriorStairMesh(STAIR_RAMPS[1], tex).children.forEach((c) => terraceStatic.add(c.clone()));
@@ -1008,10 +1040,10 @@ export function buildMosEisleyDetails(
     lintel.castShadow = true;
     secCantina.add(lintel);
 
-    // Sunken stone curb framing colonnade apron
+    // Brick-paved colonnade apron framing West/East Cantina Lanes
     const apron = new THREE.Mesh(
       applyWorldBoxUVs(new THREE.BoxGeometry(2.1, 0.14, colSide.len + 0.2), 2.1, 0.14, colSide.len + 0.2, TILE_METERS.PAVING),
-      wallMat
+      pavingMat
     );
     apron.position.set(colSide.x, 0.04, colSide.cz);
     apron.receiveShadow = true;
@@ -1034,27 +1066,27 @@ export function buildMosEisleyDetails(
     v: number;
   }[] = [
     // NW Smuggler's Warrens (North of Jawa Scrapyard, West of West Market St)
-    { sector: secWestAlleys, x: -57.5, z: -15.5, w: 6.2, h: 6.0, d: 6.8, tint: 0xe07b34, v: 0 },
-    { sector: secWestAlleys, x: -79.5, z: -2.0, w: 7.4, h: 7.2, d: 8.2, tint: 0xf29f54, v: 1 },
-    { sector: secWestAlleys, x: -56.5, z: -3.2, w: 5.4, h: 5.2, d: 5.2, tint: 0xcc6528, v: 2 },
+    { sector: secWestAlleys, x: -57.5, z: -15.5, w: 6.2, h: 6.0, d: 6.8, tint: 0xede0cf, v: 0 },
+    { sector: secWestAlleys, x: -79.5, z: -2.0, w: 7.4, h: 7.2, d: 8.2, tint: 0xf5ede2, v: 1 },
+    { sector: secWestAlleys, x: -56.5, z: -3.2, w: 5.4, h: 5.2, d: 5.2, tint: 0xe0ceb8, v: 2 },
     // West Alley Switchback Pocket (between Grand Bazaar Ave & Freighter Row, x < -52)
-    { sector: secWestAlleys, x: -81.5, z: 35.0, w: 6.2, h: 6.8, d: 7.6, tint: 0xe07b34, v: 3 },
-    { sector: secWestAlleys, x: -56.8, z: 45.2, w: 5.8, h: 5.8, d: 5.4, tint: 0xcc6528, v: 1 },
-    { sector: secWestAlleys, x: -82.0, z: 54.5, w: 6.0, h: 7.4, d: 8.0, tint: 0xf29f54, v: 0 },
+    { sector: secWestAlleys, x: -81.5, z: 35.0, w: 6.2, h: 6.8, d: 7.6, tint: 0xede0cf, v: 3 },
+    { sector: secWestAlleys, x: -56.8, z: 45.2, w: 5.8, h: 5.8, d: 5.4, tint: 0xe0ceb8, v: 1 },
+    { sector: secWestAlleys, x: -82.0, z: 54.5, w: 6.0, h: 7.4, d: 8.0, tint: 0xf5ede2, v: 0 },
     // SW Backstreets & Ambush Pockets (z = 60..95, x < -52 & mid-SW)
-    { sector: secSwQuarter, x: -57.5, z: 72.5, w: 6.4, h: 6.4, d: 5.8, tint: 0xe07b34, v: 2 },
-    { sector: secSwQuarter, x: -82.0, z: 74.0, w: 6.2, h: 7.8, d: 7.4, tint: 0xcc6528, v: 3 },
-    { sector: secSwQuarter, x: -57.8, z: 85.0, w: 6.0, h: 5.8, d: 5.2, tint: 0xf29f54, v: 0 },
-    { sector: secSwQuarter, x: -81.8, z: 86.5, w: 6.4, h: 6.8, d: 6.4, tint: 0xe07b34, v: 1 },
-    { sector: secSwQuarter, x: -34.0, z: 85.5, w: 7.2, h: 6.2, d: 5.0, tint: 0xcc6528, v: 2 },
+    { sector: secSwQuarter, x: -57.5, z: 72.5, w: 6.4, h: 6.4, d: 5.8, tint: 0xede0cf, v: 2 },
+    { sector: secSwQuarter, x: -82.0, z: 74.0, w: 6.2, h: 7.8, d: 7.4, tint: 0xe0ceb8, v: 3 },
+    { sector: secSwQuarter, x: -57.8, z: 85.0, w: 6.0, h: 5.8, d: 5.2, tint: 0xf5ede2, v: 0 },
+    { sector: secSwQuarter, x: -81.8, z: 86.5, w: 6.4, h: 6.8, d: 6.4, tint: 0xede0cf, v: 1 },
+    { sector: secSwQuarter, x: -34.0, z: 85.5, w: 7.2, h: 6.2, d: 5.0, tint: 0xe0ceb8, v: 2 },
     // SE Repair & Cargo Alleys
-    { sector: secSeQuarter, x: 56.5, z: 83.5, w: 5.8, h: 5.8, d: 5.2, tint: 0xe07b34, v: 1 },
-    { sector: secSeQuarter, x: 83.0, z: 81.5, w: 6.4, h: 7.4, d: 7.8, tint: 0xf29f54, v: 0 },
-    { sector: secSeQuarter, x: 34.0, z: 85.5, w: 7.0, h: 6.0, d: 5.0, tint: 0xcc6528, v: 3 },
+    { sector: secSeQuarter, x: 56.5, z: 83.5, w: 5.8, h: 5.8, d: 5.2, tint: 0xede0cf, v: 1 },
+    { sector: secSeQuarter, x: 83.0, z: 81.5, w: 6.4, h: 7.4, d: 7.8, tint: 0xf5ede2, v: 0 },
+    { sector: secSeQuarter, x: 34.0, z: 85.5, w: 7.0, h: 6.0, d: 5.0, tint: 0xe0ceb8, v: 3 },
     // East Alley Flanking Blocks (North & South of Docking Bay 94)
-    { sector: secEastDocks, x: 83.5, z: -12.5, w: 6.6, h: 7.0, d: 8.8, tint: 0xe07b34, v: 2 },
-    { sector: secEastDocks, x: 58.2, z: -16.8, w: 7.2, h: 6.2, d: 5.6, tint: 0xcc6528, v: 0 },
-    { sector: secEastDocks, x: 83.5, z: 24.5, w: 6.0, h: 6.6, d: 6.8, tint: 0xf29f54, v: 1 },
+    { sector: secEastDocks, x: 83.5, z: -12.5, w: 6.6, h: 7.0, d: 8.8, tint: 0xede0cf, v: 2 },
+    { sector: secEastDocks, x: 58.2, z: -16.8, w: 7.2, h: 6.2, d: 5.6, tint: 0xe0ceb8, v: 0 },
+    { sector: secEastDocks, x: 83.5, z: 24.5, w: 6.0, h: 6.6, d: 6.8, tint: 0xf5ede2, v: 1 },
   ];
 
   const alleyHouseGroups: THREE.Group[] = [];
@@ -1182,9 +1214,9 @@ export function buildMosEisleyDetails(
   // --------------------------------------------------------------------------
   // West Cargo Blast Gate recessed into West Outer Wall (z = 35)
   const westCargoGate = buildExteriorBlastDoor(8.0, 5.6, tex, {
-    leafTint: 0x6c727a,
-    frameTint: 0x3e444b,
-    trimTint: 0x9c7244,
+    leafTint: 0x9ea6b0,
+    frameTint: 0x78818c,
+    trimTint: 0xcfa470,
     seamColor: 0xf59e0b,
     ribs: 4,
     showKeypad: false,
@@ -1196,9 +1228,9 @@ export function buildMosEisleyDetails(
 
   // East Cargo Blast Gate recessed into East Outer Wall (z = 35)
   const eastCargoGate = buildExteriorBlastDoor(8.0, 5.6, tex, {
-    leafTint: 0x6c727a,
-    frameTint: 0x3e444b,
-    trimTint: 0x9c7244,
+    leafTint: 0x9ea6b0,
+    frameTint: 0x78818c,
+    trimTint: 0xcfa470,
     seamColor: 0x38bdf8,
     ribs: 4,
     showKeypad: false,
@@ -1332,8 +1364,8 @@ export function buildMosEisleyDetails(
   const instDishGeo = new THREE.CylinderGeometry(0.95, 0.26, 0.34, 9);
   const instDishMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0xbac2cb,
-    specular: 0x94a3b8,
+    color: 0xdce2e8,
+    specular: 0xe2e8f0,
     shininess: 46,
   });
   const instDishes = new THREE.InstancedMesh(instDishGeo, instDishMat, dishSpots.length);

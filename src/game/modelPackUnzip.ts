@@ -5,10 +5,21 @@ export interface ExtractedModelEntry {
   buffer: ArrayBuffer;
 }
 
+export interface ExtractedModelTextureEntry {
+  name: string;
+  relativePath: string;
+  buffer: ArrayBuffer;
+}
+
 export interface ExtractZipPackResult {
   entries: ExtractedModelEntry[];
+  textures: ExtractedModelTextureEntry[];
   skippedNonModelCount: number;
   skippedTooLargeCount: number;
+}
+
+export function isModelCompanionImageFile(name: string): boolean {
+  return /\.(png|jpe?g|webp)$/i.test(name);
 }
 
 export function isZipArchiveFile(file: File, headBytes?: Uint8Array): boolean {
@@ -65,7 +76,7 @@ export async function extractModelFilesFromZip(
           ) {
             return false;
           }
-          if (!/\.(fbx|glb)$/i.test(base)) {
+          if (!/\.(fbx|glb)$/i.test(base) && !isModelCompanionImageFile(base)) {
             skippedNonModelCount += 1;
             return false;
           }
@@ -80,10 +91,13 @@ export async function extractModelFilesFromZip(
     );
   });
 
+  const allKeys = Object.keys(rawFiles).sort((a, b) => a.localeCompare(b));
+  const modelKeys = allKeys.filter((k) => /\.(fbx|glb)$/i.test(k));
+  const texKeys = allKeys.filter((k) => isModelCompanionImageFile(k));
+
   // Count basename occurrences so duplicate filenames in different subfolders keep parent folder context
-  const rawKeys = Object.keys(rawFiles).sort((a, b) => a.localeCompare(b));
   const baseCounts = new Map<string, number>();
-  for (const key of rawKeys) {
+  for (const key of modelKeys) {
     const { file } = sanitizePackEntryParts(key);
     const lower = file.toLowerCase();
     baseCounts.set(lower, (baseCounts.get(lower) ?? 0) + 1);
@@ -92,7 +106,7 @@ export async function extractModelFilesFromZip(
   const usedNames = new Set<string>();
   const entries: ExtractedModelEntry[] = [];
 
-  for (const key of rawKeys) {
+  for (const key of modelKeys) {
     const data = rawFiles[key];
     if (!data || data.byteLength < 16) continue;
     const { file, fullSafe } = sanitizePackEntryParts(key);
@@ -116,5 +130,22 @@ export async function extractModelFilesFromZip(
     });
   }
 
-  return { entries, skippedNonModelCount, skippedTooLargeCount };
+  const textures: ExtractedModelTextureEntry[] = [];
+  const seenTexNames = new Set<string>();
+  for (const key of texKeys) {
+    const data = rawFiles[key];
+    if (!data || data.byteLength < 16) continue;
+    const { file } = sanitizePackEntryParts(key);
+    if (seenTexNames.has(file.toLowerCase())) continue;
+    seenTexNames.add(file.toLowerCase());
+    const copy = new Uint8Array(data.byteLength);
+    copy.set(data);
+    textures.push({
+      name: file,
+      relativePath: key.replace(/\\/g, '/'),
+      buffer: copy.buffer,
+    });
+  }
+
+  return { entries, textures, skippedNonModelCount, skippedTooLargeCount };
 }

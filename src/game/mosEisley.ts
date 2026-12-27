@@ -50,18 +50,18 @@ function buildYT1300Freighter(tex: TextureLibrary): THREE.Group {
     map: tex.metalPlating,
     normalMap: tex.metalPlatingNormal,
     specularMap: tex.metalPlatingSpecular,
-    color: 0xd8d2c6,
+    color: 0xe8e4dc,
     shininess: 36,
-    specular: 0x9fa6ad,
+    specular: 0xbac2ca,
   });
   const trimMat = new THREE.MeshPhongMaterial({
     map: tex.cargoStripe,
-    color: 0x9b5a36,
+    color: 0xb86e46,
     shininess: 24,
   });
   const darkMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x3b4047,
+    color: 0x8c95a0,
     shininess: 48,
   });
   const glowBlue = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
@@ -187,12 +187,12 @@ function buildControlTower(tex: TextureLibrary): { group: THREE.Group; radarDish
   const group = new THREE.Group();
   const plasterMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xf29f54,
+    color: 0xf5ede2,
     vertexColors: true,
   });
   const metalMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x525b66,
+    color: 0xa6aeb8,
     shininess: 48,
   });
 
@@ -313,7 +313,7 @@ function buildSandcrawler(tex: TextureLibrary): THREE.Group {
   const rustMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
     normalMap: tex.metalPlatingNormal,
-    color: 0x6f4328,
+    color: 0xb88664,
     shininess: 18,
   });
   const treadMat = new THREE.MeshPhongMaterial({ color: 0x2c2623, shininess: 12 });
@@ -383,7 +383,7 @@ function buildDowagerQueenWreck(tex: TextureLibrary): THREE.Group {
   const hullMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
     normalMap: tex.metalPlatingNormal,
-    color: 0x86674c,
+    color: 0xcab49e,
     shininess: 16,
   });
   const main = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 6.4, 28, 12), hullMat);
@@ -490,7 +490,7 @@ function buildCourierShip(tex: TextureLibrary): THREE.Group {
   const hullMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
     normalMap: tex.metalPlatingNormal,
-    color: 0xcbd5e1,
+    color: 0xdfe6ee,
     shininess: 48,
   });
   const accentMat = new THREE.MeshPhongMaterial({
@@ -657,7 +657,7 @@ function buildCornerTower(tex: TextureLibrary): THREE.Group {
  */
 function buildCargoStack(tex: TextureLibrary, seed = 0): THREE.Group {
   const g = new THREE.Group();
-  const colors = [0x9c6e44, 0x5c6670, 0x8d4a2d, 0xb88b52];
+  const colors = [0xc29870, 0x9aa4ae, 0xb87454, 0xd4ae78];
   const crateMatA = new THREE.MeshPhongMaterial({
     map: tex.cargoStripe,
     color: colors[seed % colors.length],
@@ -668,7 +668,11 @@ function buildCargoStack(tex: TextureLibrary, seed = 0): THREE.Group {
     map: tex.metalPlating,
     color: colors[(seed + 1) % colors.length],
     shininess: 42,
-    specular: 0x9aa4b0,
+    specular: 0xb0bac6,
+  });
+  const palletWoodMat = new THREE.MeshLambertMaterial({
+    map: tex.barkWood,
+    color: 0xdecbb5,
   });
   const latchMat = new THREE.MeshPhongMaterial({
     color: 0x3b4048,
@@ -677,15 +681,15 @@ function buildCargoStack(tex: TextureLibrary, seed = 0): THREE.Group {
   });
   const drumMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: seed % 2 === 0 ? 0x7c3e26 : 0x3b635c,
+    color: seed % 2 === 0 ? 0xb87454 : 0x6ea096,
     shininess: 46,
-    specular: 0xa0a8b0,
+    specular: 0xcbd5e1,
   });
 
   // Low slatted pallet base for grounded shadow & silhouette depth
   const pallet = new THREE.Mesh(
     createBeveledBoxGeo(1.52, 0.11, 1.24, 0.04, 0.02, 1, TILE_METERS.CARGO),
-    crateMatB
+    palletWoodMat
   );
   pallet.position.set(-0.45, 0.055, 0);
   pallet.castShadow = true;
@@ -798,9 +802,9 @@ function buildCafeTableSet(tex: TextureLibrary, umbrellaColor = 0xa64b2a): THREE
   const g = new THREE.Group();
   const stoneMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xf29f54,
+    color: 0xf5ede2,
   });
-  const poleMat = new THREE.MeshPhongMaterial({ color: 0x4b3f35, shininess: 48, specular: 0x9ca3af });
+  const poleMat = new THREE.MeshPhongMaterial({ map: tex.barkWood, color: 0xded0be, shininess: 22, specular: 0x6b5a4a });
 
   const pedPts = [
     new THREE.Vector2(0.001, 0),
@@ -944,9 +948,9 @@ function buildHoloKiosk(tex: TextureLibrary, glowHex = 0x38bdf8): THREE.Group {
   const g = new THREE.Group();
   const bodyMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x3b424b,
+    color: 0x8e97a2,
     shininess: 60,
-    specular: 0x9ca3af,
+    specular: 0xcbd5e1,
   });
   const trimMat = new THREE.MeshPhongMaterial({
     color: 0x64748b,
@@ -1068,115 +1072,6 @@ function buildSandDrift(w: number, d: number, h: number, tex: TextureLibrary): T
   mesh.receiveShadow = true;
   mesh.position.y = -0.02;
   return mesh;
-}
-
-/**
- * Generates crisp procedural seamless ashlar Tatooine sandstone flagstone street textures
- * with mortar seams, subtle wind-blown desert sand drifting along edges, and warm color variance.
- */
-function createStreetFlagstoneTextures(): {
-  map: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-} {
-  const size = 256;
-  const colCanvas = document.createElement('canvas');
-  colCanvas.width = size;
-  colCanvas.height = size;
-  const c = colCanvas.getContext('2d')!;
-
-  const bmpCanvas = document.createElement('canvas');
-  bmpCanvas.width = size;
-  bmpCanvas.height = size;
-  const b = bmpCanvas.getContext('2d')!;
-
-  const rghCanvas = document.createElement('canvas');
-  rghCanvas.width = size;
-  rghCanvas.height = size;
-  const r = rghCanvas.getContext('2d')!;
-
-  // Base warm recessed orange sand mortar
-  c.fillStyle = '#9c4e20';
-  c.fillRect(0, 0, size, size);
-  b.fillStyle = '#383838';
-  b.fillRect(0, 0, size, size);
-  r.fillStyle = '#e8e8e8';
-  r.fillRect(0, 0, size, size);
-
-  // Staggered ashlar sandstone flagstones
-  let seed = 1337;
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-  const rows = 8;
-  const rowH = size / rows;
-  for (let row = 0; row < rows; row++) {
-    const cols = row % 2 === 0 ? 4 : 5;
-    const baseColW = size / cols;
-    const offset = row % 2 === 0 ? 0 : baseColW * 0.42;
-    for (let col = -1; col <= cols; col++) {
-      const gap = 3 + rand() * 2;
-      const x = col * baseColW + offset + gap * 0.5;
-      const y = row * rowH + gap * 0.5;
-      const w = baseColW - gap;
-      const h = rowH - gap;
-
-      const warm = Math.floor(234 + (rand() - 0.5) * 24);
-      const mid = Math.floor(142 + (rand() - 0.5) * 24);
-      const cool = Math.floor(72 + (rand() - 0.5) * 18);
-      c.fillStyle = `rgb(${warm},${mid},${cool})`;
-      c.fillRect(x, y, w, h);
-
-      // Subtle beveled top highlight & bottom lip
-      c.fillStyle = 'rgba(255,216,170,0.22)';
-      c.fillRect(x, y, w, 2);
-      c.fillRect(x, y, 2, h);
-      c.fillStyle = 'rgba(90,34,12,0.22)';
-      c.fillRect(x, y + h - 3, w, 3);
-      c.fillRect(x + w - 3, y, 3, h);
-
-      const bv = Math.floor(175 + rand() * 55);
-      b.fillStyle = `rgb(${bv},${bv},${bv})`;
-      b.fillRect(x + 1, y + 1, w - 2, h - 2);
-
-      const rv = Math.floor(165 + rand() * 48);
-      r.fillStyle = `rgb(${rv},${rv},${rv})`;
-      r.fillRect(x, y, w, h);
-    }
-  }
-
-  // Soft wind-blown sand streaks & subtle wear grit
-  for (let i = 0; i < 320; i++) {
-    const sx = rand() * size;
-    const sy = rand() * size;
-    const sw = 2 + rand() * 10;
-    const sh = 1 + rand() * 2;
-    c.fillStyle = rand() > 0.45 ? 'rgba(246,164,88,0.16)' : 'rgba(130,54,20,0.12)';
-    c.fillRect(sx, sy, sw, sh);
-  }
-  const grad = c.createLinearGradient(0, 0, size, 0);
-  grad.addColorStop(0.0, 'rgba(240,140,64,0.18)');
-  grad.addColorStop(0.22, 'rgba(240,140,64,0.0)');
-  grad.addColorStop(0.5, 'rgba(130,54,20,0.08)');
-  grad.addColorStop(0.78, 'rgba(240,140,64,0.0)');
-  grad.addColorStop(1.0, 'rgba(240,140,64,0.18)');
-  c.fillStyle = grad;
-  c.fillRect(0, 0, size, size);
-
-  const setup = (canvas: HTMLCanvasElement, isColor: boolean) => {
-    const t = new THREE.CanvasTexture(canvas);
-    t.wrapS = THREE.RepeatWrapping;
-    t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = 12;
-    if (isColor) t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  };
-  return {
-    map: setup(colCanvas, true),
-    bumpMap: setup(bmpCanvas, false),
-    roughnessMap: setup(rghCanvas, false),
-  };
 }
 
 /**
@@ -1365,41 +1260,41 @@ export function buildMosEisleyExpansion(
     banners: boolean;
   }>;
 } {
-  // Darker compacted earth/courtyard foundation so the bright sandy streets stand out unmistakably!
-  const streetTex = createStreetFlagstoneTextures();
+  // Compacted courtyard paving slab beneath raised brick streets & plazas
   const earthBaseMat = new THREE.MeshLambertMaterial({
     map: tex.cobblestonePaving,
-    color: 0xc47b42,
+    color: 0xd2c0aa,
   });
   const roadMat = new THREE.MeshLambertMaterial({
-    map: streetTex.map,
-    color: 0xefb276,
+    map: tex.cobblestonePaving,
+    color: 0xf8f1e8,
   });
   const inlayMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xd89552,
+    color: 0xe4d6c2,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
   const curbRingMat = new THREE.MeshLambertMaterial({
-    color: 0xa85c2c,
+    map: tex.stoneWallArcade,
+    color: 0xcabaa4,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
   const curbMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xcc6528,
+    color: 0xe0ceb8,
   });
   const wallMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xe07b34,
+    color: 0xede0cf,
     vertexColors: true,
   });
   const metalMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x525b66,
+    color: 0xa6aeb8,
     shininess: 44,
   });
 
@@ -1433,10 +1328,10 @@ export function buildMosEisleyExpansion(
   plazaRing.receiveShadow = true;
   spaceportGroup.add(plazaRing);
 
-  // Stepped runner flagstones guiding sightlines straight from Central Plaza to Chalmun's Cantina doorway (top = 0.082)
+  // Stepped runner paving guiding sightlines straight from Central Plaza to Chalmun's Cantina doorway (top = 0.082)
   const runnerStrip = new THREE.Mesh(
-    applyWorldBoxUVs(new THREE.BoxGeometry(3.8, 0.04, 10.6), 3.8, 0.04, 10.6, TILE_METERS.PAVING * 0.65),
-    inlayMat
+    applyWorldBoxUVs(new THREE.BoxGeometry(3.8, 0.04, 10.6), 3.8, 0.04, 10.6, TILE_METERS.PAVING * 0.75),
+    roadMat
   );
   runnerStrip.position.set(0, 0.062, 4.8);
   runnerStrip.receiveShadow = true;
@@ -1613,7 +1508,7 @@ export function buildMosEisleyExpansion(
     bakeVerticalAO(new THREE.SphereGeometry(6.2, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.52), 0, 6.2, 0.72, 1.06),
     new THREE.MeshLambertMaterial({
       map: tex.stoneWallArcade,
-      color: 0xcc6528,
+      color: 0xe2d2be,
       vertexColors: true,
     })
   );
@@ -1641,9 +1536,9 @@ export function buildMosEisleyExpansion(
   casinoExt.add(casinoArch);
 
   const casinoDoor = buildExteriorBlastDoor(2.9, 3.55, tex, {
-    leafTint: 0x5c6f68,
-    frameTint: 0x3b4844,
-    trimTint: 0xc29a53,
+    leafTint: 0x8da49c,
+    frameTint: 0x6f827c,
+    trimTint: 0xd8b26e,
     seamColor: 0x34d399,
     keypadColor: 0x34d399,
   });
@@ -1694,7 +1589,12 @@ export function buildMosEisleyExpansion(
   }
   const bay94Deck = new THREE.Mesh(
     applyWorldCylinderUVs(new THREE.CylinderGeometry(8.8, 9.1, 0.16, 18), 8.95, 0.16, TILE_METERS.METAL),
-    new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x5d636a, shininess: 32 })
+    new THREE.MeshPhongMaterial({
+      map: tex.metalFloor,
+      normalMap: tex.metalFloorNormal,
+      color: 0xc0c7cf,
+      shininess: 32,
+    })
   );
   bay94Deck.position.set(bay94X, 0.08, bay94Z);
   bay94Deck.receiveShadow = true;
@@ -1737,9 +1637,9 @@ export function buildMosEisleyExpansion(
   garrison.add(bunker);
 
   const blastDoor = buildExteriorBlastDoor(3.2, 3.6, tex, {
-    leafTint: 0x626b75,
-    frameTint: 0x3b424a,
-    trimTint: 0x8b3a3a,
+    leafTint: 0x9aa4ae,
+    frameTint: 0x737c86,
+    trimTint: 0xc46464,
     seamColor: 0xef4444,
     keypadColor: 0xef4444,
   });
@@ -1773,8 +1673,17 @@ export function buildMosEisleyExpansion(
   garage.rotation.y = -Math.PI * 0.5;
   spaceportGroup.add(garage);
 
-  const garagePad = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.16, 7.6), metalMat);
+  const garagePad = new THREE.Mesh(
+    applyWorldBoxUVs(new THREE.BoxGeometry(7.2, 0.16, 7.6), 7.2, 0.16, 7.6, TILE_METERS.METAL),
+    new THREE.MeshPhongMaterial({
+      map: tex.metalFloor,
+      normalMap: tex.metalFloorNormal,
+      color: 0xb8c0c8,
+      shininess: 34,
+    })
+  );
   garagePad.position.y = 0.08;
+  garagePad.receiveShadow = true;
   garage.add(garagePad);
 
   const garageCanopy = buildStreetCanopy(7.6, 8.0, tex, 0xe07b34);
@@ -1853,10 +1762,16 @@ export function buildMosEisleyExpansion(
     spaceCircles.push({ x: wx, z: wz, r: 1.5 });
   }
   const bay95Deck = new THREE.Mesh(
-    new THREE.CylinderGeometry(8.2, 8.5, 0.16, 16),
-    new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x585f67, shininess: 30 })
+    applyWorldCylinderUVs(new THREE.CylinderGeometry(8.2, 8.5, 0.16, 16), 8.35, 0.16, TILE_METERS.METAL),
+    new THREE.MeshPhongMaterial({
+      map: tex.metalFloor,
+      normalMap: tex.metalFloorNormal,
+      color: 0xb8c0c8,
+      shininess: 30,
+    })
   );
   bay95Deck.position.set(72, 0.08, 66);
+  bay95Deck.receiveShadow = true;
   spaceportGroup.add(bay95Deck);
   const courier = buildCourierShip(tex);
   courier.position.set(72.5, 0.16, 66);
@@ -1867,24 +1782,24 @@ export function buildMosEisleyExpansion(
   // 11. Dense Low-Rise Mos Eisley City Blocks — STRICTLY INSIDE BLOCKS, ZERO STREET OR TERRACE OVERLAPS!
   const cityBlocks = [
     // West of West Market Street (x <= -54) — NW block sized clear of adjacent alley houses
-    { x: -68.5, z: -11.5, w: 13.0, h: 7.4, d: 10.5, tint: 0xe07b34, domes: 2, banners: false },
-    { x: -69.5, z: 50.5, w: 17.0, h: 8.0, d: 15.0, tint: 0xcc6528, domes: 2, banners: true },
-    { x: -69.5, z: 79.0, w: 17.0, h: 8.6, d: 12.5, tint: 0xf29f54, domes: 2, banners: true },
+    { x: -68.5, z: -11.5, w: 13.0, h: 7.4, d: 10.5, tint: 0xede0cf, domes: 2, banners: false },
+    { x: -69.5, z: 50.5, w: 17.0, h: 8.0, d: 15.0, tint: 0xe0ceb8, domes: 2, banners: true },
+    { x: -69.5, z: 79.0, w: 17.0, h: 8.6, d: 12.5, tint: 0xf5ede2, domes: 2, banners: true },
     // East of East Starport Road (x >= 54)
-    { x: 69.5, z: 22.5, w: 16.0, h: 7.2, d: 10.0, tint: 0xe07b34, domes: 2, banners: false },
-    { x: 69.5, z: 80.5, w: 15.5, h: 7.6, d: 10.0, tint: 0xcc6528, domes: 2, banners: true },
+    { x: 69.5, z: 22.5, w: 16.0, h: 7.2, d: 10.0, tint: 0xede0cf, domes: 2, banners: false },
+    { x: 69.5, z: 80.5, w: 15.5, h: 7.6, d: 10.0, tint: 0xe0ceb8, domes: 2, banners: true },
     // SW Residential Dome Compound (strictly south of Freighter Row & north of SW spoke)
-    { x: -34.2, z: 74.8, w: 10.6, h: 7.4, d: 5.8, tint: 0xcc6528, domes: 2, banners: true },
+    { x: -34.2, z: 74.8, w: 10.6, h: 7.4, d: 5.8, tint: 0xe0ceb8, domes: 2, banners: true },
     // SE Residential / Customs Dome Compound (strictly south of Freighter Row & north of SE spoke)
-    { x: 34.2, z: 74.8, w: 10.6, h: 7.8, d: 5.8, tint: 0xe07b34, domes: 2, banners: true },
+    { x: 34.2, z: 74.8, w: 10.6, h: 7.8, d: 5.8, tint: 0xede0cf, domes: 2, banners: true },
     // Inner SW/SE flank blocks hugging Great South Promenade (south of SW/SE spokes, north of Rim Blvd)
-    { x: -11.5, z: 82.8, w: 8.8, h: 6.8, d: 6.0, tint: 0xf29f54, domes: 1, banners: true },
-    { x: 11.5, z: 82.8, w: 8.8, h: 7.0, d: 6.0, tint: 0xe07b34, domes: 1, banners: true },
+    { x: -11.5, z: 82.8, w: 8.8, h: 6.8, d: 6.0, tint: 0xf5ede2, domes: 1, banners: true },
+    { x: 11.5, z: 82.8, w: 8.8, h: 7.0, d: 6.0, tint: 0xede0cf, domes: 1, banners: true },
     // Southern Rim Boulevard Rowhouses (flush inside South Outer Wall z = 97.6..103.4)
-    { x: -69.5, z: 100.3, w: 19.0, h: 7.6, d: 5.4, tint: 0xcc6528, domes: 2, banners: false },
-    { x: -24.5, z: 100.3, w: 20.0, h: 7.4, d: 5.4, tint: 0xe07b34, domes: 2, banners: false },
-    { x: 24.5, z: 100.3, w: 20.0, h: 7.6, d: 5.4, tint: 0xf29f54, domes: 2, banners: false },
-    { x: 69.5, z: 100.3, w: 19.0, h: 7.8, d: 5.4, tint: 0xe07b34, domes: 2, banners: false },
+    { x: -69.5, z: 100.3, w: 19.0, h: 7.6, d: 5.4, tint: 0xe0ceb8, domes: 2, banners: false },
+    { x: -24.5, z: 100.3, w: 20.0, h: 7.4, d: 5.4, tint: 0xede0cf, domes: 2, banners: false },
+    { x: 24.5, z: 100.3, w: 20.0, h: 7.6, d: 5.4, tint: 0xf5ede2, domes: 2, banners: false },
+    { x: 69.5, z: 100.3, w: 19.0, h: 7.8, d: 5.4, tint: 0xede0cf, domes: 2, banners: false },
   ];
   const cityBlockGroups: THREE.Group[] = [];
   cityBlocks.forEach((b) => {

@@ -156,8 +156,8 @@ export function buildTimeTrialTrackVisuals(
 
   const metalMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x475569,
-    specular: 0x94a3b8,
+    color: 0x9aa4b2,
+    specular: 0xcbd5e1,
     shininess: 52,
   });
   const trimMat = new THREE.MeshPhongMaterial({

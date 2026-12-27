@@ -8,11 +8,13 @@ import {
   loadSavedCharacterGlbRecord,
   storeGlbModel,
 } from './glbIndexedDb';
+import { zipSync } from 'fflate';
 import {
   DEFAULT_BUNDLED_MANIFEST,
   DEFAULT_CANTINA_GLB_ASSET_ID,
   DEFAULT_CANTINA_PLACEMENT_ID,
   DEFAULT_PLAYER_GLB_ASSET_ID,
+  GLB_CHARACTER_SLOT_LABELS,
   isCantinaShellReplacementPlacement,
   loadGlbManifest,
   PERMANENT_DEFAULT_BLASTER_FALLBACK_URLS,
@@ -25,6 +27,11 @@ import {
   PERMANENT_DEFAULT_STORMTROOPER_URL,
   resolveModelUrl,
 } from './glbStore';
+import { extractModelFilesFromZip, isModelCompanionImageFile } from './modelPackUnzip';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import * as THREE from 'three';
+import { inspectModelFile, normalizeGlbMaterials } from './glbLoader';
 
 function installMockIndexedDb() {
   const stores = new Map<string, Map<string, unknown>>();
@@ -196,4 +203,105 @@ test('Permanent Stormtrooper & Cantina defaults are present in bundled manifest'
     resolveModelUrl('https://example.com/model.glb'),
     'https://example.com/model.glb'
   );
+  assert.equal(GLB_CHARACTER_SLOT_LABELS.r2d2, 'R2-D2 / Astromech');
+});
+
+test('extractModelFilesFromZip extracts .fbx models alongside companion texture images', async () => {
+  assert.equal(isModelCompanionImageFile('r2d2_diffuse.png'), true);
+  assert.equal(isModelCompanionImageFile('R2_Normal.JPEG'), true);
+  assert.equal(isModelCompanionImageFile('panel.webp'), true);
+  assert.equal(isModelCompanionImageFile('r2d2.fbx'), false);
+
+  const fakeFbx = new Uint8Array(32).fill(7);
+  const fakePng = new Uint8Array(32).fill(1);
+  fakePng.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+  const zipped = zipSync({
+    'r2-d2/source/r2d2_astromech.fbx': fakeFbx,
+    'r2-d2/textures/R2D2_Albedo.png': fakePng,
+    'r2-d2/readme.txt': new Uint8Array([65, 66, 67]),
+  });
+
+  const extracted = await extractModelFilesFromZip(zipped.buffer.slice(zipped.byteOffset, zipped.byteOffset + zipped.byteLength));
+  assert.equal(extracted.entries.length, 1);
+  assert.equal(extracted.entries[0].name, 'r2d2_astromech.fbx');
+  assert.equal(extracted.entries[0].buffer.byteLength, 32);
+
+  assert.equal(extracted.textures.length, 1);
+  assert.equal(extracted.textures[0].name, 'R2D2_Albedo.png');
+  assert.equal(extracted.textures[0].buffer.byteLength, 32);
+});
+
+test('R2-D2 FBX normalizes missing external textures cleanly instead of rendering black, and strips #0025cc tint when textured', async () => {
+  const fbxPath = path.resolve(process.cwd(), 'public/models/r2d2_astromech.fbx');
+  if (fs.existsSync(fbxPath)) {
+    const raw = fs.readFileSync(fbxPath);
+    const ab = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+    const inspected = await inspectModelFile(ab, 'r2d2_astromech.fbx');
+    assert.equal(inspected.format, 'fbx');
+    assert.ok(inspected.triangles > 1000);
+  }
+
+  // Case 1: Missing external texture (placeholder tagged by SafeFbxTextureLoader)
+  const untexturedRoot = new THREE.Group();
+  const nurbs = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshPhongMaterial());
+  nurbs.name = 'NurbsPath';
+  untexturedRoot.add(nurbs);
+
+  const missingTex = new THREE.Texture();
+  missingTex.userData.__isMissingExternalTex = true;
+  const sharedAstromechMat = new THREE.MeshPhongMaterial({
+    name: 'Astromech',
+    color: 0x0025cc,
+    emissive: 0x0025cc,
+    specular: 0x0025cc,
+    map: missingTex,
+  });
+
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const partColors: Record<string, number> = {};
+  for (const name of ['body', 'head', 'main_legs', 'middle_foot', 'front_arms', 'front_side_panels']) {
+    const mesh = new THREE.Mesh(geo, sharedAstromechMat);
+    mesh.name = name;
+    untexturedRoot.add(mesh);
+  }
+
+  normalizeGlbMaterials(untexturedRoot);
+
+  assert.equal(nurbs.visible, false);
+  untexturedRoot.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.visible) return;
+    const mat = mesh.material as THREE.MeshPhongMaterial;
+    assert.equal(mat.map, null, `${mesh.name} should clear missing external map so WebGL never samples black`);
+    assert.equal(mat.emissive.getHex(), 0x000000);
+    partColors[mesh.name] = mat.color.getHex();
+  });
+
+  assert.equal(partColors.head, 0xd4dce6);
+  assert.equal(partColors.front_arms, 0x1d4ed8);
+  assert.equal(partColors.front_side_panels, 0x1d4ed8);
+  assert.equal(partColors.body, 0xeef3f8);
+  assert.equal(partColors.main_legs, 0xeef3f8);
+  assert.equal(partColors.middle_foot, 0xeef3f8);
+
+  // Case 2: Real diffuse texture supplied alongside Blender's #0025cc placeholder tint
+  const realTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  realTex.userData.__isMissingExternalTex = false;
+  const texturedMat = new THREE.MeshPhongMaterial({
+    name: 'Astromech',
+    color: 0x0025cc,
+    emissive: 0x0025cc,
+    specular: 0x0025cc,
+    map: realTex,
+  });
+  const texturedMesh = new THREE.Mesh(geo, texturedMat);
+  texturedMesh.name = 'body';
+  const texturedRoot = new THREE.Group();
+  texturedRoot.add(texturedMesh);
+
+  normalizeGlbMaterials(texturedRoot);
+  const outMat = texturedMesh.material as THREE.MeshPhongMaterial;
+  assert.equal(outMat.map, realTex);
+  assert.equal(outMat.color.getHex(), 0xffffff);
+  assert.equal(outMat.emissive.getHex(), 0x000000);
 });

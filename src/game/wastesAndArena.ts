@@ -195,13 +195,13 @@ export function buildRogueDroidModel(tex: TextureLibrary): JointedActorRig {
   const metalMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
     normalMap: tex.metalPlatingNormal,
-    color: 0x4b5563,
-    specular: 0x94a3b8,
+    color: 0x9ca6b2,
+    specular: 0xcbd5e1,
     shininess: 56,
   });
   const rustMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x7c2d12,
+    color: 0xb87556,
     shininess: 28,
   });
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
@@ -310,12 +310,12 @@ export function buildTaxiStand(
   const g = new THREE.Group();
   const stoneMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xe07b34,
+    color: 0xede0cf,
     vertexColors: true,
   });
   const metalMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x565f6b,
+    color: 0xa0a8b2,
     shininess: 46,
   });
   const beaconHex = opts?.beaconHex ?? 0x38bdf8;
@@ -430,7 +430,7 @@ function buildRockArch(spanWidth: number, height: number, tex: TextureLibrary): 
   const g = new THREE.Group();
   const stoneMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xcc6528,
+    color: 0xe0ceb8,
     vertexColors: true,
   });
 
@@ -476,7 +476,7 @@ function buildWreckedSkiff(tex: TextureLibrary): THREE.Group {
   const hullMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
     normalMap: tex.metalPlatingNormal,
-    color: 0x78563f,
+    color: 0xc29c80,
     shininess: 26,
   });
   const rustMat = new THREE.MeshPhongMaterial({
@@ -846,7 +846,7 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
   // Marked Trail Cairns & Amber Lanterns guiding the 600m Beggar's Canyon Highway
   const cairnRockMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xb85a27,
+    color: 0xd8c6b0,
     vertexColors: true,
   });
   for (let lz = 32; lz >= -516; lz -= 46) {
@@ -948,7 +948,7 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
   // Sculpted Stratified Boulder Clusters for Tactical Combat Cover (seated cleanly into terrain)
   const boulderMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xcc6528,
+    color: 0xe0ceb8,
     vertexColors: true,
   });
   [
@@ -1072,23 +1072,23 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
 
   const palaceStoneMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0x9c7250,
+    color: 0xcabaa6,
   });
   const palaceLowerMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0x6f4d35,
+    color: 0xa69480,
   });
   const ironGateMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x3b2c25,
-    specular: 0x785d4c,
+    color: 0x8d8278,
+    specular: 0xb09886,
     shininess: 38,
   });
   const rustedDoorMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
     normalMap: tex.metalPlatingNormal,
-    color: 0x5c3626,
-    specular: 0x9a6f56,
+    color: 0xa87c66,
+    specular: 0xc8a48e,
     shininess: 46,
   });
   const bannerCrimsonMat = new THREE.MeshLambertMaterial({
@@ -1269,9 +1269,13 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
   courtyardGroup.position.set(JABBA_COURTYARD_POS.x, courtY, JABBA_COURTYARD_POS.z);
   courtyardGroup.rotation.y = jabbaYaw;
 
+  const courtyardPavingMat = new THREE.MeshLambertMaterial({
+    map: tex.cobblestonePaving,
+    color: 0xd8cbbd,
+  });
   const courtDeck = new THREE.Mesh(
-    applyWorldBoxUVs(new THREE.BoxGeometry(24, 1.6, 20), 24, 1.6, 20, TILE_METERS.STONE_WALL),
-    palaceStoneMat
+    applyWorldBoxUVs(new THREE.BoxGeometry(24, 1.6, 20), 24, 1.6, 20, TILE_METERS.PAVING),
+    courtyardPavingMat
   );
   courtDeck.position.set(0, -0.60, 0);
   courtDeck.receiveShadow = true;
@@ -1344,12 +1348,12 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
 
   const rustHullMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x8a3c1b,
+    color: 0xc87d56,
     shininess: 24,
   });
   const treadMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x27272a,
+    color: 0x747a84,
     shininess: 32,
   });
 
@@ -1443,7 +1447,7 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
 
   const adobeMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xecd5b7,
+    color: 0xf3e8d8,
   });
 
   // Grounded Surface Dome & Entryway sitting flush on rim terrace (with -1.2m subterranean drum collar)
@@ -1622,7 +1626,7 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
 
   const podMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x64748b,
+    color: 0xb0bac4,
     shininess: 48,
   });
 
@@ -1949,7 +1953,7 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
     saltGroup.add(saltCrust);
 
     // Collapsed Mining Derrick Frame anchored in stone pier footings
-    const derrickMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x71717a, shininess: 38 });
+    const derrickMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0xadb4bd, shininess: 38 });
     [-3.2, 3.2].forEach((dx) => {
       const legGroundY = getJundlandHeight(SALT_FLATS_POS.x + dx, SALT_FLATS_POS.z) - sySalt;
       const footing = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 1.4), palaceStoneMat);
@@ -2151,7 +2155,7 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
   const screeGeo = createStratifiedRockGeo(1.0, 0.72, 3, 1);
   const screeMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xc97036,
+    color: 0xdfd0bc,
     vertexColors: true,
   });
   const screeCount = 320;
@@ -2304,7 +2308,7 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
   // 4. LOOTABLE CRATES & ENCOUNTER REGISTRIES (14 Sculpted Crates, 20 Field Enemies + Krayt Raid Boss)
   // ==========================================================================
   const crateMat = new THREE.MeshPhongMaterial({ map: tex.cargoStripe, shininess: 24 });
-  const crateTrimMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x52525b, shininess: 36 });
+  const crateTrimMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0xa2aab4, shininess: 36 });
   const crateLatchMat = new THREE.MeshPhongMaterial({ color: 0xd97706, specular: 0xfef08a, shininess: 68 });
 
   [
@@ -2425,7 +2429,7 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
 function buildDomedArenaTower(
   scale: number,
   tex: TextureLibrary,
-  bodyTint = 0xf29f54
+  bodyTint = 0xf5ede2
 ): THREE.Group {
   const g = new THREE.Group();
   const plasterMat = new THREE.MeshLambertMaterial({
@@ -2435,7 +2439,7 @@ function buildDomedArenaTower(
   });
   const trimMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x5c636e,
+    color: 0xa2aab6,
     shininess: 42,
   });
   const slitMat = new THREE.MeshBasicMaterial({ color: 0x1b1713 });
@@ -2521,7 +2525,7 @@ function buildCliffSpire(width: number, height: number, depth: number, tex: Text
   const g = new THREE.Group();
   const cliffMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xb24f20,
+    color: 0xd8c4ad,
     vertexColors: true,
   });
 
@@ -2555,7 +2559,7 @@ function buildSailCanopy(spanW: number, spanD: number, tex: TextureLibrary, tint
     color: tint,
     side: THREE.DoubleSide,
   });
-  const mastMat = new THREE.MeshPhongMaterial({ map: tex.metalPlating, color: 0x5c5349, shininess: 35 });
+  const mastMat = new THREE.MeshPhongMaterial({ map: tex.barkWood, color: 0xded0be, shininess: 20 });
 
   // Double-curved draped cloth sail canopy with scalloped overhangs
   const geo = createDrapedAwningGeo(spanW, spanD, 0.72, 0.28, 14, 8);
@@ -2616,7 +2620,7 @@ function buildSlopedGrandstandSection(
 
   const sandstoneMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xe07b34,
+    color: 0xede0cf,
     vertexColors: true,
   });
 
@@ -2771,17 +2775,17 @@ function buildOverheadStartGantry(tex: TextureLibrary): THREE.Group {
   const g = new THREE.Group();
   const metalMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x525a66,
+    color: 0xa2aab6,
     shininess: 48,
   });
   const sandstoneMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xe07b34,
+    color: 0xede0cf,
     vertexColors: true,
   });
 
   // North Domed Timing Tower (z = -12.4 -> cleanly clear of track curb) + Slender Open Steel Legs on South side
-  const northTower = buildDomedArenaTower(0.88, tex, 0xf29f54);
+  const northTower = buildDomedArenaTower(0.88, tex, 0xf5ede2);
   northTower.position.set(0, 0, -12.4);
   g.add(northTower);
 
@@ -2887,17 +2891,17 @@ export function buildMosEspaArenaGroup(tex: TextureLibrary): {
 
   const sandstoneMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xe07b34,
+    color: 0xede0cf,
     vertexColors: true,
   });
   const plazaMat = new THREE.MeshLambertMaterial({
     map: tex.cobblestonePaving,
-    color: 0xf29f54,
+    color: 0xf5ece0,
     vertexColors: true,
   });
   const metalMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x585f68,
+    color: 0xa4acb6,
     shininess: 44,
   });
 
@@ -3295,7 +3299,7 @@ export function buildMosEspaArenaGroup(tex: TextureLibrary): {
   const seatCushionMat = new THREE.MeshPhongMaterial({ color: 0x7c2d12, shininess: 22 });
   const seatFrameMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
-    color: 0x3b3f46,
+    color: 0x9098a2,
     shininess: 44,
   });
   const seatAccentAmber = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
@@ -3787,12 +3791,12 @@ export function buildMosEspaArenaGroup(tex: TextureLibrary): {
   // --------------------------------------------------------------------------
   const canyonRockMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xb24f20,
+    color: 0xd8c4ad,
     vertexColors: true,
   });
   const canyonCapMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xe07b34,
+    color: 0xeadbc8,
     vertexColors: true,
   });
 
