@@ -192,6 +192,7 @@ export function createRustCanyonSandMaterial(
     uSandRippleStrength: { value: options.rippleStrength ?? 1.0 },
     uSandSparkleStrength: { value: options.sparkleStrength ?? 1.0 },
     uSandVertexStrength: { value: options.vertexColorStrength ?? 0.85 },
+    uSandCustomAlbedo: { value: baseMap.userData?.useCustomAlbedo ? 1.0 : 0.0 },
   };
 
   const material = new THREE.MeshPhongMaterial({
@@ -202,7 +203,7 @@ export function createRustCanyonSandMaterial(
     vertexColors: true,
   });
 
-  material.customProgramCacheKey = () => 'tatooine-rust-canyon-sand-v2';
+  material.customProgramCacheKey = () => 'tatooine-rust-canyon-sand-v3';
 
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSandTime = uniforms.uSandTime;
@@ -212,6 +213,7 @@ export function createRustCanyonSandMaterial(
     shader.uniforms.uSandRippleStrength = uniforms.uSandRippleStrength;
     shader.uniforms.uSandSparkleStrength = uniforms.uSandSparkleStrength;
     shader.uniforms.uSandVertexStrength = uniforms.uSandVertexStrength;
+    shader.uniforms.uSandCustomAlbedo = uniforms.uSandCustomAlbedo;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -244,6 +246,7 @@ export function createRustCanyonSandMaterial(
         uniform float uSandRippleStrength;
         uniform float uSandSparkleStrength;
         uniform float uSandVertexStrength;
+        uniform float uSandCustomAlbedo;
         varying vec3 vSandWorldPos;
         varying vec3 vSandWorldNormal;
 
@@ -299,6 +302,7 @@ export function createRustCanyonSandMaterial(
         '#include <color_fragment>',
         /* glsl */ `
         // Preserve vertex colors & base procedural sand texture
+        vec3 _mapTexel = diffuseColor.rgb;
         vec3 _vColRaw = vec3(1.0);
         #if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
           _vColRaw = vColor.rgb;
@@ -360,9 +364,13 @@ export function createRustCanyonSandMaterial(
         float _vShade = clamp(dot(_vColRaw, vec3(0.333)), 0.72, 1.22);
         _sandAlbedo *= mix(1.0, _vShade, uSandVertexStrength * 0.55);
 
-        // Modulate procedural base texture grain subtly (remove vColor from grayscale tex sampling)
-        float _texGrain = clamp(dot(diffuseColor.rgb / max(vec3(0.15), _vColRaw), vec3(0.333)) * 1.12, 0.72, 1.18);
-        diffuseColor.rgb = _sandAlbedo * mix(_texGrain, 1.0, _steepRock * 0.25);
+        // Modulate procedural base texture grain subtly (or use full custom uploaded sand texture color when provided)
+        float _texGrain = clamp(dot(_mapTexel, vec3(0.333)) * 1.12, 0.72, 1.18);
+        vec3 _procFinal = _sandAlbedo * mix(_texGrain, 1.0, _steepRock * 0.25);
+        vec3 _customFinal = _mapTexel * _troughAO * mix(1.0, _vShade, uSandVertexStrength * 0.45);
+        _customFinal = mix(_rockColor, _customFinal, mix(0.24, 1.0, _flatness));
+        _customFinal = mix(_customFinal, vec3(0.92, 0.87, 0.78), _saltBoost * 0.82);
+        diffuseColor.rgb = mix(_procFinal, _customFinal, clamp(uSandCustomAlbedo, 0.0, 1.0));
         `
       )
       .replace(
@@ -441,6 +449,7 @@ export function createRustCanyonSandMaterial(
       uniforms.uSandNightFactor.value = nightFactor;
       uniforms.uSandQuality.value =
         quality === 'low' ? 0.0 : quality === 'medium' ? 1.0 : 2.0;
+      uniforms.uSandCustomAlbedo.value = baseMap.userData?.useCustomAlbedo ? 1.0 : 0.0;
     },
     dispose() {
       material.dispose();

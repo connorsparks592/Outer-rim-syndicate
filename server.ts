@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import express from 'express';
+import { unzipSync } from 'fflate';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   RoomRegistry,
@@ -28,7 +29,7 @@ async function startServer() {
   app.use('/api', (req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Model-Meta');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Model-Meta, X-Texture-Meta');
     if (req.method === 'OPTIONS') {
       res.status(204).end();
       return;
@@ -1064,6 +1065,624 @@ async function startServer() {
       res.json({ ok: true, manifest });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to save manifest.' });
+    }
+  });
+
+  // ==========================================================================
+  // PERMANENT PROJECT TEXTURE STORAGE (public/textures/* + manifest.json)
+  // ==========================================================================
+  const texturesDir = path.resolve(__dirname, 'public', 'textures');
+  const distTexturesDir = path.resolve(__dirname, 'dist', 'textures');
+  const texturesManifestPath = path.join(texturesDir, 'manifest.json');
+  const TEXTURE_SLOTS = [
+    'desert_sand',
+    'cobblestone_paving',
+    'stone_wall_arcade',
+    'metal_plating',
+    'cargo_stripe',
+    'cloth_fabric',
+    'bark_wood',
+  ] as const;
+  type ServerTextureSlotId = (typeof TEXTURE_SLOTS)[number];
+  const isTextureSlotId = (v: unknown): v is ServerTextureSlotId =>
+    typeof v === 'string' && (TEXTURE_SLOTS as readonly string[]).includes(v);
+
+  const ensureTexturesDir = () => {
+    if (!fs.existsSync(texturesDir)) fs.mkdirSync(texturesDir, { recursive: true });
+  };
+  const syncDistTextures = (onlyFilename?: string) => {
+    const distRoot = path.resolve(__dirname, 'dist');
+    if (!fs.existsSync(distRoot) || !fs.existsSync(texturesDir)) return;
+    try {
+      if (!fs.existsSync(distTexturesDir)) fs.mkdirSync(distTexturesDir, { recursive: true });
+      const distManifest = path.join(distTexturesDir, 'manifest.json');
+      if (fs.existsSync(texturesManifestPath)) {
+        fs.copyFileSync(texturesManifestPath, distManifest);
+      }
+      if (onlyFilename) {
+        const srcFile = path.join(texturesDir, onlyFilename);
+        const dstFile = path.join(distTexturesDir, onlyFilename);
+        if (fs.existsSync(srcFile)) {
+          fs.copyFileSync(srcFile, dstFile);
+        }
+        return;
+      }
+      for (const f of fs.readdirSync(texturesDir)) {
+        const srcFile = path.join(texturesDir, f);
+        const dstFile = path.join(distTexturesDir, f);
+        const stat = fs.statSync(srcFile);
+        if (!stat.isFile()) continue;
+        if (!fs.existsSync(dstFile) || fs.statSync(dstFile).size !== stat.size) {
+          fs.copyFileSync(srcFile, dstFile);
+        }
+      }
+    } catch {
+      // non-fatal mirror warning ignored
+    }
+  };
+
+  const isTextureExt = (name: string): boolean => /\.(png|jpe?g|webp|bmp)$/i.test(name);
+  const safeTextureFilename = (raw: string, fallbackExt: string): string => {
+    const cleanRaw = path.basename(raw || `texture${fallbackExt}`);
+    const base = cleanRaw.replace(/\.(png|jpe?g|webp|bmp)$/i, '');
+    const slug =
+      base
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 64) || 'texture';
+    return `${slug}${fallbackExt}`;
+  };
+  const resolveSafeTextureFile = (filename: string): string | null => {
+    const clean = path.basename(filename);
+    if (!isTextureExt(clean)) return null;
+    const resolved = path.resolve(texturesDir, clean);
+    if (!resolved.startsWith(texturesDir + path.sep)) return null;
+    return resolved;
+  };
+  const detectTextureMagic = (
+    buf: Buffer
+  ): { ok: boolean; ext: '.png' | '.jpg' | '.webp' | '.bmp' } => {
+    if (buf.length < 12) return { ok: false, ext: '.png' };
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47
+    ) {
+      return { ok: true, ext: '.png' };
+    }
+    // JPEG: FF D8 FF
+    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+      return { ok: true, ext: '.jpg' };
+    }
+    // WEBP: RIFF....WEBP
+    if (
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WEBP'
+    ) {
+      return { ok: true, ext: '.webp' };
+    }
+    // BMP: 42 4D
+    if (buf[0] === 0x42 && buf[1] === 0x4d) {
+      return { ok: true, ext: '.bmp' };
+    }
+    return { ok: false, ext: '.png' };
+  };
+  const inferTextureSlotFromName = (nameOrFile: string): ServerTextureSlotId | null => {
+    const lower = nameOrFile.toLowerCase();
+    if (/gravely|gravel|desert.?sand|orange.?sand|\bsand\b/i.test(lower)) return 'desert_sand';
+    if (/cobble|paving|road|plaza/i.test(lower)) return 'cobblestone_paving';
+    if (/stone.?wall|adobe|sandstone|stucco|plaster/i.test(lower)) return 'stone_wall_arcade';
+    if (/metal|durasteel|plating|steel/i.test(lower)) return 'metal_plating';
+    if (/cargo|stripe|crate/i.test(lower)) return 'cargo_stripe';
+    if (/cloth|fabric|awning|canopy/i.test(lower)) return 'cloth_fabric';
+    if (/bark|wood|timber|palm/i.test(lower)) return 'bark_wood';
+    return null;
+  };
+
+  interface DiskTextureAsset {
+    id: string;
+    name: string;
+    filename: string;
+    url: string;
+    ext: string;
+    sizeBytes: number;
+    addedAt: number;
+  }
+  interface DiskTextureManifest {
+    assets: DiskTextureAsset[];
+    slots: Partial<Record<ServerTextureSlotId, string>>;
+    normalSlots?: Partial<Record<ServerTextureSlotId, string>>;
+  }
+
+  const inferTextureRoleFromName = (filename: string): 'albedo' | 'normal' | 'utility' => {
+    const stem = filename.toLowerCase().replace(/\.(png|jpe?g|webp|bmp)$/i, '');
+    if (/(?:^|[_\-.])(?:diff(?:use)?|albedo|base[_\s-]?color|basecolor|color|col|bc|alb)(?:$|[_\-.0-9])/i.test(stem)) {
+      return 'albedo';
+    }
+    if (/(?:^|[_\-.])(?:nor(?:mal)?(?:_?(?:gl|dx))?|nrm|norm|normalmap)(?:$|[_\-.0-9])/i.test(stem)) {
+      return 'normal';
+    }
+    if (/(?:^|[_\-.])(?:rough(?:ness)?|ao|ambient[_\s-]?occlusion|disp(?:lacement)?|height|bump|arm|orm|spec(?:ular)?|gloss(?:iness)?|metal(?:lic|ness)?|opacity|alpha|mask|curv(?:ature)?|cavity|preview|thumb(?:nail)?)(?:$|[_\-.0-9])/i.test(stem)) {
+      return 'utility';
+    }
+    return 'albedo';
+  };
+
+  const readDiskTexturesManifest = (): DiskTextureManifest => {
+    ensureTexturesDir();
+    let parsed: Partial<DiskTextureManifest> = {};
+    if (fs.existsSync(texturesManifestPath)) {
+      try {
+        parsed = JSON.parse(fs.readFileSync(texturesManifestPath, 'utf8')) as Partial<DiskTextureManifest>;
+      } catch {
+        parsed = {};
+      }
+    }
+    const assets: DiskTextureAsset[] = Array.isArray(parsed.assets)
+      ? parsed.assets.filter((a) => a && typeof a.id === 'string')
+      : [];
+    const knownFiles = new Set(assets.map((a) => path.basename(a.filename || a.url || '')));
+    const nextSlots: Partial<Record<ServerTextureSlotId, string>> = {};
+    const nextNormalSlots: Partial<Record<ServerTextureSlotId, string>> = {};
+    if (parsed.slots && typeof parsed.slots === 'object') {
+      for (const k of TEXTURE_SLOTS) {
+        const val = parsed.slots[k];
+        if (typeof val === 'string' && val.trim()) {
+          nextSlots[k] = val;
+        }
+      }
+    }
+    if (parsed.normalSlots && typeof parsed.normalSlots === 'object') {
+      for (const k of TEXTURE_SLOTS) {
+        const val = parsed.normalSlots[k];
+        if (typeof val === 'string' && val.trim()) {
+          nextNormalSlots[k] = val;
+        }
+      }
+    }
+    let dirty = false;
+    const files = fs.readdirSync(texturesDir).filter((f) => isTextureExt(f));
+    for (const file of files) {
+      if (knownFiles.has(file)) continue;
+      const stat = fs.statSync(path.join(texturesDir, file));
+      const extMatch = file.match(/\.(png|jpe?g|webp|bmp)$/i);
+      const ext = extMatch ? extMatch[1].toLowerCase() : 'png';
+      const stem = file.replace(/\.(png|jpe?g|webp|bmp)$/i, '');
+      const asset: DiskTextureAsset = {
+        id: `tex_${stem}`,
+        name: stem.replace(/[_-]+/g, ' '),
+        filename: file,
+        url: `./textures/${file}`,
+        ext,
+        sizeBytes: stat.size,
+        addedAt: Math.round(stat.mtimeMs),
+      };
+      assets.push(asset);
+      const inferred = inferTextureSlotFromName(file);
+      const role = inferTextureRoleFromName(file);
+      if (inferred) {
+        if (role === 'normal' && !nextNormalSlots[inferred]) {
+          nextNormalSlots[inferred] = asset.id;
+        } else if (role === 'albedo' && !nextSlots[inferred]) {
+          nextSlots[inferred] = asset.id;
+        }
+      }
+      dirty = true;
+    }
+
+    const cleanAssets = assets.filter((a) => {
+      const f = path.basename(a.filename || a.url || '');
+      return Boolean(f && fs.existsSync(path.join(texturesDir, f)));
+    });
+    if (cleanAssets.length !== assets.length) dirty = true;
+    const validIds = new Set(cleanAssets.map((a) => a.id));
+    for (const k of TEXTURE_SLOTS) {
+      if (nextSlots[k] && !validIds.has(nextSlots[k]!)) {
+        delete nextSlots[k];
+        dirty = true;
+      }
+      if (nextNormalSlots[k] && !validIds.has(nextNormalSlots[k]!)) {
+        delete nextNormalSlots[k];
+        dirty = true;
+      }
+    }
+    const result: DiskTextureManifest = {
+      assets: cleanAssets,
+      slots: nextSlots,
+      normalSlots: nextNormalSlots,
+    };
+    if (dirty || !fs.existsSync(texturesManifestPath)) {
+      fs.writeFileSync(texturesManifestPath, JSON.stringify(result, null, 2), 'utf8');
+    }
+    return result;
+  };
+  const writeDiskTexturesManifest = (m: DiskTextureManifest, changedFilename?: string) => {
+    ensureTexturesDir();
+    fs.writeFileSync(texturesManifestPath, JSON.stringify(m, null, 2), 'utf8');
+    syncDistTextures(changedFilename);
+  };
+
+  const commitUploadedTexture = (
+    metaIn: Record<string, unknown>,
+    detectedExt: '.png' | '.jpg' | '.webp' | '.bmp',
+    sizeBytes: number,
+    writeDestFile: (destPath: string) => void
+  ): { asset: DiskTextureAsset; manifest: DiskTextureManifest } => {
+    ensureTexturesDir();
+    const manifest = readDiskTexturesManifest();
+    const requestedName = typeof metaIn.filename === 'string' ? metaIn.filename : `texture${detectedExt}`;
+    let filename = safeTextureFilename(requestedName, detectedExt);
+    let dest = resolveSafeTextureFile(filename);
+    if (!dest) {
+      throw new Error('Invalid texture filename.');
+    }
+    const stem = filename.replace(/\.(png|jpe?g|webp|bmp)$/i, '');
+    const existingAsset = manifest.assets.find((a) => path.basename(a.filename || '') === filename);
+    if (existingAsset && !isTextureSlotId(metaIn.slot)) {
+      filename = `${stem}_${Date.now().toString(36).slice(-4)}${detectedExt}`;
+      dest = resolveSafeTextureFile(filename)!;
+    }
+
+    writeDestFile(dest);
+    const assetStem = filename.replace(/\.(png|jpe?g|webp|bmp)$/i, '');
+    const displayName =
+      typeof metaIn.name === 'string' && metaIn.name.trim()
+        ? metaIn.name.trim().slice(0, 80)
+        : assetStem.replace(/[_-]+/g, ' ');
+    const asset: DiskTextureAsset = {
+      id: `tex_${assetStem}`,
+      name: displayName,
+      filename,
+      url: `./textures/${filename}`,
+      ext: detectedExt.slice(1),
+      sizeBytes,
+      addedAt: Date.now(),
+    };
+    manifest.assets = manifest.assets.filter(
+      (a) => a.id !== asset.id && path.basename(a.filename || '') !== filename
+    );
+    manifest.assets.unshift(asset);
+
+    const roleRaw = metaIn.role;
+    const role: 'albedo' | 'normal' | 'utility' =
+      roleRaw === 'albedo' || roleRaw === 'normal' || roleRaw === 'utility'
+        ? roleRaw
+        : inferTextureRoleFromName(requestedName);
+    const explicitSlot = isTextureSlotId(metaIn.slot) ? metaIn.slot : null;
+    const autoSlot = explicitSlot ?? inferTextureSlotFromName(`${requestedName} ${displayName}`);
+    if (autoSlot) {
+      if (role === 'normal') {
+        manifest.normalSlots = manifest.normalSlots ?? {};
+        manifest.normalSlots[autoSlot] = asset.id;
+      } else if (role === 'albedo') {
+        manifest.slots[autoSlot] = asset.id;
+      }
+    }
+
+    writeDiskTexturesManifest(manifest, filename);
+    return { asset, manifest };
+  };
+
+  interface TextureChunkSession {
+    tmpPath: string;
+    metaIn: Record<string, unknown>;
+    expectedSize: number;
+    receivedBytes: number;
+    detectedExt: '.png' | '.jpg' | '.webp' | '.bmp';
+    updatedAt: number;
+  }
+  const activeTextureChunks = new Map<string, TextureChunkSession>();
+  const cleanupStaleTextureChunks = () => {
+    const cutoff = Date.now() - 30 * 60 * 1000;
+    activeTextureChunks.forEach((sess, id) => {
+      if (sess.updatedAt < cutoff) {
+        try {
+          if (fs.existsSync(sess.tmpPath)) fs.unlinkSync(sess.tmpPath);
+        } catch {
+          // ignore
+        }
+        activeTextureChunks.delete(id);
+      }
+    });
+  };
+
+  app.use('/textures', express.static(texturesDir));
+  app.use('/textures', (req, res) => {
+    res.status(404).json({ error: `Texture file not found: /textures${req.path}` });
+  });
+
+  app.get('/api/textures', (_req, res) => {
+    try {
+      res.json(readDiskTexturesManifest());
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to read textures manifest.' });
+    }
+  });
+
+  app.post('/api/textures/upload/init', (req, res) => {
+    try {
+      cleanupStaleTextureChunks();
+      ensureTexturesDir();
+      const body = (req.body ?? {}) as { totalSize?: number; meta?: Record<string, unknown> };
+      const totalSize = Number(body.totalSize || 0);
+      if (!Number.isFinite(totalSize) || totalSize < 12) {
+        res.status(400).json({ error: 'Empty or truncated texture file.' });
+        return;
+      }
+      const uploadId = crypto.randomUUID();
+      const tmpPath = path.join(os.tmpdir(), `outer_rim_tex_upload_${uploadId}`);
+      fs.writeFileSync(tmpPath, Buffer.alloc(0));
+      activeTextureChunks.set(uploadId, {
+        tmpPath,
+        metaIn: body.meta && typeof body.meta === 'object' ? body.meta : {},
+        expectedSize: totalSize,
+        receivedBytes: 0,
+        detectedExt: '.png',
+        updatedAt: Date.now(),
+      });
+      res.json({ ok: true, uploadId });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to initialize texture upload.' });
+    }
+  });
+
+  app.post(
+    '/api/textures/upload/chunk/:uploadId',
+    express.raw({ type: () => true, limit: '16mb' }),
+    (req, res) => {
+      const uploadId = String(req.params.uploadId || '');
+      const sess = activeTextureChunks.get(uploadId);
+      if (!sess) {
+        res.status(404).json({ error: 'Upload session not found or expired.' });
+        return;
+      }
+      try {
+        const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+        if (buf.length === 0) {
+          res.status(400).json({ error: 'Empty texture chunk.' });
+          return;
+        }
+        const rawOffset = req.query.offset;
+        const hasExplicitOffset = typeof rawOffset === 'string' && /^\d+$/.test(rawOffset);
+        const writeOffset = hasExplicitOffset ? Number(rawOffset) : sess.receivedBytes;
+        if (!Number.isSafeInteger(writeOffset) || writeOffset < 0 || writeOffset > sess.expectedSize) {
+          res.status(400).json({ error: 'Invalid chunk offset.' });
+          return;
+        }
+        if (writeOffset === 0) {
+          const magic = detectTextureMagic(buf);
+          if (!magic.ok) {
+            try {
+              if (fs.existsSync(sess.tmpPath)) fs.unlinkSync(sess.tmpPath);
+            } catch {
+              // ignore
+            }
+            activeTextureChunks.delete(uploadId);
+            res.status(400).json({
+              error: 'Unsupported image format. Please upload a valid .png, .jpg, .jpeg, .webp, .bmp, or .zip texture pack.',
+            });
+            return;
+          }
+          sess.detectedExt = magic.ext;
+        }
+        if (hasExplicitOffset) {
+          const fd = fs.openSync(sess.tmpPath, 'r+');
+          try {
+            fs.writeSync(fd, buf, 0, buf.length, writeOffset);
+          } finally {
+            fs.closeSync(fd);
+          }
+          sess.receivedBytes = Math.max(sess.receivedBytes, writeOffset + buf.length);
+        } else {
+          fs.appendFileSync(sess.tmpPath, buf);
+          sess.receivedBytes += buf.length;
+        }
+        sess.updatedAt = Date.now();
+        res.json({ ok: true, receivedBytes: sess.receivedBytes });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to write texture chunk.' });
+      }
+    }
+  );
+
+  app.post('/api/textures/upload/complete/:uploadId', (req, res) => {
+    const uploadId = String(req.params.uploadId || '');
+    const sess = activeTextureChunks.get(uploadId);
+    if (!sess) {
+      res.status(404).json({ error: 'Upload session not found or expired.' });
+      return;
+    }
+    try {
+      if (!fs.existsSync(sess.tmpPath)) {
+        activeTextureChunks.delete(uploadId);
+        res.status(400).json({ error: 'Uploaded temp texture file missing.' });
+        return;
+      }
+      const stat = fs.statSync(sess.tmpPath);
+      if (stat.size < 12 || stat.size !== sess.expectedSize) {
+        fs.unlinkSync(sess.tmpPath);
+        activeTextureChunks.delete(uploadId);
+        res.status(400).json({
+          error: `Texture upload size mismatch (${stat.size} of ${sess.expectedSize} bytes received).`,
+        });
+        return;
+      }
+      const result = commitUploadedTexture(sess.metaIn, sess.detectedExt, stat.size, (destPath) => {
+        try {
+          fs.renameSync(sess.tmpPath, destPath);
+        } catch {
+          fs.copyFileSync(sess.tmpPath, destPath);
+          fs.unlinkSync(sess.tmpPath);
+        }
+      });
+      activeTextureChunks.delete(uploadId);
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      try {
+        if (fs.existsSync(sess.tmpPath)) fs.unlinkSync(sess.tmpPath);
+      } catch {
+        // ignore
+      }
+      activeTextureChunks.delete(uploadId);
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to finalize texture upload.' });
+    }
+  });
+
+  app.delete('/api/textures/upload/chunk/:uploadId', (req, res) => {
+    const uploadId = String(req.params.uploadId || '');
+    const sess = activeTextureChunks.get(uploadId);
+    if (sess) {
+      try {
+        if (fs.existsSync(sess.tmpPath)) fs.unlinkSync(sess.tmpPath);
+      } catch {
+        // ignore
+      }
+      activeTextureChunks.delete(uploadId);
+    }
+    res.json({ ok: true });
+  });
+
+  app.post(
+    '/api/textures/upload',
+    express.raw({ type: () => true, limit: '512mb' }),
+    (req, res) => {
+      try {
+        const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+        if (buf.length < 12) {
+          res.status(400).json({ error: 'Empty or truncated image file.' });
+          return;
+        }
+        const rawHeader = typeof req.headers['x-texture-meta'] === 'string' ? req.headers['x-texture-meta'] : '{}';
+        let metaIn: Record<string, unknown> = {};
+        try {
+          metaIn = JSON.parse(decodeURIComponent(rawHeader)) as Record<string, unknown>;
+        } catch {
+          metaIn = {};
+        }
+
+        // Fallback: if a .zip archive was posted directly, extract valid image entries server-side
+        const isZip = buf[0] === 0x50 && buf[1] === 0x4b && (buf[2] === 0x03 || buf[2] === 0x05);
+        if (isZip) {
+          const unzipped = unzipSync(new Uint8Array(buf));
+          let firstResult: { asset: DiskTextureAsset; manifest: DiskTextureManifest } | null = null;
+          const keys = Object.keys(unzipped).sort();
+          for (const entryPath of keys) {
+            const base = path.basename(entryPath);
+            if (!base || entryPath.endsWith('/') || entryPath.includes('__MACOSX/') || base.startsWith('._')) continue;
+            const entryBuf = Buffer.from(unzipped[entryPath]);
+            const entryMagic = detectTextureMagic(entryBuf);
+            if (!entryMagic.ok) continue;
+            const role = inferTextureRoleFromName(base);
+            const entryRes = commitUploadedTexture(
+              {
+                filename: base,
+                name: base.replace(/\.(png|jpe?g|webp|bmp)$/i, ''),
+                slot: metaIn.slot,
+                role,
+              },
+              entryMagic.ext,
+              entryBuf.length,
+              (destPath) => fs.writeFileSync(destPath, entryBuf)
+            );
+            if (!firstResult || role === 'albedo') {
+              firstResult = entryRes;
+            }
+          }
+          if (!firstResult) {
+            res.status(400).json({
+              error: 'No .png, .jpg, .jpeg, .webp, or .bmp texture images were found inside that .zip file.',
+            });
+            return;
+          }
+          res.json({ ok: true, asset: firstResult.asset, manifest: readDiskTexturesManifest() });
+          return;
+        }
+
+        const magic = detectTextureMagic(buf);
+        if (!magic.ok) {
+          res.status(400).json({
+            error: 'Unsupported image format. Please upload a valid .png, .jpg, .jpeg, .webp, .bmp, or .zip texture pack.',
+          });
+          return;
+        }
+
+        const result = commitUploadedTexture(metaIn, magic.ext, buf.length, (destPath) => {
+          fs.writeFileSync(destPath, buf);
+        });
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to save texture file.' });
+      }
+    }
+  );
+
+  app.put('/api/textures/slot', (req, res) => {
+    try {
+      const slot = req.body?.slot;
+      const assetId = req.body?.assetId;
+      if (!isTextureSlotId(slot)) {
+        res.status(400).json({ error: 'Invalid texture slot.' });
+        return;
+      }
+      const manifest = readDiskTexturesManifest();
+      if (assetId === null || assetId === '' || assetId === undefined) {
+        delete manifest.slots[slot];
+        if (manifest.normalSlots) delete manifest.normalSlots[slot];
+      } else if (typeof assetId === 'string') {
+        const exists = manifest.assets.some((a) => a.id === assetId);
+        if (!exists) {
+          res.status(404).json({ error: 'Texture asset not found.' });
+          return;
+        }
+        manifest.slots[slot] = assetId;
+      }
+      writeDiskTexturesManifest(manifest);
+      res.json({ ok: true, manifest });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to update texture slot.' });
+    }
+  });
+
+  app.delete('/api/textures/:id', (req, res) => {
+    try {
+      const id = String(req.params.id || '');
+      const manifest = readDiskTexturesManifest();
+      const idx = manifest.assets.findIndex((a) => a.id === id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Texture not found.' });
+        return;
+      }
+      const removed = manifest.assets[idx];
+      const filePath = resolveSafeTextureFile(removed.filename || removed.url || '');
+      if (filePath && fs.existsSync(filePath)) {
+        fs.unlinkSync(filePath);
+      }
+      if (filePath) {
+        const distFile = path.join(distTexturesDir, path.basename(filePath));
+        if (fs.existsSync(distFile)) {
+          try {
+            fs.unlinkSync(distFile);
+          } catch {
+            // ignore
+          }
+        }
+      }
+      manifest.assets.splice(idx, 1);
+      for (const k of TEXTURE_SLOTS) {
+        if (manifest.slots[k] === id) {
+          delete manifest.slots[k];
+        }
+        if (manifest.normalSlots?.[k] === id) {
+          delete manifest.normalSlots[k];
+        }
+      }
+      writeDiskTexturesManifest(manifest);
+      res.json({ ok: true, manifest });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to delete texture.' });
     }
   });
 

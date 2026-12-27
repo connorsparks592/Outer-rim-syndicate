@@ -261,6 +261,16 @@ import {
   type PermanentModelsPayload,
 } from './game/glbStore';
 import {
+  applyTextureManifestToLibrary,
+  deleteDiskTexture,
+  fetchDiskTextureManifest,
+  snapshotTextureDefaults,
+  updateDiskTextureSlot,
+  uploadPermanentTexture,
+  type TextureManifest,
+  type TextureSlotId,
+} from './game/textureStore';
+import {
   clearE11BlasterCache,
   clearGlbCache,
   createGlbCharacterRigInstance,
@@ -282,6 +292,12 @@ import {
   type MosEisleyPackDecor,
 } from './game/glbLoader';
 import { extractModelFilesFromZip, isZipArchiveFile } from './game/modelPackUnzip';
+import {
+  classifyTextureMapRole,
+  extractTextureFilesFromZip,
+  isTextureZipFile,
+  type TextureMapRole,
+} from './game/texturePackUnzip';
 import { SatMapModal } from './components/SatMapModal';
 import {
   ZONE_MAP_BOUNDS,
@@ -2295,6 +2311,7 @@ export default function App() {
   });
   const xbox360LightingRef = useRef(xbox360LightingEnabled);
   const [modelsOpen, setModelsOpen] = useState(false);
+  const [modelsInitialTab, setModelsInitialTab] = useState<'library' | 'characters' | 'world' | 'textures'>('library');
   const [glbAssets, setGlbAssets] = useState<GlbAssetMeta[]>([]);
   const [glbManifest, setGlbManifest] = useState<GlbManifest>(() => loadGlbManifest());
   const glbManifestRef = useRef(glbManifest);
@@ -2303,6 +2320,9 @@ export default function App() {
   const [glbError, setGlbError] = useState<string | null>(null);
   const [glbDiskStatus, setGlbDiskStatus] = useState<PermanentDiskStatus | null>(null);
   const [customCharOverrideName, setCustomCharOverrideName] = useState<string | null>(null);
+  const [textureManifest, setTextureManifest] = useState<TextureManifest>({ assets: [], slots: {} });
+  const textureManifestRef = useRef<TextureManifest>(textureManifest);
+  const [texturesWritable, setTexturesWritable] = useState(false);
   const firstPersonRef = useRef(firstPerson);
   const [touchKnob, setTouchKnob] = useState<{ x: number; y: number; active: boolean }>({
     x: 0,
@@ -2519,6 +2539,7 @@ export default function App() {
     syncGlbNpcRole?: (slot: GlbCharacterSlot, cfg: GlbSlotAssignment | null) => void;
     syncGlbPlacements?: (placements: GlbZonePlacement[]) => void;
     reloadBlasterGlb?: () => void;
+    applyTextureManifest?: (manifest: TextureManifest) => void;
     getPlayerFrontSpawn?: () => { x: number; y: number; z: number; yawDeg: number; zone: ZoneId };
     takeTaxiTo?: (dest: 'spaceport' | 'jundland' | 'mos_espa') => void;
     fastHopDistrict?: (id: MosEisleyDistrictId) => void;
@@ -3340,74 +3361,102 @@ export default function App() {
     });
   }, []);
 
-  // Load permanent project GLB models & check IndexedDB binary override on mount
+  // Load permanent project GLB models, textures & check IndexedDB binary override on mount
   useEffect(() => {
     let active = true;
-    void Promise.all([fetchPermanentModels(), loadSavedCharacterGlbRecord()]).then(
-      ([payload, savedIdbRecord]) => {
-        if (!active) return;
-        let nextAssets = payload.assets;
-        const nextSlots = { ...payload.slots };
+    void Promise.all([
+      fetchPermanentModels(),
+      loadSavedCharacterGlbRecord(),
+      fetchDiskTextureManifest(),
+    ]).then(([payload, savedIdbRecord, texPayload]) => {
+      if (!active) return;
+      let nextAssets = payload.assets;
+      const nextSlots = { ...payload.slots };
 
-        if (savedIdbRecord && savedIdbRecord.arrayBuffer.byteLength >= 12) {
-          const overrideName =
-            savedIdbRecord.meta.name ||
-            savedIdbRecord.meta.filename?.replace(/\.(glb|fbx)$/i, '') ||
-            'Custom Character';
-          setCustomCharOverrideName(overrideName);
+      if (savedIdbRecord && savedIdbRecord.arrayBuffer.byteLength >= 12) {
+        const overrideName =
+          savedIdbRecord.meta.name ||
+          savedIdbRecord.meta.filename?.replace(/\.(glb|fbx)$/i, '') ||
+          'Custom Character';
+        setCustomCharOverrideName(overrideName);
 
-          const idbAsset: GlbAssetMeta = {
-            id: INDEXEDDB_PLAYER_ASSET_ID,
-            name: `${overrideName} (Saved in IndexedDB)`,
-            category: 'character',
-            format: savedIdbRecord.meta.format ?? 'glb',
-            source: 'upload',
-            filename: savedIdbRecord.meta.filename || 'custom_character.glb',
-            sizeBytes: savedIdbRecord.arrayBuffer.byteLength,
-            addedAt: savedIdbRecord.meta.updatedAt || Date.now(),
-            triangles: savedIdbRecord.meta.triangles ?? 0,
-            dimensions: savedIdbRecord.meta.dimensions ?? [1, 1.78, 1],
-            boneNames: savedIdbRecord.meta.boneNames ?? [],
-            clipNames: savedIdbRecord.meta.clipNames ?? [],
-          };
-          nextAssets = [idbAsset, ...nextAssets.filter((a) => a.id !== INDEXEDDB_PLAYER_ASSET_ID)];
-          nextSlots.player = {
-            assetId: INDEXEDDB_PLAYER_ASSET_ID,
-            scale: 1,
-            yOffset: 0,
-            yawOffsetDeg: 0,
-            clipMap: {},
-          };
-        } else {
-          setCustomCharOverrideName(null);
-        }
-
-        setGlbAssets(nextAssets);
-        if (payload.diskStatus) setGlbDiskStatus(payload.diskStatus);
-        else setGlbDiskStatus(null);
-        const nextManifest: GlbManifest = {
-          slots: nextSlots,
-          placements: payload.placements,
+        const idbAsset: GlbAssetMeta = {
+          id: INDEXEDDB_PLAYER_ASSET_ID,
+          name: `${overrideName} (Saved in IndexedDB)`,
+          category: 'character',
+          format: savedIdbRecord.meta.format ?? 'glb',
+          source: 'upload',
+          filename: savedIdbRecord.meta.filename || 'custom_character.glb',
+          sizeBytes: savedIdbRecord.arrayBuffer.byteLength,
+          addedAt: savedIdbRecord.meta.updatedAt || Date.now(),
+          triangles: savedIdbRecord.meta.triangles ?? 0,
+          dimensions: savedIdbRecord.meta.dimensions ?? [1, 1.78, 1],
+          boneNames: savedIdbRecord.meta.boneNames ?? [],
+          clipNames: savedIdbRecord.meta.clipNames ?? [],
         };
-        glbManifestRef.current = nextManifest;
-        setGlbManifest(nextManifest);
-        engineBridgeRef.current.syncGlbPlayer?.(nextManifest.slots.player ?? null);
-        (Object.keys(nextManifest.slots) as GlbCharacterSlot[]).forEach((slot) => {
-          if (slot !== 'player') {
-            engineBridgeRef.current.syncGlbNpcRole?.(slot, nextManifest.slots[slot] ?? null);
-          }
-        });
-        engineBridgeRef.current.syncGlbPlacements?.(nextManifest.placements);
+        nextAssets = [idbAsset, ...nextAssets.filter((a) => a.id !== INDEXEDDB_PLAYER_ASSET_ID)];
+        nextSlots.player = {
+          assetId: INDEXEDDB_PLAYER_ASSET_ID,
+          scale: 1,
+          yOffset: 0,
+          yawOffsetDeg: 0,
+          clipMap: {},
+        };
+      } else {
+        setCustomCharOverrideName(null);
       }
-    );
+
+      setGlbAssets(nextAssets);
+      if (payload.diskStatus) setGlbDiskStatus(payload.diskStatus);
+      else setGlbDiskStatus(null);
+      const nextManifest: GlbManifest = {
+        slots: nextSlots,
+        placements: payload.placements,
+      };
+      glbManifestRef.current = nextManifest;
+      setGlbManifest(nextManifest);
+      engineBridgeRef.current.syncGlbPlayer?.(nextManifest.slots.player ?? null);
+      (Object.keys(nextManifest.slots) as GlbCharacterSlot[]).forEach((slot) => {
+        if (slot !== 'player') {
+          engineBridgeRef.current.syncGlbNpcRole?.(slot, nextManifest.slots[slot] ?? null);
+        }
+      });
+      engineBridgeRef.current.syncGlbPlacements?.(nextManifest.placements);
+
+      const cleanTexManifest: TextureManifest = {
+        assets: texPayload.assets,
+        slots: texPayload.slots,
+        normalSlots: texPayload.normalSlots ?? {},
+      };
+      textureManifestRef.current = cleanTexManifest;
+      setTextureManifest(cleanTexManifest);
+      setTexturesWritable(Boolean(texPayload.writable));
+      engineBridgeRef.current.applyTextureManifest?.(cleanTexManifest);
+    });
     return () => {
       active = false;
     };
   }, []);
 
-  // Lock camera/gameplay inputs while GLB Model Manager modal is open
+  // Refresh disk texture manifest & clear stale modal errors when Model/Texture Manager opens
   useEffect(() => {
     engineBridgeRef.current.setModalLockFlag?.(modelsOpen);
+    if (!modelsOpen) return;
+    let active = true;
+    void fetchDiskTextureManifest().then((texPayload) => {
+      if (!active) return;
+      const cleanTexManifest: TextureManifest = {
+        assets: texPayload.assets,
+        slots: texPayload.slots,
+        normalSlots: texPayload.normalSlots ?? {},
+      };
+      textureManifestRef.current = cleanTexManifest;
+      setTextureManifest(cleanTexManifest);
+      setTexturesWritable(Boolean(texPayload.writable));
+    });
+    return () => {
+      active = false;
+    };
   }, [modelsOpen]);
 
   const commitGlbManifest = useCallback((next: GlbManifest) => {
@@ -4173,6 +4222,170 @@ export default function App() {
     [handleGlbUpdatePlacement]
   );
 
+  const handleTextureUpload = useCallback(
+    async (files: File[], slot?: TextureSlotId) => {
+      if (files.length === 0) return;
+      setGlbError(null);
+      setGlbUploading(true);
+      try {
+        interface QueuedTexItem {
+          name: string;
+          data: Blob | File;
+          role: TextureMapRole;
+          assignSlot?: TextureSlotId;
+        }
+        const items: QueuedTexItem[] = [];
+        const notes: string[] = [];
+
+        for (const f of files) {
+          const headBuf = await f.slice(0, Math.min(16, f.size)).arrayBuffer();
+          const head = new Uint8Array(headBuf);
+          if (isTextureZipFile(f, head)) {
+            setGlbUploadStatus(`Unzipping ${f.name}...`);
+            try {
+              const extracted = await extractTextureFilesFromZip(await f.arrayBuffer());
+              if (extracted.entries.length === 0) {
+                const extInfo =
+                  extracted.skippedExtensions.length > 0
+                    ? ` (found unsupported formats: ${extracted.skippedExtensions.join(', ')})`
+                    : '';
+                notes.push(`${f.name}: No .png, .jpg, .webp, or .bmp images inside zip${extInfo}.`);
+                continue;
+              }
+              const albedos = extracted.entries.filter((e) => e.role === 'albedo');
+              const normals = extracted.entries.filter((e) => e.role === 'normal');
+              const chosenEntries =
+                albedos.length > 0
+                  ? [...albedos, ...(normals.length > 0 ? [normals[0]] : [])]
+                  : extracted.entries;
+
+              let assignedAlbedoToSlot = false;
+              let assignedNormalToSlot = false;
+              for (const entry of chosenEntries) {
+                const blob = new Blob([entry.buffer], { type: entry.mimeType });
+                let entrySlot: TextureSlotId | undefined;
+                if (slot) {
+                  if (entry.role === 'albedo' && !assignedAlbedoToSlot) {
+                    entrySlot = slot;
+                    assignedAlbedoToSlot = true;
+                  } else if (entry.role === 'normal' && !assignedNormalToSlot) {
+                    entrySlot = slot;
+                    assignedNormalToSlot = true;
+                  }
+                }
+                items.push({
+                  name: entry.name,
+                  data: blob,
+                  role: entry.role,
+                  assignSlot: entrySlot,
+                });
+              }
+            } catch (zipErr) {
+              notes.push(
+                `${f.name}: ${zipErr instanceof Error ? zipErr.message : 'Failed to unzip archive.'}`
+              );
+            }
+          } else {
+            const role: TextureMapRole =
+              slot && files.length === 1 ? 'albedo' : classifyTextureMapRole(f.name);
+            items.push({
+              name: f.name,
+              data: f,
+              role,
+              assignSlot: slot,
+            });
+          }
+        }
+
+        if (items.length === 0) {
+          setGlbUploadStatus(null);
+          setGlbError(
+            notes[0] || 'Please select a .zip pack or .png, .jpg, .webp, or .bmp image.'
+          );
+          return;
+        }
+
+        let latestManifest = textureManifestRef.current;
+        let uploadedCount = 0;
+        const errors: string[] = [...notes];
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          const prefix = items.length > 1 ? `[${i + 1}/${items.length}] ` : '';
+          setGlbUploadStatus(`${prefix}Uploading ${item.name} to public/textures/...`);
+          try {
+            const res = await uploadPermanentTexture(
+              item.data,
+              {
+                filename: item.name,
+                slot: item.assignSlot,
+                role: item.role,
+              },
+              (pct) => setGlbUploadStatus(`${prefix}Saving ${item.name} to public/textures/... ${pct}%`)
+            );
+            latestManifest = res.manifest;
+            uploadedCount += 1;
+          } catch (err) {
+            errors.push(`${item.name}: ${err instanceof Error ? err.message : 'Upload failed.'}`);
+          }
+        }
+        if (uploadedCount > 0) {
+          textureManifestRef.current = latestManifest;
+          setTextureManifest(latestManifest);
+          setTexturesWritable(true);
+          engineBridgeRef.current.applyTextureManifest?.(latestManifest);
+          setGlbUploadStatus(
+            `Saved ${uploadedCount} texture${uploadedCount === 1 ? '' : 's'} into public/textures/ and applied live!`
+          );
+        } else {
+          setGlbUploadStatus(null);
+        }
+        if (errors.length > 0) {
+          setGlbError(errors.join(' · '));
+        }
+      } finally {
+        setGlbUploading(false);
+      }
+    },
+    []
+  );
+
+  const handleTextureAssignSlot = useCallback(
+    async (slot: TextureSlotId, assetId: string | null) => {
+      setGlbError(null);
+      setGlbUploading(true);
+      try {
+        const updated = await updateDiskTextureSlot(slot, assetId);
+        textureManifestRef.current = updated;
+        setTextureManifest(updated);
+        engineBridgeRef.current.applyTextureManifest?.(updated);
+        setGlbUploadStatus(
+          assetId ? 'Texture applied to world surface live!' : 'Restored procedural default texture for surface.'
+        );
+      } catch (err) {
+        setGlbError(err instanceof Error ? err.message : 'Failed to update texture slot.');
+      } finally {
+        setGlbUploading(false);
+      }
+    },
+    []
+  );
+
+  const handleTextureDelete = useCallback(async (assetId: string) => {
+    setGlbError(null);
+    setGlbUploading(true);
+    try {
+      const updated = await deleteDiskTexture(assetId);
+      textureManifestRef.current = updated;
+      setTextureManifest(updated);
+      engineBridgeRef.current.applyTextureManifest?.(updated);
+      setGlbUploadStatus('Deleted texture from public/textures/.');
+    } catch (err) {
+      setGlbError(err instanceof Error ? err.message : 'Failed to delete texture.');
+    } finally {
+      setGlbUploading(false);
+    }
+  }, []);
+
   const toggleFullscreenHorizontal = useCallback(async () => {
     const doc = document as Document & {
       webkitFullscreenElement?: Element | null;
@@ -4384,6 +4597,10 @@ export default function App() {
     setCharacterTextureAnisotropy(effectiveAniso);
     setGlbTextureAnisotropy(effectiveAniso);
     const tex = createProceduralTextures(effectiveAniso);
+    const textureDefaults = snapshotTextureDefaults(tex);
+    if (Object.keys(textureManifestRef.current.slots).length > 0) {
+      void applyTextureManifestToLibrary(tex, textureManifestRef.current, textureDefaults);
+    }
 
     // Main 3D Scene & Camera (near=0.22 / far=1550 for 1400m open-world horizon & crisp depth precision)
     const scene = new THREE.Scene();
@@ -10059,6 +10276,9 @@ export default function App() {
     };
     engineBridgeRef.current.reloadBlasterGlb = () => {
       void reloadBlasterGlbImpl(true);
+    };
+    engineBridgeRef.current.applyTextureManifest = (manifest) => {
+      void applyTextureManifestToLibrary(tex, manifest, textureDefaults);
     };
     engineBridgeRef.current.getPlayerFrontSpawn = () => {
       const fx = game.px + Math.sin(game.playerYaw) * 4.5;
@@ -18275,11 +18495,22 @@ export default function App() {
                   <button
                     onClick={() => {
                       setQuickBarOpen(false);
+                      setModelsInitialTab('library');
                       setModelsOpen(true);
                     }}
                     className="w-full text-left px-2 py-1 border border-emerald-500/70 bg-emerald-950/70 hover:bg-emerald-900/80 text-[10px] sm:text-[11px] font-hud-mono text-emerald-100 cursor-pointer"
                   >
                     Models (.glb / .fbx)
+                  </button>
+                  <button
+                    onClick={() => {
+                      setQuickBarOpen(false);
+                      setModelsInitialTab('textures');
+                      setModelsOpen(true);
+                    }}
+                    className="w-full text-left px-2 py-1 border border-amber-500/70 bg-amber-950/70 hover:bg-amber-900/80 text-[10px] sm:text-[11px] font-hud-mono text-amber-100 cursor-pointer"
+                  >
+                    Textures (.png / .jpg)
                   </button>
                   {typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent || '') && (
                     <button
@@ -19895,10 +20126,23 @@ export default function App() {
                 )}
                 <button
                   type="button"
-                  onClick={() => setModelsOpen(true)}
+                  onClick={() => {
+                    setModelsInitialTab('library');
+                    setModelsOpen(true);
+                  }}
                   className="min-h-[40px] px-4 py-2 sm:py-2.5 bg-cyan-900/80 hover:bg-cyan-800/90 border border-cyan-500/70 text-xs sm:text-sm font-bold text-cyan-100 cursor-pointer transition-colors"
                 >
                   Load .fbx / .glb Models
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModelsInitialTab('textures');
+                    setModelsOpen(true);
+                  }}
+                  className="min-h-[40px] px-4 py-2 sm:py-2.5 bg-emerald-900/80 hover:bg-emerald-800/90 border border-emerald-500/70 text-xs sm:text-sm font-bold text-emerald-100 cursor-pointer transition-colors"
+                >
+                  Upload Textures
                 </button>
                 {apkMeta?.available && (
                   <a
@@ -19985,6 +20229,12 @@ export default function App() {
               slot
             )
           }
+          initialTab={modelsInitialTab}
+          textureManifest={textureManifest}
+          texturesWritable={texturesWritable}
+          onUploadTexture={(files, slot) => void handleTextureUpload(files, slot)}
+          onAssignTextureSlot={(slot, assetId) => void handleTextureAssignSlot(slot, assetId)}
+          onDeleteTexture={(assetId) => void handleTextureDelete(assetId)}
         />
       </div>
     </div>

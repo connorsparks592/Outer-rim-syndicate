@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   encodeExternalClipRef,
   GLB_CHARACTER_SLOT_LABELS,
@@ -12,6 +12,13 @@ import {
   type GlbZonePlacement,
   type PermanentDiskStatus,
 } from '../game/glbStore';
+import {
+  TEXTURE_SLOT_DEFS,
+  resolveTextureUrl,
+  type TextureAssetMeta,
+  type TextureManifest,
+  type TextureSlotId,
+} from '../game/textureStore';
 
 export interface ModelUploadWireTarget {
   slot: GlbCharacterSlot;
@@ -42,6 +49,12 @@ export interface ModelManagerModalProps {
   diskStatus?: PermanentDiskStatus | null;
   onUploadCanonical?: (files: File | File[], slot: CanonicalModelSlot) => void;
   onSyncIdbCharacterToDisk?: () => void;
+  initialTab?: 'library' | 'characters' | 'world' | 'textures';
+  textureManifest: TextureManifest;
+  texturesWritable: boolean;
+  onUploadTexture: (files: File[], slot?: TextureSlotId) => void;
+  onAssignTextureSlot: (slot: TextureSlotId, assetId: string | null) => void;
+  onDeleteTexture: (assetId: string) => void;
 }
 
 const CLIP_ROLES: Array<{ key: GlbClipRole; label: string }> = [
@@ -107,20 +120,35 @@ export function ModelManagerModal({
   diskStatus,
   onUploadCanonical,
   onSyncIdbCharacterToDisk,
+  initialTab,
+  textureManifest,
+  texturesWritable,
+  onUploadTexture,
+  onAssignTextureSlot,
+  onDeleteTexture,
 }: ModelManagerModalProps) {
-  const [tab, setTab] = useState<'library' | 'characters' | 'world'>('library');
+  const [tab, setTab] = useState<'library' | 'characters' | 'world' | 'textures'>(initialTab || 'library');
   const [uploadCategory, setUploadCategory] = useState<GlbCategory>('character');
   const [dragActive, setDragActive] = useState(false);
+  const [textureDragActive, setTextureDragActive] = useState(false);
+  const [textureUploadSlot, setTextureUploadSlot] = useState<'auto' | 'none' | TextureSlotId>('auto');
   const [activeSlot, setActiveSlot] = useState<GlbCharacterSlot>('player');
   const [wireRole, setWireRole] = useState<GlbClipRole | 'auto'>('auto');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const animQuickInputRef = useRef<HTMLInputElement | null>(null);
   const animWireInputRef = useRef<HTMLInputElement | null>(null);
+  const textureLibraryInputRef = useRef<HTMLInputElement | null>(null);
   const playerCanonicalInputRef = useRef<HTMLInputElement | null>(null);
   const blasterCanonicalInputRef = useRef<HTMLInputElement | null>(null);
   const cantinaCanonicalInputRef = useRef<HTMLInputElement | null>(null);
   const mosEisleyPackInputRef = useRef<HTMLInputElement | null>(null);
   const mosEisleyBuildingsInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (open && initialTab) {
+      setTab(initialTab);
+    }
+  }, [open, initialTab]);
 
   const uniqueAssets = useMemo(() => {
     const seen = new Set<string>();
@@ -187,10 +215,10 @@ export function ModelManagerModal({
         <div className="shrink-0 flex items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-b border-amber-800/70 bg-[#0d0805]">
           <div className="min-w-0">
             <div className="text-sm font-bold tracking-wide text-amber-300">
-              Models &amp; Animations (.glb / .fbx)
+              Models &amp; Textures (.glb / .fbx / .png)
             </div>
             <div className="text-[10px] font-hud-mono text-amber-400/75 truncate">
-              Custom characters, FBX animations, NPCs &amp; props · Zone: {currentZoneLabel}
+              Characters, props, FBX animations &amp; world surface textures · Zone: {currentZoneLabel}
             </div>
           </div>
           <button
@@ -203,12 +231,13 @@ export function ModelManagerModal({
         </div>
 
         {/* Tabs */}
-        <div className="shrink-0 flex border-b border-amber-800/60 bg-[#160e09]">
+        <div className="shrink-0 flex flex-wrap sm:flex-nowrap border-b border-amber-800/60 bg-[#160e09]">
           {(
             [
-              { id: 'library', label: `Library (${uniqueAssets.length})` },
+              { id: 'library', label: `Models (${uniqueAssets.length})` },
               { id: 'characters', label: 'Characters & NPCs' },
-              { id: 'world', label: `Props & Buildings (${zonePlacements.length})` },
+              { id: 'world', label: `Props (${zonePlacements.length})` },
+              { id: 'textures', label: `Textures (${textureManifest.assets.length})` },
             ] as const
           ).map((t) => (
             <button
@@ -954,6 +983,252 @@ export function ModelManagerModal({
               )}
             </div>
           )}
+
+          {/* TAB 4: TEXTURES */}
+          {tab === 'textures' && (() => {
+            const assetById = new Map<string, TextureAssetMeta>(
+              textureManifest.assets.map((a) => [a.id, a])
+            );
+            const handleTexFiles = (files: FileList | null, forcedSlot?: TextureSlotId) => {
+              if (!files || files.length === 0) return;
+              const targetSlot =
+                forcedSlot ??
+                (textureUploadSlot !== 'auto' && textureUploadSlot !== 'none'
+                  ? textureUploadSlot
+                  : undefined);
+              onUploadTexture(Array.from(files), targetSlot);
+              if (textureLibraryInputRef.current) textureLibraryInputRef.current.value = '';
+            };
+            return (
+              <div className="space-y-3">
+                <div className="p-3 border border-emerald-600/70 bg-[#0d1511]/95 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-emerald-200 tracking-wide">
+                      World Surface Textures (public/textures/)
+                    </div>
+                    <div className="text-[10px] font-hud-mono text-emerald-200/75">
+                      {texturesWritable
+                        ? 'Uploads save to public/textures/ and replace terrain & building textures live'
+                        : 'Read-only build — open the Dev App URL to upload into public/textures/'}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {TEXTURE_SLOT_DEFS.map((def) => {
+                      const assignedId = textureManifest.slots[def.id];
+                      const assigned = assignedId ? assetById.get(assignedId) ?? null : null;
+                      return (
+                        <div
+                          key={def.id}
+                          className="flex items-center justify-between gap-2.5 px-2.5 py-2 border border-emerald-800/60 bg-[#090f0c]"
+                        >
+                          {assigned ? (
+                            <img
+                              src={`${resolveTextureUrl(assigned.url)}?v=${assigned.addedAt || 1}`}
+                              alt={assigned.name}
+                              className="w-10 h-10 shrink-0 object-cover border border-amber-500/70 bg-black"
+                            />
+                          ) : (
+                            <div className="w-10 h-10 shrink-0 flex items-center justify-center border border-emerald-900/70 bg-[#121a16] text-[9px] font-hud-mono text-emerald-300/60">
+                              PROC
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs font-bold text-amber-50 truncate">
+                                {def.label}
+                              </span>
+                              {assigned ? (
+                                <span className="text-[10px] font-hud-mono font-bold uppercase px-1.5 py-0.5 bg-emerald-900/90 border border-emerald-400/80 text-emerald-200">
+                                  ACTIVE
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-hud-mono uppercase px-1.5 py-0.5 bg-zinc-800 border border-zinc-500/70 text-zinc-200">
+                                  DEFAULT
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-amber-200/70 truncate mt-0.5">
+                              {def.subtitle}
+                            </div>
+                            <div className="text-[10px] font-hud-mono text-amber-200/50 truncate">
+                              {assigned ? `public/textures/${assigned.filename}` : def.suggestedFile}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <label
+                              className={`relative px-2.5 py-1.5 text-[11px] font-bold border inline-flex items-center justify-center select-none ${
+                                uploading
+                                  ? 'opacity-50 pointer-events-none'
+                                  : 'cursor-pointer'
+                              } ${
+                                !assigned
+                                  ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-300 text-white'
+                                  : 'bg-[#172820] hover:bg-emerald-800/80 border-emerald-500/70 text-emerald-100'
+                              }`}
+                            >
+                              {/* Omit accept attribute so iOS/Android/iframe pickers always open reliably */}
+                              <input
+                                type="file"
+                                multiple
+                                disabled={uploading}
+                                className="sr-only"
+                                onChange={(e) => {
+                                  const selected = e.target.files ? Array.from(e.target.files) : [];
+                                  e.target.value = '';
+                                  if (selected.length > 0) {
+                                    onUploadTexture(selected, def.id);
+                                  }
+                                }}
+                              />
+                              {assigned ? 'Replace' : 'Upload'}
+                            </label>
+                            {assigned && (
+                              <button
+                                type="button"
+                                disabled={uploading}
+                                onClick={() => onAssignTextureSlot(def.id, null)}
+                                className="px-2 py-1.5 text-[10px] font-bold bg-red-950/85 hover:bg-red-800 disabled:opacity-50 border border-red-500/70 text-red-100 cursor-pointer"
+                              >
+                                Reset
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setTextureDragActive(true);
+                  }}
+                  onDragLeave={() => setTextureDragActive(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setTextureDragActive(false);
+                    handleTexFiles(e.dataTransfer.files);
+                  }}
+                  className={`p-3 sm:p-4 border-2 border-dashed text-center transition-colors ${
+                    textureDragActive
+                      ? 'border-amber-300 bg-amber-900/35'
+                      : 'border-amber-700/70 bg-[#1a110b]'
+                  }`}
+                >
+                  <div className="text-xs font-bold text-amber-200 mb-2">
+                    Upload .zip Packs or .png / .jpg / .webp Textures Permanently (public/textures/)
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <select
+                      value={textureUploadSlot}
+                      onChange={(e) =>
+                        setTextureUploadSlot(e.target.value as 'auto' | 'none' | TextureSlotId)
+                      }
+                      className="px-2 py-1.5 text-xs bg-[#0e0906] border border-amber-700/70 text-amber-100"
+                    >
+                      <option value="auto">Slot: Auto-Detect (e.g. gravely sand -&gt; Desert Sand)</option>
+                      {TEXTURE_SLOT_DEFS.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          Slot: {d.label}
+                        </option>
+                      ))}
+                      <option value="none">Save to Folder Only (Don&apos;t Auto-Apply)</option>
+                    </select>
+                    <label
+                      className={`relative px-3 py-1.5 text-xs font-bold bg-amber-600 hover:bg-amber-500 border border-amber-300 text-white inline-flex items-center justify-center select-none ${
+                        uploading ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+                      }`}
+                    >
+                      <input
+                        ref={textureLibraryInputRef}
+                        type="file"
+                        multiple
+                        disabled={uploading}
+                        onChange={(e) => handleTexFiles(e.target.files)}
+                        className="sr-only"
+                      />
+                      {uploading ? 'Importing Textures...' : 'Choose .zip / Image(s)'}
+                    </label>
+                  </div>
+                  <div className="text-[10px] text-amber-200/65 mt-2">
+                    Supports <span className="font-hud-mono">.zip</span> texture packs (auto-unzips albedo &amp; normal maps), <span className="font-hud-mono">.png</span>, <span className="font-hud-mono">.jpg</span>, <span className="font-hud-mono">.webp</span>, and <span className="font-hud-mono">.bmp</span>. Saved in <span className="font-hud-mono">public/textures/</span>.
+                  </div>
+                </div>
+
+                {textureManifest.assets.length === 0 ? (
+                  <div className="py-5 text-center text-xs text-amber-200/65 border border-amber-900/50 bg-[#140d09]">
+                    No custom textures uploaded yet. Upload your orange &quot;gravely sand&quot; file above to store it in public/textures/.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {textureManifest.assets.map((asset) => {
+                      const activeSlotIds = TEXTURE_SLOT_DEFS.filter(
+                        (d) => textureManifest.slots[d.id] === asset.id
+                      ).map((d) => d.id);
+                      return (
+                        <div
+                          key={asset.id}
+                          className="flex flex-wrap items-center justify-between gap-2 p-2.5 border border-amber-800/70 bg-[#18100b]"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <img
+                              src={`${resolveTextureUrl(asset.url)}?v=${asset.addedAt || 1}`}
+                              alt={asset.name}
+                              className="w-11 h-11 shrink-0 object-cover border border-amber-600/70 bg-black"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-xs font-bold text-amber-100 truncate">
+                                  {asset.name}
+                                </span>
+                                <span className="text-[10px] font-hud-mono uppercase px-1.5 py-0.5 bg-cyan-950/80 border border-cyan-600/60 text-cyan-200">
+                                  {asset.ext.toUpperCase()}
+                                </span>
+                              </div>
+                              <div className="text-[10px] font-hud-mono text-amber-300/70 truncate mt-0.5">
+                                public/textures/{asset.filename} · {formatBytes(asset.sizeBytes)}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              value={activeSlotIds[0] ?? ''}
+                              disabled={uploading}
+                              onChange={(e) => {
+                                const targetSlot = e.target.value as TextureSlotId | '';
+                                if (targetSlot) {
+                                  onAssignTextureSlot(targetSlot, asset.id);
+                                } else if (activeSlotIds[0]) {
+                                  onAssignTextureSlot(activeSlotIds[0], null);
+                                }
+                              }}
+                              className="px-1.5 py-1 text-[10px] bg-[#0e0906] border border-amber-700/60 text-amber-100"
+                            >
+                              <option value="">Unassigned (Saved Only)</option>
+                              {TEXTURE_SLOT_DEFS.map((d) => (
+                                <option key={d.id} value={d.id}>
+                                  Use for: {d.label}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={uploading}
+                              onClick={() => onDeleteTexture(asset.id)}
+                              className="px-2 py-1 text-[10px] bg-red-950/80 hover:bg-red-800 disabled:opacity-50 border border-red-500/70 text-red-100 cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
       </div>
     </div>
