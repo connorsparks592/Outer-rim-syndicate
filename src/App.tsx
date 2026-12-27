@@ -263,6 +263,7 @@ import {
 } from './game/glbStore';
 import {
   applyTextureManifestToLibrary,
+  DEFAULT_BUNDLED_TEXTURE_MANIFEST,
   deleteDiskTexture,
   fetchDiskTextureManifest,
   snapshotTextureDefaults,
@@ -2325,7 +2326,11 @@ export default function App() {
   const [glbError, setGlbError] = useState<string | null>(null);
   const [glbDiskStatus, setGlbDiskStatus] = useState<PermanentDiskStatus | null>(null);
   const [customCharOverrideName, setCustomCharOverrideName] = useState<string | null>(null);
-  const [textureManifest, setTextureManifest] = useState<TextureManifest>({ assets: [], slots: {} });
+  const [textureManifest, setTextureManifest] = useState<TextureManifest>(() => ({
+    assets: DEFAULT_BUNDLED_TEXTURE_MANIFEST.assets.map((a) => ({ ...a })),
+    slots: { ...DEFAULT_BUNDLED_TEXTURE_MANIFEST.slots },
+    normalSlots: { ...(DEFAULT_BUNDLED_TEXTURE_MANIFEST.normalSlots ?? {}) },
+  }));
   const textureManifestRef = useRef<TextureManifest>(textureManifest);
   const [texturesWritable, setTexturesWritable] = useState(false);
   const firstPersonRef = useRef(firstPerson);
@@ -7183,7 +7188,7 @@ export default function App() {
       patrol?: { axis: 'x' | 'z'; dist: number; speed: number }
     ) => {
       const d = buildStarWarsDroid(kind, tex);
-      const y = zone === 'spaceport' ? getDesertHeight(x, z) : zone === 'jundland' ? getJundlandHeight(x, z) : 0;
+      const y = getGroundHeight(zone, x, z);
       d.baseX = x;
       d.baseZ = z;
       d.baseY = kind === 'hover_probe' ? y + 1.75 : y;

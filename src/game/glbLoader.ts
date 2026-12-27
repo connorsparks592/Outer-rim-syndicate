@@ -2485,8 +2485,108 @@ export async function createGlbCharacterRigInstance(
       }
     };
 
+    const clipHasRealMotion = (c: THREE.AnimationClip): boolean => {
+      for (const t of c.tracks) {
+        const s = t.getValueSize();
+        if (s <= 0 || t.values.length < s * 2) continue;
+        for (let k = 0; k < s; k++) {
+          let lo = Infinity;
+          let hi = -Infinity;
+          for (let i = k; i < t.values.length; i += s) {
+            const v = t.values[i];
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+          }
+          if (hi - lo > 0.002) return true;
+        }
+      }
+      return false;
+    };
+
+    const pickBestPrimaryClip = (list: THREE.AnimationClip[]): THREE.AnimationClip | undefined => {
+      if (list.length === 0) return undefined;
+      const scored = list.map((c) => {
+        const lower = (c.name || '').toLowerCase();
+        const isJunkHelper =
+          lower.includes('nurbspath') ||
+          lower.includes('poselib') ||
+          lower.includes('pose_lib') ||
+          lower.includes('camera') ||
+          lower.includes('light');
+        const hasMotion = clipHasRealMotion(c);
+        const longEnough = c.duration >= 0.2;
+        const score =
+          (hasMotion ? 1000 : 0) +
+          (longEnough ? 200 : 0) +
+          (isJunkHelper ? -800 : 0) +
+          Math.min(c.tracks.length, 200);
+        return { clip: c, score };
+      });
+      scored.sort((a, b) => b.score - a.score);
+      return scored[0]?.clip;
+    };
+
+    const sanitizeDroidInPlaceClip = (clip: THREE.AnimationClip): THREE.AnimationClip => {
+      // Detect large Root.position orbit travel (e.g. Blender "Rove around and stop" spline walk)
+      // and pin Root position/heading in place so the droid animates right over its game position.
+      let hasRootTravel = false;
+      for (const t of clip.tracks) {
+        if (!/^root\.position$/i.test(t.name)) continue;
+        const s = t.getValueSize();
+        if (s < 3 || t.values.length < 6) continue;
+        for (let k = 0; k < 3; k++) {
+          let lo = Infinity;
+          let hi = -Infinity;
+          for (let i = k; i < t.values.length; i += s) {
+            const v = t.values[i];
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+          }
+          if (hi - lo > 0.45) {
+            hasRootTravel = true;
+            break;
+          }
+        }
+      }
+      if (!hasRootTravel) return clip;
+      const pinnedTracks = clip.tracks.map((t) => {
+        if (/^root\.position$/i.test(t.name)) {
+          const clone = t.clone();
+          const s = clone.getValueSize();
+          const x0 = clone.values[0] ?? 0;
+          const y0 = clone.values[1] ?? 0;
+          const z0 = clone.values[2] ?? 0;
+          for (let i = 0; i < clone.values.length; i += s) {
+            clone.values[i] = x0;
+            clone.values[i + 1] = y0;
+            clone.values[i + 2] = z0;
+          }
+          return clone;
+        }
+        if (/^root\.quaternion$/i.test(t.name)) {
+          const clone = t.clone();
+          const s = clone.getValueSize();
+          const qx = clone.values[0] ?? 0;
+          const qy = clone.values[1] ?? 0;
+          const qz = clone.values[2] ?? 0;
+          const qw = clone.values[3] ?? 1;
+          for (let i = 0; i < clone.values.length; i += s) {
+            clone.values[i] = qx;
+            clone.values[i + 1] = qy;
+            clone.values[i + 2] = qz;
+            clone.values[i + 3] = qw;
+          }
+          return clone;
+        }
+        return t;
+      });
+      return new THREE.AnimationClip(`${clip.name}__inplace`, clip.duration, pinnedTracks);
+    };
+
     const syncResolved: Partial<Record<GlbClipRole, THREE.AnimationClip>> = {};
     const pendingExt: Array<{ role: GlbClipRole; extAssetId: string; extClipName?: string }> = [];
+    const primaryFallbackClip = pickBestPrimaryClip(clips);
+    const isDroidSlot = opts?.slot === 'r2d2' || opts?.slot === 'npc_droid';
 
     for (const role of roles) {
       const explicitName = clipMap?.[role];
@@ -2500,11 +2600,14 @@ export async function createGlbCharacterRigInstance(
       if (!clip) {
         clip = findAutoClip(clips, role);
       }
-      if (!clip && role === 'idle' && clips.length > 0) {
-        clip = clips[0];
+      if (!clip && role === 'idle' && primaryFallbackClip) {
+        clip = primaryFallbackClip;
+      }
+      if (!clip && isDroidSlot && (role === 'walk' || role === 'run') && primaryFallbackClip) {
+        clip = primaryFallbackClip;
       }
       if (clip) {
-        syncResolved[role] = clip;
+        syncResolved[role] = isDroidSlot || !bones.hips ? sanitizeDroidInPlaceClip(clip) : clip;
       }
     }
 

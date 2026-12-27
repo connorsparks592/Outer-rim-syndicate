@@ -32,6 +32,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as THREE from 'three';
 import { inspectModelFile, normalizeGlbMaterials } from './glbLoader';
+import { DEFAULT_BUNDLED_TEXTURE_MANIFEST } from './textureStore';
 
 function installMockIndexedDb() {
   const stores = new Map<string, Map<string, unknown>>();
@@ -304,4 +305,17 @@ test('R2-D2 FBX normalizes missing external textures cleanly instead of renderin
   assert.equal(outMat.map, realTex);
   assert.equal(outMat.color.getHex(), 0xffffff);
   assert.equal(outMat.emissive.getHex(), 0x000000);
+});
+
+test('DEFAULT_BUNDLED_TEXTURE_MANIFEST references all 5 uploaded textures in public/textures', () => {
+  assert.equal(DEFAULT_BUNDLED_TEXTURE_MANIFEST.assets.length, 5);
+  assert.equal(DEFAULT_BUNDLED_TEXTURE_MANIFEST.slots.desert_sand, 'tex_gravelly_sand_diff_2k');
+  assert.equal(DEFAULT_BUNDLED_TEXTURE_MANIFEST.slots.cobblestone_paving, 'tex_worn_brick_floor_diff_2k');
+  assert.equal(DEFAULT_BUNDLED_TEXTURE_MANIFEST.slots.stone_wall_arcade, 'tex_old_sandstone_02_diff_2k');
+  assert.equal(DEFAULT_BUNDLED_TEXTURE_MANIFEST.slots.metal_floor, 'tex_metal_plate_diff_2k');
+  assert.equal(DEFAULT_BUNDLED_TEXTURE_MANIFEST.slots.bark_wood, 'tex_wood_floor_worn_diff_2k');
+  for (const a of DEFAULT_BUNDLED_TEXTURE_MANIFEST.assets) {
+    const diskPath = path.resolve(process.cwd(), 'public/textures', a.filename);
+    assert.ok(fs.existsSync(diskPath), `Expected bundled texture file on disk: ${a.filename}`);
+  }
 });

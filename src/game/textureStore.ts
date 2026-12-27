@@ -380,6 +380,64 @@ export interface DiskTextureResponse extends TextureManifest {
   writable?: boolean;
 }
 
+export const DEFAULT_BUNDLED_TEXTURE_MANIFEST: TextureManifest = {
+  assets: [
+    {
+      id: 'tex_gravelly_sand_diff_2k',
+      name: 'gravelly sand diff 2k',
+      filename: 'gravelly_sand_diff_2k.jpg',
+      url: './textures/gravelly_sand_diff_2k.jpg',
+      ext: 'jpg',
+      sizeBytes: 4402825,
+      addedAt: 1798391649910,
+    },
+    {
+      id: 'tex_worn_brick_floor_diff_2k',
+      name: 'worn brick floor diff 2k',
+      filename: 'worn_brick_floor_diff_2k.jpg',
+      url: './textures/worn_brick_floor_diff_2k.jpg',
+      ext: 'jpg',
+      sizeBytes: 3211102,
+      addedAt: 1798392065252,
+    },
+    {
+      id: 'tex_metal_plate_diff_2k',
+      name: 'metal plate diff 2k',
+      filename: 'metal_plate_diff_2k.jpg',
+      url: './textures/metal_plate_diff_2k.jpg',
+      ext: 'jpg',
+      sizeBytes: 2670774,
+      addedAt: 1798393040872,
+    },
+    {
+      id: 'tex_old_sandstone_02_diff_2k',
+      name: 'old sandstone 02 diff 2k',
+      filename: 'old_sandstone_02_diff_2k.jpg',
+      url: './textures/old_sandstone_02_diff_2k.jpg',
+      ext: 'jpg',
+      sizeBytes: 3149934,
+      addedAt: 1798392578189,
+    },
+    {
+      id: 'tex_wood_floor_worn_diff_2k',
+      name: 'wood floor worn diff 2k',
+      filename: 'wood_floor_worn_diff_2k.jpg',
+      url: './textures/wood_floor_worn_diff_2k.jpg',
+      ext: 'jpg',
+      sizeBytes: 2531019,
+      addedAt: 1798393035734,
+    },
+  ],
+  slots: {
+    desert_sand: 'tex_gravelly_sand_diff_2k',
+    cobblestone_paving: 'tex_worn_brick_floor_diff_2k',
+    metal_floor: 'tex_metal_plate_diff_2k',
+    stone_wall_arcade: 'tex_old_sandstone_02_diff_2k',
+    bark_wood: 'tex_wood_floor_worn_diff_2k',
+  },
+  normalSlots: {},
+};
+
 export async function fetchDiskTextureManifest(): Promise<DiskTextureResponse> {
   try {
     const res = await fetch('./api/textures', { cache: 'no-store' });
@@ -402,19 +460,31 @@ export async function fetchDiskTextureManifest(): Promise<DiskTextureResponse> {
   try {
     const staticRes = await fetch(resolveTextureUrl('./textures/manifest.json'), { cache: 'no-store' });
     if (staticRes.ok) {
-      const data = (await staticRes.json()) as TextureManifest;
-      return {
-        assets: Array.isArray(data.assets) ? data.assets : [],
-        slots: data.slots && typeof data.slots === 'object' ? data.slots : {},
-        normalSlots: data.normalSlots && typeof data.normalSlots === 'object' ? data.normalSlots : {},
-        writable: false,
-      };
+      const ct = (staticRes.headers.get('content-type') || '').toLowerCase();
+      if (!ct.includes('text/html')) {
+        const data = (await staticRes.json()) as TextureManifest;
+        const assets = Array.isArray(data.assets) ? data.assets : [];
+        const slots = data.slots && typeof data.slots === 'object' ? data.slots : {};
+        if (assets.length > 0 || Object.keys(slots).length > 0) {
+          return {
+            assets,
+            slots,
+            normalSlots: data.normalSlots && typeof data.normalSlots === 'object' ? data.normalSlots : {},
+            writable: false,
+          };
+        }
+      }
     }
   } catch {
-    // ignore
+    // ignore and use bundled fallback below
   }
 
-  return { assets: [], slots: {}, normalSlots: {}, writable: false };
+  return {
+    assets: DEFAULT_BUNDLED_TEXTURE_MANIFEST.assets.map((a) => ({ ...a })),
+    slots: { ...DEFAULT_BUNDLED_TEXTURE_MANIFEST.slots },
+    normalSlots: { ...(DEFAULT_BUNDLED_TEXTURE_MANIFEST.normalSlots ?? {}) },
+    writable: false,
+  };
 }
 
 const TEXTURE_CHUNK_THRESHOLD_BYTES = 6 * 1024 * 1024;
