@@ -28,6 +28,10 @@ export interface AnimatedDroid {
   patrolDist?: number;
   patrolAxis?: 'x' | 'z';
   speed?: number;
+  waypoints?: Array<[number, number]>;
+  wpIndex?: number;
+  pauseTimer?: number;
+  stuckTimer?: number;
 }
 
 export interface AnimatedAlien {

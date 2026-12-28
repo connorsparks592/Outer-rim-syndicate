@@ -66,7 +66,8 @@ export interface CitizenActor {
   pauseTimer?: number;
   idlePhase?: number;
   stridePhase?: number;
-  role?: 'merchant' | 'dockworker' | 'spacer' | 'bounty_hunter' | 'guard' | 'droid';
+  stuckTimer?: number;
+  role?: 'sullustan' | 'merchant' | 'dockworker' | 'spacer' | 'bounty_hunter' | 'guard' | 'droid';
 }
 
 export function makeBlobShadow(tex: THREE.CanvasTexture, radius = 0.56): THREE.Mesh {

@@ -203,6 +203,48 @@
       "clipNames": [
         "Bantha_Walk"
       ]
+    },
+    {
+      "id": "model_r2d2_astromech",
+      "name": "R2-D2 (Astromech)",
+      "category": "character",
+      "format": "glb",
+      "source": "bundled",
+      "url": "./models/r2-d2_-_star_wars.glb",
+      "filename": "r2-d2_-_star_wars.glb",
+      "sizeBytes": 5141520,
+      "addedAt": 1798421870021,
+      "triangles": 20737,
+      "dimensions": [
+        0.7,
+        1.08,
+        0.7
+      ],
+      "boneNames": [],
+      "clipNames": [
+        "Rove around"
+      ]
+    },
+    {
+      "id": "model_sullustan_star_wars_pnj",
+      "name": "Sullustan Spacer NPC",
+      "category": "character",
+      "format": "glb",
+      "source": "bundled",
+      "url": "./models/sullustan_star_wars_pnj.glb",
+      "filename": "sullustan_star_wars_pnj.glb",
+      "sizeBytes": 19973736,
+      "addedAt": 1798421963379,
+      "triangles": 44922,
+      "dimensions": [
+        1.01,
+        1.64,
+        0.53
+      ],
+      "boneNames": [],
+      "clipNames": [
+        "Sullustran_Walk"
+      ]
     }
   ],
   "slots": {
@@ -237,7 +279,11 @@
       "scale": 1,
       "yOffset": 0,
       "yawOffsetDeg": 0,
-      "clipMap": {}
+      "clipMap": {
+        "idle": "Rove around",
+        "walk": "Rove around",
+        "run": "Rove around"
+      }
     },
     "mouse_droid": {
       "assetId": "model_imperial_msemouse_droid",
@@ -262,6 +308,43 @@
         "idle": "Bantha_Walk",
         "walk": "Bantha_Walk",
         "run": "Bantha_Walk"
+      }
+    },
+    "npc_sullustan": {
+      "assetId": "model_sullustan_star_wars_pnj",
+      "scale": 1,
+      "yOffset": 0,
+      "yawOffsetDeg": 0,
+      "clipMap": {
+        "idle": "Sullustran_Walk",
+        "walk": "Sullustran_Walk",
+        "run": "Sullustran_Walk"
+      }
+    },
+    "npc_guard": {
+      "assetId": "model_ue4_storm_trooper_rigged__game_ready",
+      "scale": 1,
+      "yOffset": 0,
+      "yawOffsetDeg": 0,
+      "clipMap": {
+        "idle": "Pack Idle",
+        "aim": "Pack Idle Aiming",
+        "walk": "Pack Walk Forward",
+        "walk_left": "Pack Walk Left",
+        "walk_right": "Pack Walk Right",
+        "walk_back": "Pack Run Backward",
+        "run": "Pack Sprint Forward",
+        "run_left": "Pack Sprint Left",
+        "run_right": "Pack Sprint Right",
+        "crouch_idle": "Pack Crouch Idle",
+        "crouch_aim": "Pack Crouch Aim",
+        "crouch_walk": "Pack Crouch Walk",
+        "jump": "Pack Jump Loop",
+        "death": "Pack Death",
+        "fire": "Firing Rifle",
+        "start_run": "Rifle Start Run",
+        "walk_to_stop": "Rifle Walk To Stop",
+        "aim_to_down": "Rifle Aim To Down"
       }
     }
   },

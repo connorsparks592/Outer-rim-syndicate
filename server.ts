@@ -480,7 +480,9 @@ async function startServer() {
         file === 'rustbucket_desert_gonk_droid.glb' || /gonk[\s_-]*droid/i.test(baseName);
       const isDefaultBantha =
         file === 'star_wars_bantha_walk.glb' || /bantha/i.test(baseName);
-      const isCharName = /trooper|character|rigged|player|npc|droid|r2[\s_-]*d2|astromech|bantha/i.test(baseName);
+      const isDefaultSullustan =
+        file === 'sullustan_star_wars_pnj.glb' || /sullustan/i.test(baseName);
+      const isCharName = /trooper|character|rigged|player|npc|pnj|droid|r2[\s_-]*d2|astromech|bantha|sullustan/i.test(baseName);
       const isPropName = /blaster|weapon|speeder|crate|barrel|prop|lamp/i.test(baseName);
       const isBuildingName = /cantina|palace|building|bldg|house|compound|interior|arena|spaceport/i.test(baseName);
       const assetId = isDefaultTrooper
@@ -495,6 +497,8 @@ async function startServer() {
         ? 'model_rustbucket_desert_gonk_droid'
         : isDefaultBantha
         ? 'model_star_wars_bantha_walk'
+        : isDefaultSullustan
+        ? 'model_sullustan_star_wars_pnj'
         : `model_${baseName}`;
       const discoveredTextures = collectCompanionTexturesForAsset(file, assetId);
       assets.push({
@@ -511,12 +515,14 @@ async function startServer() {
           ? 'Rustbucket Desert Gonk Droid'
           : isDefaultBantha
           ? 'Tatooine Bantha'
+          : isDefaultSullustan
+          ? 'Sullustan Spacer NPC'
           : baseName.replace(/[_-]+/g, ' '),
         category: isDefaultTrooper
           ? 'character'
           : isDefaultBlaster
           ? 'prop'
-          : isDefaultR2d2 || isDefaultMouseDroid || isDefaultGonkDroid || isDefaultBantha || isCharName
+          : isDefaultR2d2 || isDefaultMouseDroid || isDefaultGonkDroid || isDefaultBantha || isDefaultSullustan || isCharName
           ? 'character'
           : isPropName
           ? 'prop'
@@ -536,33 +542,54 @@ async function startServer() {
           ? 34702
           : isDefaultBlaster
           ? 7910
+          : isDefaultR2d2
+          ? 20737
           : isDefaultMouseDroid
           ? 3102
           : isDefaultGonkDroid
           ? 11348
           : isDefaultBantha
           ? 71776
+          : isDefaultSullustan
+          ? 44922
           : 0,
         dimensions: isDefaultTrooper
           ? [1.25, 1.82, 0.41]
           : isDefaultBlaster
           ? [4.65, 1.59, 0.81]
+          : isDefaultR2d2
+          ? [0.7, 1.08, 0.7]
           : isDefaultMouseDroid
           ? [0.16, 0.32, 0.32]
           : isDefaultGonkDroid
           ? [0.7, 2.0, 0.93]
           : isDefaultBantha
           ? [0.85, 1.32, 2.7]
+          : isDefaultSullustan
+          ? [1.01, 1.64, 0.53]
           : [1, 1, 1],
         boneNames: [],
         clipNames: isDefaultTrooper
           ? Object.values(DEFAULT_STORMTROOPER_CLIP_MAP)
+          : isDefaultR2d2
+          ? ['Rove around']
           : isDefaultBantha
           ? ['Bantha_Walk']
+          : isDefaultSullustan
+          ? ['Sullustran_Walk']
           : [],
       });
       if (isDefaultTrooper && !nextSlots.player) {
         nextSlots.player = {
+          assetId,
+          scale: 1,
+          yOffset: 0,
+          yawOffsetDeg: 0,
+          clipMap: { ...DEFAULT_STORMTROOPER_CLIP_MAP },
+        };
+      }
+      if (isDefaultTrooper && !nextSlots.npc_guard) {
+        nextSlots.npc_guard = {
           assetId,
           scale: 1,
           yOffset: 0,
@@ -575,7 +602,11 @@ async function startServer() {
           scale: 1,
           yOffset: 0,
           yawOffsetDeg: 0,
-          clipMap: {},
+          clipMap: {
+            idle: 'Rove around',
+            walk: 'Rove around',
+            run: 'Rove around',
+          },
         };
       } else if (isDefaultMouseDroid && !nextSlots.mouse_droid) {
         nextSlots.mouse_droid = {
@@ -603,6 +634,18 @@ async function startServer() {
             idle: 'Bantha_Walk',
             walk: 'Bantha_Walk',
             run: 'Bantha_Walk',
+          },
+        };
+      } else if (isDefaultSullustan && !nextSlots.npc_sullustan) {
+        nextSlots.npc_sullustan = {
+          assetId,
+          scale: 1,
+          yOffset: 0,
+          yawOffsetDeg: 0,
+          clipMap: {
+            idle: 'Sullustran_Walk',
+            walk: 'Sullustran_Walk',
+            run: 'Sullustran_Walk',
           },
         };
       }
@@ -652,6 +695,21 @@ async function startServer() {
       return a;
     });
     if (cleanAssets.length !== assets.length) dirty = true;
+    const trooperAsset = cleanAssets.find(
+      (a) =>
+        a.id === 'model_ue4_storm_trooper_rigged__game_ready' ||
+        /storm.?trooper/i.test(a.filename || '')
+    );
+    if (trooperAsset && !nextSlots.npc_guard) {
+      nextSlots.npc_guard = {
+        assetId: trooperAsset.id,
+        scale: 1,
+        yOffset: 0,
+        yawOffsetDeg: 0,
+        clipMap: { ...DEFAULT_STORMTROOPER_CLIP_MAP },
+      };
+      dirty = true;
+    }
     const result: DiskManifest = {
       assets: cleanAssets,
       slots: nextSlots,
@@ -695,7 +753,7 @@ async function startServer() {
       defaultName: 'Imperial E-11 Blaster',
     },
     r2d2: {
-      filename: 'r2d2_astromech.fbx',
+      filename: 'r2-d2_-_star_wars.glb',
       id: 'model_r2d2_astromech',
       category: 'character' as const,
       defaultName: 'R2-D2 (Astromech)',
@@ -778,7 +836,7 @@ async function startServer() {
   };
   const findCanonicalR2d2Filename = (): string | undefined => {
     ensureModelsDir();
-    for (const candidate of ['r2d2_astromech.fbx', 'r2d2_astromech.glb']) {
+    for (const candidate of ['r2-d2_-_star_wars.glb', 'r2d2_astromech.glb', 'r2d2_astromech.fbx']) {
       if (fs.existsSync(path.join(modelsDir, candidate))) return candidate;
     }
     return fs

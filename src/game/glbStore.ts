@@ -29,6 +29,8 @@ export const DEFAULT_CANTINA_PLACEMENT_ID = 'place_default_mos_eisley_cantina';
 export const DEFAULT_MOUSE_DROID_GLB_ASSET_ID = 'model_imperial_msemouse_droid';
 export const DEFAULT_GONK_DROID_GLB_ASSET_ID = 'model_rustbucket_desert_gonk_droid';
 export const DEFAULT_BANTHA_GLB_ASSET_ID = 'model_star_wars_bantha_walk';
+export const DEFAULT_R2D2_GLB_ASSET_ID = 'model_r2d2_astromech';
+export const DEFAULT_SULLUSTAN_GLB_ASSET_ID = 'model_sullustan_star_wars_pnj';
 
 /**
  * Permanent default Stormtrooper .glb URL used on first launch, fresh APK installs,
@@ -122,6 +124,7 @@ export type GlbCharacterSlot =
   | 'mouse_droid'
   | 'gonk_droid'
   | 'bantha'
+  | 'npc_sullustan'
   | 'npc_bounty_hunter'
   | 'npc_merchant'
   | 'npc_dockworker'
@@ -135,6 +138,7 @@ export const GLB_CHARACTER_SLOT_LABELS: Record<GlbCharacterSlot, string> = {
   mouse_droid: 'MSE-6 Mouse Droids',
   gonk_droid: 'GNK Power (Gonk) Droids',
   bantha: 'Bantha (Jundland Caravans)',
+  npc_sullustan: 'Sullustan NPCs',
   npc_bounty_hunter: 'Bounty Hunter NPCs',
   npc_merchant: 'Merchant NPCs',
   npc_dockworker: 'Dockworker NPCs',
@@ -446,6 +450,36 @@ export const DEFAULT_BUNDLED_MANIFEST: PermanentModelsPayload = {
       boneNames: [],
       clipNames: ['Bantha_Walk'],
     },
+    {
+      id: DEFAULT_R2D2_GLB_ASSET_ID,
+      name: 'R2-D2 (Astromech)',
+      category: 'character',
+      format: 'glb',
+      source: 'bundled',
+      url: './models/r2-d2_-_star_wars.glb',
+      filename: 'r2-d2_-_star_wars.glb',
+      sizeBytes: 5141520,
+      addedAt: 1798421870021,
+      triangles: 20737,
+      dimensions: [0.7, 1.08, 0.7],
+      boneNames: [],
+      clipNames: ['Rove around'],
+    },
+    {
+      id: DEFAULT_SULLUSTAN_GLB_ASSET_ID,
+      name: 'Sullustan Spacer NPC',
+      category: 'character',
+      format: 'glb',
+      source: 'bundled',
+      url: './models/sullustan_star_wars_pnj.glb',
+      filename: 'sullustan_star_wars_pnj.glb',
+      sizeBytes: 19973736,
+      addedAt: 1798421963379,
+      triangles: 44922,
+      dimensions: [1.01, 1.64, 0.53],
+      boneNames: [],
+      clipNames: ['Sullustran_Walk'],
+    },
   ],
   slots: {
     player: {
@@ -474,6 +508,17 @@ export const DEFAULT_BUNDLED_MANIFEST: PermanentModelsPayload = {
         aim_to_down: 'Rifle Aim To Down',
       },
     },
+    r2d2: {
+      assetId: DEFAULT_R2D2_GLB_ASSET_ID,
+      scale: 1,
+      yOffset: 0,
+      yawOffsetDeg: 0,
+      clipMap: {
+        idle: 'Rove around',
+        walk: 'Rove around',
+        run: 'Rove around',
+      },
+    },
     mouse_droid: {
       assetId: DEFAULT_MOUSE_DROID_GLB_ASSET_ID,
       scale: 1,
@@ -497,6 +542,43 @@ export const DEFAULT_BUNDLED_MANIFEST: PermanentModelsPayload = {
         idle: 'Bantha_Walk',
         walk: 'Bantha_Walk',
         run: 'Bantha_Walk',
+      },
+    },
+    npc_sullustan: {
+      assetId: DEFAULT_SULLUSTAN_GLB_ASSET_ID,
+      scale: 1,
+      yOffset: 0,
+      yawOffsetDeg: 0,
+      clipMap: {
+        idle: 'Sullustran_Walk',
+        walk: 'Sullustran_Walk',
+        run: 'Sullustran_Walk',
+      },
+    },
+    npc_guard: {
+      assetId: DEFAULT_PLAYER_GLB_ASSET_ID,
+      scale: 1,
+      yOffset: 0,
+      yawOffsetDeg: 0,
+      clipMap: {
+        idle: 'Pack Idle',
+        aim: 'Pack Idle Aiming',
+        walk: 'Pack Walk Forward',
+        walk_left: 'Pack Walk Left',
+        walk_right: 'Pack Walk Right',
+        walk_back: 'Pack Run Backward',
+        run: 'Pack Sprint Forward',
+        run_left: 'Pack Sprint Left',
+        run_right: 'Pack Sprint Right',
+        crouch_idle: 'Pack Crouch Idle',
+        crouch_aim: 'Pack Crouch Aim',
+        crouch_walk: 'Pack Crouch Walk',
+        jump: 'Pack Jump Loop',
+        death: 'Pack Death',
+        fire: 'Firing Rifle',
+        start_run: 'Rifle Start Run',
+        walk_to_stop: 'Rifle Walk To Stop',
+        aim_to_down: 'Rifle Aim To Down',
       },
     },
   },
@@ -853,14 +935,20 @@ export async function deleteGlbAsset(assetId: string): Promise<PermanentModelsPa
 
 export function loadGlbManifest(): GlbManifest {
   const playerSlot = DEFAULT_BUNDLED_MANIFEST.slots.player;
+  const r2d2Slot = DEFAULT_BUNDLED_MANIFEST.slots.r2d2;
   const mouseSlot = DEFAULT_BUNDLED_MANIFEST.slots.mouse_droid;
   const gonkSlot = DEFAULT_BUNDLED_MANIFEST.slots.gonk_droid;
   const banthaSlot = DEFAULT_BUNDLED_MANIFEST.slots.bantha;
+  const sullustanSlot = DEFAULT_BUNDLED_MANIFEST.slots.npc_sullustan;
+  const guardSlot = DEFAULT_BUNDLED_MANIFEST.slots.npc_guard;
   const slots: Partial<Record<GlbCharacterSlot, GlbSlotAssignment>> = {};
   if (playerSlot) slots.player = { ...playerSlot, clipMap: { ...playerSlot.clipMap } };
+  if (r2d2Slot) slots.r2d2 = { ...r2d2Slot, clipMap: { ...r2d2Slot.clipMap } };
   if (mouseSlot) slots.mouse_droid = { ...mouseSlot, clipMap: { ...mouseSlot.clipMap } };
   if (gonkSlot) slots.gonk_droid = { ...gonkSlot, clipMap: { ...gonkSlot.clipMap } };
   if (banthaSlot) slots.bantha = { ...banthaSlot, clipMap: { ...banthaSlot.clipMap } };
+  if (sullustanSlot) slots.npc_sullustan = { ...sullustanSlot, clipMap: { ...sullustanSlot.clipMap } };
+  if (guardSlot) slots.npc_guard = { ...guardSlot, clipMap: { ...guardSlot.clipMap } };
   return {
     slots,
     placements: DEFAULT_BUNDLED_MANIFEST.placements.map((p) => ({ ...p })),

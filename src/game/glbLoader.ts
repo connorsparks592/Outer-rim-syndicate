@@ -691,6 +691,7 @@ export async function loadCachedGltf(
           }
         }
       }
+      repairOutlierSkinnedSubmeshes(bundle.scene);
       bundle.loadedFromIndexedDb = loadedFromIndexedDb;
       return bundle;
     } catch (err) {
@@ -949,6 +950,7 @@ export async function inspectGlbArrayBuffer(
   const boneBox = new THREE.Box3();
   const tmpPos = new THREE.Vector3();
 
+  repairOutlierSkinnedSubmeshes(bundle.scene);
   bundle.scene.updateMatrixWorld(true);
   bundle.scene.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) {
@@ -998,6 +1000,104 @@ function stripEmbeddedCamerasAndLights(root: THREE.Object3D): void {
   });
   for (const node of toRemove) {
     node.parent?.remove(node);
+  }
+}
+
+/**
+ * Fixes Sketchfab/Blender FBX-to-glTF rigs where a single skinned sub-mesh
+ * (such as R2-D2's middle_foot_Astromech_0) was exported with un-applied local
+ * scale/flip (~1000x larger than sibling skinned parts), which otherwise causes
+ * bounding-box normalization to shrink the rest of the character to millimeters.
+ */
+function repairOutlierSkinnedSubmeshes(root: THREE.Object3D): void {
+  const skinnedMeshes: Array<{ mesh: THREE.SkinnedMesh; box: THREE.Box3; maxDim: number }> = [];
+  const allNamedNodes: THREE.Object3D[] = [];
+  root.traverse((obj) => {
+    if (obj.name) allNamedNodes.push(obj);
+    if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+      const sm = obj as THREE.SkinnedMesh;
+      const geo = sm.geometry;
+      if (!geo || !geo.attributes?.position) return;
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      if (!geo.boundingBox || geo.boundingBox.isEmpty()) return;
+      const sz = new THREE.Vector3();
+      geo.boundingBox.getSize(sz);
+      const maxDim = Math.max(sz.x, sz.y, sz.z);
+      if (maxDim > 0) {
+        skinnedMeshes.push({ mesh: sm, box: geo.boundingBox.clone(), maxDim });
+      }
+    }
+  });
+
+  if (skinnedMeshes.length < 3) return;
+  const sortedDims = skinnedMeshes.map((s) => s.maxDim).sort((a, b) => a - b);
+  const medianDim = sortedDims[Math.floor(sortedDims.length / 2)];
+  if (!(medianDim > 0)) return;
+
+  for (const entry of skinnedMeshes) {
+    if (entry.maxDim <= medianDim * 20) continue;
+    const origGeo = entry.mesh.geometry;
+    if (origGeo.userData?.__repairedOutlierScale) continue;
+
+    // Look for an un-applied sibling node matching the geometry/mesh or bone prefix (e.g., "middle_foot")
+    const boneTokens: string[] = [];
+    const skinIdxAttr = origGeo.attributes?.skinIndex;
+    const skinWtAttr = origGeo.attributes?.skinWeight;
+    if (entry.mesh.skeleton && skinIdxAttr && skinWtAttr) {
+      const usedBones = new Set<number>();
+      const step = Math.max(1, Math.floor(skinIdxAttr.count / 32));
+      for (let i = 0; i < skinIdxAttr.count; i += step) {
+        if (skinWtAttr.getX(i) > 0.1) usedBones.add(skinIdxAttr.getX(i));
+      }
+      usedBones.forEach((bi) => {
+        const bn = entry.mesh.skeleton.bones[bi]?.name;
+        if (bn) boneTokens.push(bn.toLowerCase());
+      });
+    }
+    const label = `${origGeo.name || ''} ${entry.mesh.name || ''} ${boneTokens.join(' ')}`.toLowerCase();
+    let scaleFactor = 0;
+    for (const node of allNamedNodes) {
+      const nLow = node.name.toLowerCase();
+      if (nLow.length < 4 || node === entry.mesh) continue;
+      const tokens = nLow.split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
+      const matches = label.includes(nLow) || (tokens.length >= 2 && tokens.every((t) => label.includes(t)));
+      if (!matches) continue;
+      const ns = Math.max(Math.abs(node.scale.x), Math.abs(node.scale.y), Math.abs(node.scale.z));
+      if (ns > 0.01 && ns < 50) {
+        const cand = ns / 10000;
+        const scaledDim = entry.maxDim * cand;
+        if (scaledDim >= medianDim * 0.2 && scaledDim <= medianDim * 1.8) {
+          scaleFactor = cand;
+          break;
+        }
+      }
+    }
+    if (!(scaleFactor > 0)) {
+      const milliDim = entry.maxDim * 0.001;
+      scaleFactor =
+        milliDim >= medianDim * 0.2 && milliDim <= medianDim * 1.8
+          ? 0.001
+          : (medianDim * 0.6) / entry.maxDim;
+    }
+
+    const invertedY =
+      entry.box.min.y < -10 &&
+      Math.abs(entry.box.min.y) > Math.abs(entry.box.max.y) * 5 &&
+      entry.box.max.y >= 0;
+
+    const fixMat = new THREE.Matrix4().makeScale(scaleFactor, scaleFactor, scaleFactor);
+    if (invertedY) {
+      fixMat.premultiply(new THREE.Matrix4().makeRotationX(Math.PI));
+    }
+
+    const fixedGeo = origGeo.clone();
+    fixedGeo.applyMatrix4(fixMat);
+    fixedGeo.computeBoundingBox();
+    fixedGeo.computeBoundingSphere();
+    fixedGeo.userData = { ...fixedGeo.userData, __repairedOutlierScale: true };
+    entry.mesh.geometry = fixedGeo;
+    entry.mesh.computeBoundingBox();
+    entry.mesh.computeBoundingSphere();
   }
 }
 
@@ -2048,6 +2148,11 @@ export async function createGlbCharacterRigInstance(
   const innerRoot = new THREE.Group();
   const cloned = cloneSkinnedObject(gltf.scene);
   normalizeGlbMaterials(cloned);
+  cloned.traverse((obj) => {
+    if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+      obj.frustumCulled = false;
+    }
+  });
   innerRoot.add(cloned);
   group.add(innerRoot);
 
@@ -2072,7 +2177,8 @@ export async function createGlbCharacterRigInstance(
     centerShiftZ = -rawCenter.z * normScale;
   }
 
-  const isBanthaSlot = opts?.slot === 'bantha';
+  const rigSlot = opts?.slot;
+  const isBanthaSlot = rigSlot === 'bantha';
   const blobShadowRadius = isBanthaSlot
     ? 1.0
     : THREE.MathUtils.clamp(targetBaseHeight * 0.3, 0.24, 0.56);
@@ -2540,11 +2646,11 @@ export async function createGlbCharacterRigInstance(
     };
 
     const sanitizeDroidInPlaceClip = (clip: THREE.AnimationClip): THREE.AnimationClip => {
-      // Detect large Root.position orbit travel (e.g. Blender "Rove around and stop" spline walk)
+      // Detect large Root / Root_00 orbit travel (e.g. Blender "Rove around" spline walk)
       // and pin Root position/heading in place so the droid animates right over its game position.
       let hasRootTravel = false;
       for (const t of clip.tracks) {
-        if (!/^root\.position$/i.test(t.name)) continue;
+        if (!/^root(_\d+)?\.position$/i.test(t.name)) continue;
         const s = t.getValueSize();
         if (s < 3 || t.values.length < 6) continue;
         for (let k = 0; k < 3; k++) {
@@ -2563,7 +2669,7 @@ export async function createGlbCharacterRigInstance(
       }
       if (!hasRootTravel) return clip;
       const pinnedTracks = clip.tracks.map((t) => {
-        if (/^root\.position$/i.test(t.name)) {
+        if (/^root(_\d+)?\.position$/i.test(t.name)) {
           const clone = t.clone();
           const s = clone.getValueSize();
           const x0 = clone.values[0] ?? 0;
@@ -2576,7 +2682,7 @@ export async function createGlbCharacterRigInstance(
           }
           return clone;
         }
-        if (/^root\.quaternion$/i.test(t.name)) {
+        if (/^root(_\d+)?\.quaternion$/i.test(t.name)) {
           const clone = t.clone();
           const s = clone.getValueSize();
           const qx = clone.values[0] ?? 0;
@@ -2818,12 +2924,20 @@ export async function createGlbCharacterRigInstance(
           }
           activeRole = desired;
         }
+        const isWalkOnlySharedIdle =
+          Boolean(actions.idle && actions.walk && actions.idle.getClip() === actions.walk.getClip());
         const speedScale = isBanthaSlot
           ? speed > 0.12
             ? THREE.MathUtils.clamp(speed / 1.9, 0.55, 1.3)
             : 0.08
+          : rigSlot === 'r2d2'
+          ? speed > 0.12
+            ? 1.25
+            : 0.72
+          : desired === 'idle' && isWalkOnlySharedIdle && rigSlot !== 'npc_droid'
+          ? 0.04
           : desired === 'walk' || desired === 'walk_left' || desired === 'walk_right'
-            ? THREE.MathUtils.clamp(speed / 2.2, 0.75, combatActive && sprinting ? 1.85 : 1.55)
+            ? THREE.MathUtils.clamp(speed / (isWalkOnlySharedIdle ? 1.55 : 2.2), 0.65, combatActive && sprinting ? 1.85 : 1.55)
             : desired === 'walk_back'
             ? THREE.MathUtils.clamp(speed / 2.8, 0.75, combatActive && sprinting ? 1.75 : 1.45)
             : desired === 'run' || desired === 'run_left' || desired === 'run_right'
@@ -2843,7 +2957,7 @@ export async function createGlbCharacterRigInstance(
         mixer.update(dt);
 
         // When holding Idle without a dedicated Walk/Run clip, blend procedural leg stride underneath
-        if (!isBanthaSlot && desired === 'idle' && moveBlend > 0.01) {
+        if (!isBanthaSlot && !isWalkOnlySharedIdle && desired === 'idle' && moveBlend > 0.01) {
           const blendLeg = (bone: THREE.Object3D | undefined, pitch: number) => {
             if (!bone) return;
             const frame = boneFrames.get(bone);

@@ -103,6 +103,10 @@ import {
 } from './game/aliensAndDroids';
 import { createBanthaCaravanController } from './game/banthaCaravans';
 import {
+  stepWaypointPatrol,
+  type PatrolBounds,
+} from './game/npcNavigation';
+import {
   buildBalustradeRun,
   buildStoneStaircase,
   buildHangingVines,
@@ -4101,6 +4105,7 @@ export default function App() {
           'mouse_droid',
           'gonk_droid',
           'bantha',
+          'npc_sullustan',
           'npc_bounty_hunter',
           'npc_merchant',
           'npc_dockworker',
@@ -5732,6 +5737,61 @@ export default function App() {
         hasParasol: false,
       });
     });
+    // Dedicated strolling Sullustan NPC in the Cantina (wide east lounge aisle, clear of the bar)
+    {
+      const sulCantina = buildCitizenNPC(tex, 'merchant_sand');
+      const wps: [number, number][] = [
+        [2.2, 6.2],
+        [5.4, 5.8],
+        [5.4, -3.2],
+        [2.2, -5.0],
+      ];
+      sulCantina.group.position.set(wps[0][0], 0, wps[0][1]);
+      cantinaGroup.add(sulCantina.group);
+      cantinaCitizens.push({
+        ...sulCantina,
+        homeX: wps[0][0],
+        homeZ: wps[0][1],
+        patrolRadius: 0,
+        angle: 0,
+        speed: 1.15,
+        hasParasol: false,
+        waypoints: wps,
+        wpIndex: 1,
+        pauseTimer: 0.6,
+        idlePhase: 0.9,
+        stridePhase: 0,
+        role: 'sullustan',
+      });
+    }
+    // Imperial Stormtrooper Inspection Patrol inside Chalmun's Cantina (east floor aisle)
+    {
+      const cantinaTrooper = buildCitizenNPC(tex, 'noble_teal');
+      const wps: [number, number][] = [
+        [3.4, -10.4],
+        [5.8, -5.6],
+        [5.8, 4.6],
+        [3.2, 8.2],
+        [2.4, -4.6],
+      ];
+      cantinaTrooper.group.position.set(wps[0][0], 0, wps[0][1]);
+      cantinaGroup.add(cantinaTrooper.group);
+      cantinaCitizens.push({
+        ...cantinaTrooper,
+        homeX: wps[0][0],
+        homeZ: wps[0][1],
+        patrolRadius: 0,
+        angle: 0,
+        speed: 1.38,
+        hasParasol: false,
+        waypoints: wps,
+        wpIndex: 1,
+        pauseTimer: 1.0,
+        idlePhase: 1.8,
+        stridePhase: 0,
+        role: 'guard',
+      });
+    }
 
     // ------------------------------------------------------------------------
     // BUILD ZONE 2: MOS EISLEY MULTI-SECTOR SPACEPORT CITY & OUTER RIM DUNES
@@ -6129,6 +6189,133 @@ export default function App() {
         angle: idx * 1.4,
         speed: p.patrol > 0 ? 0.55 : 0,
         hasParasol: p.variant === 'lady_olive',
+      });
+    });
+    // Dedicated walking Sullustan NPCs patrolling Mos Eisley Plaza, Docking Approach & South Promenade
+    // Routes stay wide of the central vaporator (0,-3.5,r=3.45) and Cantina Dome (0,20.5,r=9.2)
+    const mosEisleySullustanRoutes: Array<{ speed: number; waypoints: [number, number][] }> = [
+      {
+        speed: 1.36,
+        waypoints: [
+          [-6.4, 4.8],
+          [6.4, 4.8],
+          [7.2, -9.8],
+          [-6.6, -10.8],
+        ],
+      },
+      {
+        speed: 1.32,
+        waypoints: [
+          [7.8, -10.2],
+          [10.8, -9.8],
+          [9.4, -17.6],
+          [3.6, -15.4],
+        ],
+      },
+      {
+        speed: 1.42,
+        waypoints: [
+          [-7.4, 34.2],
+          [7.4, 34.2],
+          [7.4, 45.2],
+          [-7.4, 45.2],
+        ],
+      },
+    ];
+    mosEisleySullustanRoutes.forEach((route, idx) => {
+      const c = buildCitizenNPC(tex, 'merchant_sand');
+      const start = route.waypoints[0];
+      c.group.position.set(start[0], 0, start[1]);
+      spaceportGroup.add(c.group);
+      spaceCitizens.push({
+        ...c,
+        homeX: start[0],
+        homeZ: start[1],
+        patrolRadius: 0,
+        angle: 0,
+        speed: route.speed,
+        hasParasol: false,
+        waypoints: route.waypoints,
+        wpIndex: 1,
+        pauseTimer: idx * 0.7,
+        idlePhase: idx * 1.7,
+        stridePhase: idx * 2.1,
+        role: 'sullustan',
+      });
+    });
+
+    // Imperial Stormtrooper Patrol Squads (two-trooper tandem patrols across Mos Eisley)
+    const mosEisleyStormtrooperSquads: Array<{
+      speed: number;
+      waypoints: [number, number][];
+      members: Array<{ startWp: number; offsetX: number; offsetZ: number; pauseInit: number }>;
+    }> = [
+      // Squad Alpha: Central Plaza & Cantina Perimeter Sweep
+      {
+        speed: 1.62,
+        waypoints: [
+          [-7.4, 6.2],
+          [7.8, 6.2],
+          [8.4, -10.8],
+          [-7.4, -11.4],
+        ],
+        members: [
+          { startWp: 0, offsetX: 0, offsetZ: 0, pauseInit: 0.4 },
+          { startWp: 0, offsetX: -2.2, offsetZ: 0, pauseInit: 0.4 },
+        ],
+      },
+      // Squad Beta: Docking Bay 7 Checkpoint & North Gate Patrol
+      {
+        speed: 1.58,
+        waypoints: [
+          [9.4, -17.2],
+          [9.4, -2.6],
+          [1.6, -15.8],
+          [-7.8, -16.8],
+        ],
+        members: [
+          { startWp: 0, offsetX: 0, offsetZ: 0, pauseInit: 1.1 },
+          { startWp: 1, offsetX: 0, offsetZ: -1.8, pauseInit: 0.6 },
+        ],
+      },
+      // Squad Gamma: South Market Promenade Security Patrol
+      {
+        speed: 1.64,
+        waypoints: [
+          [-8.6, 35.8],
+          [8.6, 35.8],
+          [8.6, 52.0],
+          [-8.6, 52.0],
+        ],
+        members: [
+          { startWp: 0, offsetX: 0, offsetZ: 0, pauseInit: 0.5 },
+          { startWp: 0, offsetX: -2.2, offsetZ: 0, pauseInit: 0.5 },
+        ],
+      },
+    ];
+    mosEisleyStormtrooperSquads.forEach((squad, sIdx) => {
+      squad.members.forEach((m, mIdx) => {
+        const c = buildCitizenNPC(tex, 'noble_teal');
+        const wp0 = squad.waypoints[m.startWp % squad.waypoints.length];
+        const sx = wp0[0] + m.offsetX;
+        const sz = wp0[1] + m.offsetZ;
+        c.group.position.set(sx, 0, sz);
+        spaceportGroup.add(c.group);
+        spaceCitizens.push({
+          ...c,
+          homeX: sx,
+          homeZ: sz,
+          patrolRadius: 0,
+          angle: 0,
+          speed: squad.speed,
+          hasParasol: false,
+          waypoints: squad.waypoints,
+          wpIndex: (m.startWp + 1) % squad.waypoints.length,
+          pauseTimer: m.pauseInit,
+          idlePhase: sIdx * 2.3 + mIdx * 1.15,
+          stridePhase: mIdx * 1.4,
+          role: 'guard',
+        });
       });
     });
 
@@ -6619,7 +6806,7 @@ export default function App() {
       { slot: GlbCharacterSlot; assetId: string; inst: GlbCharacterInstance; blaster?: GlbBlasterInstance | null }
     >();
     const customR2d2Rigs = new Map<
-      AnimatedDroid,
+      THREE.Object3D,
       { zone: ZoneId; assetId: string; inst: GlbCharacterInstance }
     >();
     const customMouseDroidRigs = new Map<
@@ -6689,6 +6876,8 @@ export default function App() {
 
     const citizenRoleToGlbSlot = (c: CitizenActor): GlbCharacterSlot => {
       switch (c.role) {
+        case 'sullustan':
+          return 'npc_sullustan';
         case 'bounty_hunter':
           return 'npc_bounty_hunter';
         case 'merchant':
@@ -6817,8 +7006,10 @@ export default function App() {
           prev.inst.applyClipMap(cfg.clipMap || {});
           continue;
         }
+        const targetNpcHeight =
+          slot === 'npc_sullustan' ? 1.68 : slot === 'npc_guard' ? 1.78 : 1.76;
         const [inst, blaster] = await Promise.all([
-          createGlbCharacterRigInstance(cfg.assetId, cfg, tex.blobShadow, 1.76),
+          createGlbCharacterRigInstance(cfg.assetId, cfg, tex.blobShadow, targetNpcHeight, { slot }),
           slot === 'npc_guard' ? loadE11BlasterInstance(undefined, 0.62) : Promise.resolve(null),
         ]);
         if (engineDisposed || glbNpcReqSeq[slot] !== reqId) {
@@ -6838,6 +7029,9 @@ export default function App() {
         }
         if (blaster) {
           inst.attachWeaponToHand(blaster);
+        }
+        if (spaceCitizens.includes(c)) {
+          stripCityShadows(inst.group);
         }
         inst.blobShadow.visible = false;
         // Hide built-in meshes cleanly and attach skeleton-cloned GLB inside the NPC's patrol root
@@ -7237,7 +7431,8 @@ export default function App() {
       z: number,
       yaw: number,
       voice?: AmbientVoiceKind,
-      patrol?: { axis: 'x' | 'z'; dist: number; speed: number }
+      patrol?: { axis: 'x' | 'z'; dist: number; speed: number },
+      roving?: { waypoints: Array<[number, number]>; speed: number }
     ) => {
       const d = buildStarWarsDroid(kind, tex);
       const y = getGroundHeight(zone, x, z);
@@ -7250,6 +7445,12 @@ export default function App() {
         d.patrolAxis = patrol.axis;
         d.patrolDist = patrol.dist;
         d.speed = patrol.speed;
+      }
+      if (roving && roving.waypoints.length >= 2) {
+        d.waypoints = roving.waypoints;
+        d.wpIndex = 1;
+        d.speed = roving.speed;
+        d.pauseTimer = 0.5 + Math.random() * 1.1;
       }
       zoneGroupMap[zone].add(d.group);
       zoneDroids[zone].push(d);
@@ -7276,16 +7477,35 @@ export default function App() {
       zoneVoices[zone].push({ x, z, kind: species, radius: 15, minDelay: 5.0, maxDelay: 11.5, cooldown: 2.2 + Math.random() * 5.5 });
     };
 
-    // Cantina aliens & droids
+    // Cantina aliens & roving R2-D2
     addAlien('cantina', 'bith', 3.4, -3.5, -1.3);
     addAlien('cantina', 'rodian', -5.9, 1.8, 1.2);
     addAlien('cantina', 'twilek', 6.1, -4.7, -2.1, 0xb94c4c);
     addAlien('cantina', 'ithorian', -5.8, 5.4, 2.2);
-    addDroid('cantina', 'astromech_blue', 3.1, -0.5, -0.8, 'astromech');
+    addDroid('cantina', 'astromech_blue', 2.4, -4.4, -0.8, 'astromech', undefined, {
+      speed: 1.15,
+      waypoints: [
+        [2.4, -4.4],
+        [4.8, -1.6],
+        [4.8, 4.4],
+        [2.2, 5.2],
+        [2.2, -0.8],
+      ],
+    });
 
-    // Mos Eisley Spaceport droids & aliens
+    // Mos Eisley Spaceport droids & aliens (with roving R2-D2 plaza patrol wide of central vaporator)
     addDroid('spaceport', 'astromech_red', 8.2, 8.6, -0.9, 'astromech');
-    addDroid('spaceport', 'astromech_blue', 6.4, -2.8, -1.4, 'astromech');
+    addDroid('spaceport', 'astromech_blue', 6.4, -2.8, -1.4, 'astromech', undefined, {
+      speed: 1.45,
+      waypoints: [
+        [6.4, -2.8],
+        [4.8, 5.2],
+        [-5.2, 5.4],
+        [-6.2, -3.5],
+        [-4.2, -9.6],
+        [5.4, -9.2],
+      ],
+    });
     addDroid('spaceport', 'protocol_gold', -7.2, 5.2, 1.0, 'protocol');
     addDroid('spaceport', 'mouse', 0, -11.5, Math.PI / 2, undefined, { axis: 'x', dist: 5.5, speed: 2.8 });
     addDroid('spaceport', 'mouse', 10.2, 4.5, 0, undefined, { axis: 'z', dist: 4.8, speed: 2.6 });
@@ -7299,19 +7519,124 @@ export default function App() {
     zoneDroids.spaceport.forEach((d) => stripCityShadows(d.group));
     zoneAliens.spaceport.forEach((a) => stripCityShadows(a.group));
 
-    // Krayt's Luck Casino droids & aliens
+    // Krayt's Luck Casino droids, aliens & walking Sullustan NPC
+    addDroid('casino', 'astromech_blue', 5.4, -2.0, -0.8, 'astromech', undefined, {
+      speed: 1.25,
+      waypoints: [
+        [5.4, -2.0],
+        [5.4, 3.6],
+        [-5.4, 3.6],
+        [-5.4, -2.0],
+      ],
+    });
     addDroid('casino', 'protocol_silver', 3.5, -5.8, -0.6, 'protocol');
     addDroid('casino', 'mouse', 0, -10.5, Math.PI / 2, undefined, { axis: 'x', dist: 5.0, speed: 2.4 });
     addAlien('casino', 'twilek', -4.8, 1.2, 1.4, 0x3b8ea5);
     addAlien('casino', 'rodian', 5.0, 2.5, -1.5);
     addAlien('casino', 'bith', 0.2, 5.8, Math.PI);
+    {
+      const sulCasino = buildCitizenNPC(tex, 'merchant_sand');
+      const wps: [number, number][] = [
+        [-6.4, 3.2],
+        [6.4, 3.2],
+        [6.4, -7.0],
+        [-6.4, -7.0],
+      ];
+      sulCasino.group.position.set(wps[0][0], 0, wps[0][1]);
+      casinoGroup.add(sulCasino.group);
+      casinoData.citizens.push({
+        ...sulCasino,
+        homeX: wps[0][0],
+        homeZ: wps[0][1],
+        patrolRadius: 0,
+        angle: 0,
+        speed: 1.25,
+        hasParasol: false,
+        waypoints: wps,
+        wpIndex: 1,
+        pauseTimer: 0.9,
+        idlePhase: 1.4,
+        stridePhase: 0,
+        role: 'sullustan',
+      });
+      casinoData.citizenBaseY.push(0);
+    }
 
-    // Mos Espa Grand Arena lobby droids & aliens
+    // Mos Espa Grand Arena lobby droids, aliens, walking Sullustan & Stormtrooper security patrol
+    addDroid('mos_espa', 'astromech_blue', 4.4, 76.5, -1.2, 'astromech', undefined, {
+      speed: 1.35,
+      waypoints: [
+        [4.4, 76.5],
+        [-4.4, 76.5],
+        [-4.4, 81.2],
+        [4.4, 81.2],
+      ],
+    });
     addDroid('mos_espa', 'astromech_ochre', 5.5, 76.0, -1.2, 'astromech');
     addDroid('mos_espa', 'mouse', 0, 74.5, Math.PI / 2, undefined, { axis: 'x', dist: 4.5, speed: 2.6 });
     addDroid('mos_espa', 'gonk', -7.2, 72.5, 0.85);
     addAlien('mos_espa', 'ithorian', -6.2, 78.5, 0.9);
     addAlien('mos_espa', 'twilek', 4.2, 82.0, -2.2, 0xc77d32);
+    {
+      const sulArena = buildCitizenNPC(tex, 'merchant_sand');
+      const wps: [number, number][] = [
+        [-7.0, 74.0],
+        [6.8, 74.0],
+        [6.8, 81.2],
+        [-7.0, 81.2],
+      ];
+      sulArena.group.position.set(wps[0][0], 0, wps[0][1]);
+      mosEspaGroup.add(sulArena.group);
+      mosEspaData.citizens.push({
+        ...sulArena,
+        homeX: wps[0][0],
+        homeZ: wps[0][1],
+        patrolRadius: 0,
+        angle: 0,
+        speed: 1.3,
+        hasParasol: false,
+        waypoints: wps,
+        wpIndex: 1,
+        pauseTimer: 0.7,
+        idlePhase: 2.1,
+        stridePhase: 0,
+        role: 'sullustan',
+      });
+    }
+    // 2-Trooper Imperial Security Patrol sweeping Mos Espa Grand Arena Plaza
+    {
+      const arenaPatrolWps: [number, number][] = [
+        [-9.2, 71.8],
+        [9.2, 71.8],
+        [9.2, 83.2],
+        [-9.2, 83.2],
+      ];
+      [
+        { offsetX: 0, pauseInit: 0.5, phase: 0.4 },
+        { offsetX: -2.2, pauseInit: 0.5, phase: 1.7 },
+      ].forEach((m, idx) => {
+        const tr = buildCitizenNPC(tex, 'noble_teal');
+        const sx = arenaPatrolWps[0][0] + m.offsetX;
+        const sz = arenaPatrolWps[0][1];
+        tr.group.position.set(sx, 0, sz);
+        mosEspaGroup.add(tr.group);
+        mosEspaData.citizens.push({
+          ...tr,
+          homeX: sx,
+          homeZ: sz,
+          patrolRadius: 0,
+          angle: 0,
+          speed: 1.56,
+          hasParasol: false,
+          waypoints: arenaPatrolWps,
+          wpIndex: 1,
+          pauseTimer: m.pauseInit,
+          idlePhase: m.phase,
+          stridePhase: idx * 1.4,
+          role: 'guard',
+        });
+      });
+    }
 
     // Jabba's Palace vestibule Mouse Droid
     addDroid('jabbas_palace', 'mouse', -3.5, 22.0, Math.PI / 2, undefined, { axis: 'x', dist: 4.2, speed: 2.5 });
@@ -8743,14 +9068,19 @@ export default function App() {
 
     syncR2d2DroidsImpl = async (cfg: GlbSlotAssignment | null) => {
       const reqId = ++r2d2WorldReqSeq;
-      const worldTargets: Array<{ zone: ZoneId; droid: AnimatedDroid }> = [];
+      const worldTargets: Array<{ zone: ZoneId; root: THREE.Object3D }> = [];
       (Object.keys(zoneDroids) as ZoneId[]).forEach((z) => {
         for (const d of zoneDroids[z]) {
           if (d.kind === 'astromech_blue') {
-            worldTargets.push({ zone: z, droid: d });
+            worldTargets.push({ zone: z, root: d.group });
           }
         }
       });
+      for (const rd of eisleyExpansion.expansion2.rovingDroids) {
+        if (!rd.isGonk) {
+          worldTargets.push({ zone: 'spaceport', root: rd.group });
+        }
+      }
 
       void syncLocalCompanionR2d2(cfg);
       remoteActors.forEach((entry) => {
@@ -8760,24 +9090,24 @@ export default function App() {
       });
 
       if (!cfg) {
-        for (const { droid } of worldTargets) {
-          const prev = customR2d2Rigs.get(droid);
+        for (const { root } of worldTargets) {
+          const prev = customR2d2Rigs.get(root);
           if (prev) {
-            droid.group.remove(prev.inst.group);
+            root.remove(prev.inst.group);
             prev.inst.dispose();
-            customR2d2Rigs.delete(droid);
+            customR2d2Rigs.delete(root);
           }
-          setActorNativeMeshesVisible(droid.group, true);
+          setActorNativeMeshesVisible(root, true);
         }
         return;
       }
 
-      for (const { zone, droid } of worldTargets) {
-        const prev = customR2d2Rigs.get(droid);
+      for (const { zone, root } of worldTargets) {
+        const prev = customR2d2Rigs.get(root);
         if (prev && prev.assetId === cfg.assetId) {
           prev.inst.applySlotTransform(cfg);
           prev.inst.applyClipMap(cfg.clipMap || {});
-          setActorNativeMeshesVisible(droid.group, false, prev.inst.group);
+          setActorNativeMeshesVisible(root, false, prev.inst.group);
           continue;
         }
         const inst = await createGlbCharacterRigInstance(cfg.assetId, cfg, tex.blobShadow, 1.08, {
@@ -8788,19 +9118,19 @@ export default function App() {
           return;
         }
         if (!inst) {
-          setActorNativeMeshesVisible(droid.group, true, prev?.inst.group);
+          setActorNativeMeshesVisible(root, true, prev?.inst.group);
           continue;
         }
         if (prev) {
-          droid.group.remove(prev.inst.group);
+          root.remove(prev.inst.group);
           prev.inst.dispose();
         }
         if (zone === 'spaceport') {
           stripCityShadows(inst.group);
         }
-        setActorNativeMeshesVisible(droid.group, false, inst.group);
-        droid.group.add(inst.group);
-        customR2d2Rigs.set(droid, { zone, assetId: cfg.assetId, inst });
+        setActorNativeMeshesVisible(root, false, inst.group);
+        root.add(inst.group);
+        customR2d2Rigs.set(root, { zone, assetId: cfg.assetId, inst });
       }
     };
 
@@ -13346,8 +13676,51 @@ export default function App() {
           }
         };
 
+        const cantinaPatrolCircles = hasCustomCantinaGlb ? cantinaActorCircles : cantinaCircles;
+        const cantinaPatrolBoxes: BoxCollider[] = [
+          ...(hasCustomCantinaGlb ? cantinaGlbBarBoxes : cantinaBoxes),
+        ];
+        glbStaticInsts.forEach((inst) => {
+          if (inst.zone === 'cantina' && inst.collider) cantinaPatrolBoxes.push(inst.collider);
+        });
+        const cantinaPatrolBounds: PatrolBounds = hasCustomCantinaGlb
+          ? { minX: -9.2, maxX: 8.0, minZ: -15.8, maxZ: 16.4 }
+          : { minX: -12.6, maxX: 12.6, minZ: -12.6, maxZ: 12.6, maxRadius: 12.6 };
+
         for (const c of cantinaCitizens) {
-          if (c.speed > 0 && c.patrolRadius > 0) {
+          if (c.waypoints && c.waypoints.length >= 2) {
+            const res = stepWaypointPatrol(
+              {
+                x: c.group.position.x,
+                z: c.group.position.z,
+                yaw: c.group.rotation.y,
+                waypoints: c.waypoints,
+                wpIndex: c.wpIndex ?? 0,
+                pauseTimer: c.pauseTimer ?? 0,
+                stuckTimer: c.stuckTimer ?? 0,
+                speed: c.speed,
+                radius: 0.48,
+                idlePhase: c.idlePhase ?? 0,
+                pauseMin: c.role === 'guard' ? 1.6 : 1.2,
+                pauseSpan: c.role === 'guard' ? 2.4 : 2.2,
+              },
+              dt,
+              cantinaPatrolCircles,
+              cantinaPatrolBoxes,
+              cantinaPatrolBounds
+            );
+            c.group.position.set(res.x, 0, res.z);
+            c.group.rotation.y = res.yaw;
+            c.wpIndex = res.wpIndex;
+            c.pauseTimer = res.pauseTimer;
+            c.stuckTimer = res.stuckTimer;
+            if (res.paused) {
+              c.head.rotation.y = Math.sin(elapsed * 1.05 + (c.idlePhase ?? 0)) * 0.35;
+              continue;
+            }
+            c.angle += dt * res.movedSpeed * 0.7;
+            animateCitizenStride(c, 0.42);
+          } else if (c.speed > 0 && c.patrolRadius > 0) {
             c.angle += dt * c.speed;
             const nx = c.homeX + Math.cos(c.angle) * c.patrolRadius;
             const nz = c.homeZ + Math.sin(c.angle) * c.patrolRadius;
@@ -13383,6 +13756,17 @@ export default function App() {
           animateAircraftLights(sk.group, elapsed, sk.baseZ * 0.1);
         }
 
+        const spacePatrolBoxes: BoxCollider[] = spaceBoxes.slice();
+        glbStaticInsts.forEach((inst) => {
+          if (inst.zone === 'spaceport' && inst.collider) spacePatrolBoxes.push(inst.collider);
+        });
+        const spacePatrolBounds: PatrolBounds = {
+          minX: -85.0,
+          maxX: 87.0,
+          minZ: -68.0,
+          maxZ: 100.0,
+        };
+
         const animateOutdoorCitizen = (c: CitizenActor, amp: number, idleRate: number) => {
           const distToCam = Math.hypot(c.group.position.x - game.px, c.group.position.z - game.pz);
           const show = c.group.visible ? distToCam <= 62 : distToCam <= 54;
@@ -13390,8 +13774,32 @@ export default function App() {
           if (!show) return;
 
           if (c.waypoints && c.waypoints.length >= 2) {
-            if ((c.pauseTimer ?? 0) > 0) {
-              c.pauseTimer = (c.pauseTimer ?? 0) - dt;
+            const res = stepWaypointPatrol(
+              {
+                x: c.group.position.x,
+                z: c.group.position.z,
+                yaw: c.group.rotation.y,
+                waypoints: c.waypoints,
+                wpIndex: c.wpIndex ?? 0,
+                pauseTimer: c.pauseTimer ?? 0,
+                stuckTimer: c.stuckTimer ?? 0,
+                speed: c.speed,
+                radius: 0.48,
+                idlePhase: c.idlePhase ?? 0,
+                pauseMin: c.role === 'guard' ? 1.4 : 0.9,
+                pauseSpan: c.role === 'guard' ? 2.2 : 2.1,
+              },
+              dt,
+              spaceCircles,
+              spacePatrolBoxes,
+              spacePatrolBounds
+            );
+            c.group.position.set(res.x, 0, res.z);
+            c.group.rotation.y = res.yaw;
+            c.wpIndex = res.wpIndex;
+            c.pauseTimer = res.pauseTimer;
+            c.stuckTimer = res.stuckTimer;
+            if (res.paused) {
               c.head.rotation.y = Math.sin(elapsed * 1.15 + (c.idlePhase ?? 0)) * 0.42;
               c.leftLeg.rotation.x *= 0.82;
               c.rightLeg.rotation.x *= 0.82;
@@ -13405,26 +13813,7 @@ export default function App() {
               }
               return;
             }
-            const idx = c.wpIndex ?? 0;
-            const target = c.waypoints[idx];
-            const dx = target[0] - c.group.position.x;
-            const dz = target[1] - c.group.position.z;
-            const d = Math.hypot(dx, dz);
-            if (d < 0.45) {
-              c.wpIndex = (idx + 1) % c.waypoints.length;
-              c.pauseTimer = 0.9 + ((idx + (c.idlePhase ?? 0)) % 3) * 0.7;
-              return;
-            }
-            const step = Math.min(d, c.speed * dt);
-            const nx = c.group.position.x + (dx / d) * step;
-            const nz = c.group.position.z + (dz / d) * step;
-            c.group.position.set(nx, 0, nz);
-            const targetYaw = Math.atan2(dx, dz);
-            let dyaw = targetYaw - c.group.rotation.y;
-            while (dyaw > Math.PI) dyaw -= Math.PI * 2;
-            while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-            c.group.rotation.y += dyaw * Math.min(1, dt * 6);
-            c.stridePhase = (c.stridePhase ?? 0) + dt * c.speed * 4.4;
+            c.stridePhase = (c.stridePhase ?? 0) + dt * res.movedSpeed * 4.4;
             const ph = c.stridePhase;
             c.leftLeg.rotation.x = -Math.sin(ph) * amp;
             c.rightLeg.rotation.x = Math.sin(ph) * amp;
@@ -14116,7 +14505,34 @@ export default function App() {
         for (let ci = 0; ci < casinoData.citizens.length; ci++) {
           const c = casinoData.citizens[ci];
           const baseY = casinoData.citizenBaseY[ci] ?? 0;
-          if (c.speed > 0 && c.patrolRadius > 0) {
+          if (c.waypoints && c.waypoints.length >= 2) {
+            const res = stepWaypointPatrol(
+              {
+                x: c.group.position.x,
+                z: c.group.position.z,
+                yaw: c.group.rotation.y,
+                waypoints: c.waypoints,
+                wpIndex: c.wpIndex ?? 0,
+                pauseTimer: c.pauseTimer ?? 0,
+                stuckTimer: c.stuckTimer ?? 0,
+                speed: c.speed,
+                radius: 0.48,
+                idlePhase: c.idlePhase ?? 0,
+              },
+              dt,
+              casinoData.floorCircles[0],
+              casinoData.floorBoxes[0]
+            );
+            c.group.position.set(res.x, baseY, res.z);
+            c.group.rotation.y = res.yaw;
+            c.wpIndex = res.wpIndex;
+            c.pauseTimer = res.pauseTimer;
+            c.stuckTimer = res.stuckTimer;
+            if (res.paused) {
+              c.head.rotation.y = Math.sin(elapsed * 0.95 + (c.idlePhase ?? 0)) * 0.35;
+              continue;
+            }
+          } else if (c.speed > 0 && c.patrolRadius > 0) {
             c.angle += dt * c.speed;
             const nx = c.homeX + Math.cos(c.angle) * c.patrolRadius;
             const nz = c.homeZ + Math.sin(c.angle) * c.patrolRadius;
@@ -14144,8 +14560,39 @@ export default function App() {
           }
         }
       } else if (game.zone === 'mos_espa') {
+        const mosEspaBounds: PatrolBounds = { minX: -23.5, maxX: 23.5, minZ: 42.0, maxZ: 88.2 };
         for (const c of mosEspaData.citizens) {
-          if (c.speed > 0 && c.patrolRadius > 0) {
+          if (c.waypoints && c.waypoints.length >= 2) {
+            const res = stepWaypointPatrol(
+              {
+                x: c.group.position.x,
+                z: c.group.position.z,
+                yaw: c.group.rotation.y,
+                waypoints: c.waypoints,
+                wpIndex: c.wpIndex ?? 0,
+                pauseTimer: c.pauseTimer ?? 0,
+                stuckTimer: c.stuckTimer ?? 0,
+                speed: c.speed,
+                radius: 0.48,
+                idlePhase: c.idlePhase ?? 0,
+                pauseMin: c.role === 'guard' ? 1.5 : 1.1,
+                pauseSpan: c.role === 'guard' ? 2.4 : 2.1,
+              },
+              dt,
+              mosEspaData.circles,
+              mosEspaData.boxes,
+              mosEspaBounds
+            );
+            c.group.position.set(res.x, 0, res.z);
+            c.group.rotation.y = res.yaw;
+            c.wpIndex = res.wpIndex;
+            c.pauseTimer = res.pauseTimer;
+            c.stuckTimer = res.stuckTimer;
+            if (res.paused) {
+              c.head.rotation.y = Math.sin(elapsed * 0.9 + (c.idlePhase ?? 0)) * 0.35;
+              continue;
+            }
+          } else if (c.speed > 0 && c.patrolRadius > 0) {
             c.angle += dt * c.speed;
             const nx = c.homeX + Math.cos(c.angle) * c.patrolRadius;
             const nz = c.homeZ + Math.sin(c.angle) * c.patrolRadius;
@@ -14176,6 +14623,39 @@ export default function App() {
       }
 
       // Animate Star Wars Droids, Aliens & Proximity Ambient Voices for active zone (distance-culled in city)
+      const activeDroidCircles: CircleCollider[] =
+        game.zone === 'cantina'
+          ? hasCustomCantinaGlb
+            ? cantinaActorCircles
+            : cantinaCircles
+          : game.zone === 'spaceport'
+          ? spaceCircles
+          : game.zone === 'casino'
+          ? casinoData.floorCircles[0]
+          : game.zone === 'mos_espa'
+          ? mosEspaData.circles
+          : [];
+      const activeDroidBoxes: BoxCollider[] =
+        game.zone === 'cantina'
+          ? hasCustomCantinaGlb
+            ? cantinaGlbBarBoxes
+            : cantinaBoxes
+          : game.zone === 'spaceport'
+          ? spaceBoxes
+          : game.zone === 'casino'
+          ? casinoData.floorBoxes[0]
+          : game.zone === 'mos_espa'
+          ? mosEspaData.boxes
+          : [];
+      const activeDroidBounds: PatrolBounds | undefined =
+        game.zone === 'cantina'
+          ? hasCustomCantinaGlb
+            ? { minX: -9.2, maxX: 8.0, minZ: -15.8, maxZ: 16.4 }
+            : { minX: -12.6, maxX: 12.6, minZ: -12.6, maxZ: 12.6, maxRadius: 12.6 }
+          : game.zone === 'mos_espa'
+          ? { minX: -23.5, maxX: 23.5, minZ: 42.0, maxZ: 88.2 }
+          : undefined;
+
       for (const d of zoneDroids[game.zone]) {
         if (game.zone === 'spaceport') {
           const dd = Math.hypot(d.group.position.x - game.px, d.group.position.z - game.pz);
@@ -14184,9 +14664,39 @@ export default function App() {
           if (!show) continue;
         }
         d.phase += dt;
-        const customR2 = d.kind === 'astromech_blue' ? customR2d2Rigs.get(d) : undefined;
+        let rovingMoveSpeed = 0;
+        if (d.waypoints && d.waypoints.length >= 2 && d.speed) {
+          const res = stepWaypointPatrol(
+            {
+              x: d.group.position.x,
+              z: d.group.position.z,
+              yaw: d.group.rotation.y,
+              waypoints: d.waypoints,
+              wpIndex: d.wpIndex ?? 0,
+              pauseTimer: d.pauseTimer ?? 0,
+              stuckTimer: d.stuckTimer ?? 0,
+              speed: d.speed,
+              radius: 0.44,
+              idlePhase: d.phase,
+              pauseMin: 1.1,
+              pauseSpan: 1.9,
+            },
+            dt,
+            activeDroidCircles,
+            activeDroidBoxes,
+            activeDroidBounds
+          );
+          const ny = getGroundHeight(game.zone, res.x, res.z);
+          d.group.position.set(res.x, ny, res.z);
+          d.group.rotation.y = res.yaw;
+          d.wpIndex = res.wpIndex;
+          d.pauseTimer = res.pauseTimer;
+          d.stuckTimer = res.stuckTimer;
+          rovingMoveSpeed = res.paused ? 0 : res.movedSpeed;
+        }
+        const customR2 = d.kind === 'astromech_blue' ? customR2d2Rigs.get(d.group) : undefined;
         if (customR2) {
-          customR2.inst.updateAnimation(dt, elapsed, 0, false, false, false);
+          customR2.inst.updateAnimation(dt, elapsed, rovingMoveSpeed, false, false, false);
           if (!customR2.inst.hasEmbeddedAnimations) {
             customR2.inst.group.rotation.y = Math.sin(elapsed * 0.65 + d.phase) * 0.14;
           }
@@ -14235,6 +14745,14 @@ export default function App() {
           const waddle = Math.sin(elapsed * 2.6 + gi * 2.1);
           g.rotation.z = waddle * 0.05;
           g.position.y = Math.abs(waddle) * 0.028;
+        }
+        for (const rd of eisleyExpansion.expansion2.rovingDroids) {
+          if (!rd.group.visible || rd.isGonk) continue;
+          const customR2 = customR2d2Rigs.get(rd.group);
+          if (customR2) {
+            const rdSpd = rd.pauseTimer > 0 ? 0 : rd.speed;
+            customR2.inst.updateAnimation(dt, elapsed, rdSpd, false, false, false);
+          }
         }
       }
       if (game.zone === 'jundland' && !game.paused) {
@@ -15010,15 +15528,20 @@ export default function App() {
             if (!citizen.group.visible) return;
             const d = Math.hypot(citizen.group.position.x - camera.position.x, citizen.group.position.z - camera.position.z);
             if (skipFar && d > 36) return;
-            const animSpeed =
-              (citizen.pauseTimer ?? 0) > 0
-                ? 0
-                : citizen.waypoints && citizen.waypoints.length >= 2
-                ? citizen.speed
-                : citizen.speed > 0
-                ? citizen.speed * 4.5
-                : 0;
-            entry.inst.updateAnimation(dt, elapsed, animSpeed, false, false, false);
+            const isPaused = (citizen.pauseTimer ?? 0) > 0;
+            const animSpeed = isPaused
+              ? 0
+              : citizen.waypoints && citizen.waypoints.length >= 2
+              ? citizen.speed
+              : citizen.speed > 0
+              ? citizen.speed * 4.5
+              : 0;
+            // Stormtrooper patrols sweep their E-11 rifles tactically during checkpoint pauses
+            const patrolAiming =
+              entry.slot === 'npc_guard' &&
+              isPaused &&
+              Math.sin(elapsed * 0.85 + (citizen.idlePhase ?? 0)) > 0.35;
+            entry.inst.updateAnimation(dt, elapsed, animSpeed, false, patrolAiming, false);
           });
         }
         if (glbStaticInsts.size > 0) {
@@ -18217,8 +18740,8 @@ export default function App() {
         entry.inst.dispose();
       });
       glbNpcClones.clear();
-      customR2d2Rigs.forEach((entry, droid) => {
-        droid.group.remove(entry.inst.group);
+      customR2d2Rigs.forEach((entry, root) => {
+        root.remove(entry.inst.group);
         entry.inst.dispose();
       });
       customR2d2Rigs.clear();
