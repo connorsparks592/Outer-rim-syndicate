@@ -474,6 +474,10 @@ async function startServer() {
         file === 'r2d2_astromech.glb' ||
         /^r2[\s_-]*d2/i.test(baseName) ||
         /astromech/i.test(baseName);
+      const isDefaultMouseDroid =
+        file === 'imperial_msemouse_droid.glb' || /mouse[\s_-]*droid|msemouse/i.test(baseName);
+      const isDefaultGonkDroid =
+        file === 'rustbucket_desert_gonk_droid.glb' || /gonk[\s_-]*droid/i.test(baseName);
       const isCharName = /trooper|character|rigged|player|npc|droid|r2[\s_-]*d2|astromech/i.test(baseName);
       const isPropName = /blaster|weapon|speeder|crate|barrel|prop|lamp/i.test(baseName);
       const isBuildingName = /cantina|palace|building|bldg|house|compound|interior|arena|spaceport/i.test(baseName);
@@ -483,6 +487,10 @@ async function startServer() {
         ? CANONICAL_MODEL_TARGETS.blaster.id
         : isDefaultR2d2
         ? CANONICAL_MODEL_TARGETS.r2d2.id
+        : isDefaultMouseDroid
+        ? 'model_imperial_msemouse_droid'
+        : isDefaultGonkDroid
+        ? 'model_rustbucket_desert_gonk_droid'
         : `model_${baseName}`;
       const discoveredTextures = collectCompanionTexturesForAsset(file, assetId);
       assets.push({
@@ -493,12 +501,16 @@ async function startServer() {
           ? CANONICAL_MODEL_TARGETS.blaster.defaultName
           : isDefaultR2d2
           ? CANONICAL_MODEL_TARGETS.r2d2.defaultName
+          : isDefaultMouseDroid
+          ? 'Imperial MSE-6 Mouse Droid'
+          : isDefaultGonkDroid
+          ? 'Rustbucket Desert Gonk Droid'
           : baseName.replace(/[_-]+/g, ' '),
         category: isDefaultTrooper
           ? 'character'
           : isDefaultBlaster
           ? 'prop'
-          : isDefaultR2d2 || isCharName
+          : isDefaultR2d2 || isDefaultMouseDroid || isDefaultGonkDroid || isCharName
           ? 'character'
           : isPropName
           ? 'prop'
@@ -514,11 +526,23 @@ async function startServer() {
         ...(discoveredTextures.length > 0 ? { companionTextures: discoveredTextures } : {}),
         sizeBytes: stat.size,
         addedAt: Math.round(stat.mtimeMs),
-        triangles: isDefaultTrooper ? 34702 : isDefaultBlaster ? 7910 : 0,
+        triangles: isDefaultTrooper
+          ? 34702
+          : isDefaultBlaster
+          ? 7910
+          : isDefaultMouseDroid
+          ? 3102
+          : isDefaultGonkDroid
+          ? 11348
+          : 0,
         dimensions: isDefaultTrooper
           ? [1.25, 1.82, 0.41]
           : isDefaultBlaster
           ? [4.65, 1.59, 0.81]
+          : isDefaultMouseDroid
+          ? [0.16, 0.32, 0.32]
+          : isDefaultGonkDroid
+          ? [0.7, 2.0, 0.93]
           : [1, 1, 1],
         boneNames: [],
         clipNames: isDefaultTrooper ? Object.values(DEFAULT_STORMTROOPER_CLIP_MAP) : [],
@@ -533,6 +557,22 @@ async function startServer() {
         };
       } else if (isDefaultR2d2 && !nextSlots.r2d2) {
         nextSlots.r2d2 = {
+          assetId,
+          scale: 1,
+          yOffset: 0,
+          yawOffsetDeg: 0,
+          clipMap: {},
+        };
+      } else if (isDefaultMouseDroid && !nextSlots.mouse_droid) {
+        nextSlots.mouse_droid = {
+          assetId,
+          scale: 1,
+          yOffset: 0,
+          yawOffsetDeg: -31,
+          clipMap: {},
+        };
+      } else if (isDefaultGonkDroid && !nextSlots.gonk_droid) {
+        nextSlots.gonk_droid = {
           assetId,
           scale: 1,
           yOffset: 0,

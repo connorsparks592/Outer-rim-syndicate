@@ -2,9 +2,18 @@ import * as THREE from 'three';
 import type { TextureLibrary } from './textures';
 import { getArmorPBR, getClothPBR, getDroidPBR, getSkinPBR } from './characterTextures';
 import { createBeveledBoxGeo } from './sculptedProps';
+import { buildGonkDroid } from './architecture';
 
 export type AlienSpecies = 'rodian' | 'twilek' | 'bith' | 'ithorian' | 'trandoshan';
-export type DroidKind = 'astromech_blue' | 'astromech_red' | 'astromech_ochre' | 'protocol_gold' | 'protocol_silver' | 'hover_probe' | 'mouse';
+export type DroidKind =
+  | 'astromech_blue'
+  | 'astromech_red'
+  | 'astromech_ochre'
+  | 'protocol_gold'
+  | 'protocol_silver'
+  | 'hover_probe'
+  | 'mouse'
+  | 'gonk';
 export type AmbientVoiceKind = 'astromech' | 'protocol' | 'huttese' | 'rodian' | 'twilek' | 'bith' | 'ithorian' | 'jawa' | 'trandoshan' | 'tusken';
 
 export interface AnimatedDroid {
@@ -289,6 +298,13 @@ export function buildStarWarsDroid(kind: DroidKind, tex: TextureLibrary): Animat
       head.add(leg);
     }
     return { group, head, blinkMat: eyeMat, baseY: 1.65, baseX: 0, baseZ: 0, kind, phase: Math.random() * 6.28 };
+  }
+
+  if (kind === 'gonk') {
+    const body = buildGonkDroid(tex);
+    group.add(body);
+    group.add(makeBlobShadow(tex.blobShadow, 0.36));
+    return { group, baseY: 0, baseX: 0, baseZ: 0, kind, phase: Math.random() * 6.28 };
   }
 
   // MSE-6 Mouse Droid zipping along streets

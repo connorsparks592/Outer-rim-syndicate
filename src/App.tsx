@@ -112,7 +112,6 @@ import {
   buildMosEisleyGateArch,
   buildStreetCanopy,
   buildMesaButte,
-  buildGonkDroid,
   buildFoliageTree,
   buildOrnateStreetlamp,
   buildMarketStall,
@@ -141,7 +140,9 @@ import {
   JUNDLAND_WORLD_BOUNDS,
   KENOBI_HUT_POS,
   KRAYT_BOSS_HOME,
+  MOISTURE_FARM_POS,
   MOS_ESPA_SEATS,
+  SANDCRAWLER_POS,
   buildJundlandWastesGroup,
   buildMosEspaArenaGroup,
   buildRogueDroidModel,
@@ -4094,7 +4095,17 @@ export default function App() {
           setGlbAssets((prev) => prev.filter((a) => a.id !== assetId));
         }
         engineBridgeRef.current.syncGlbPlayer?.(glbManifestRef.current.slots.player ?? null);
-        (['r2d2', 'npc_bounty_hunter', 'npc_merchant', 'npc_dockworker', 'npc_spacer', 'npc_guard', 'npc_droid'] as GlbCharacterSlot[]).forEach((slot) => {
+        ([
+          'r2d2',
+          'mouse_droid',
+          'gonk_droid',
+          'npc_bounty_hunter',
+          'npc_merchant',
+          'npc_dockworker',
+          'npc_spacer',
+          'npc_guard',
+          'npc_droid',
+        ] as GlbCharacterSlot[]).forEach((slot) => {
           engineBridgeRef.current.syncGlbNpcRole?.(slot, glbManifestRef.current.slots[slot] ?? null);
         });
         engineBridgeRef.current.syncGlbPlacements?.(glbManifestRef.current.placements);
@@ -5790,16 +5801,12 @@ export default function App() {
     dowagerPlazaLight.position.set(0, 4.4, -3.5);
     spaceportGroup.add(dowagerPlazaLight);
 
-    // Street Utility GNK Power Droids ("Gonk" droids) stationed around plaza conduits
+    // Street Utility GNK Power Droid colliders (animated GLB-backed Gonk droids spawn in zoneDroids below)
     [
-      { x: 5.4, z: 1.8, yaw: -0.6 },
-      { x: -5.0, z: -14.2, yaw: 0.45 },
-      { x: 14.2, z: -14.5, yaw: -1.1 },
+      { x: 5.4, z: 1.8 },
+      { x: -5.0, z: -14.2 },
+      { x: 14.2, z: -14.5 },
     ].forEach((gPos) => {
-      const gonk = buildGonkDroid(tex);
-      gonk.position.set(gPos.x, 0.05, gPos.z);
-      gonk.rotation.y = gPos.yaw;
-      spaceportGroup.add(gonk);
       spaceCircles.push({ x: gPos.x, z: gPos.z, r: 0.6 });
     });
 
@@ -6613,8 +6620,18 @@ export default function App() {
       AnimatedDroid,
       { zone: ZoneId; assetId: string; inst: GlbCharacterInstance }
     >();
+    const customMouseDroidRigs = new Map<
+      AnimatedDroid,
+      { zone: ZoneId; assetId: string; inst: GlbCharacterInstance }
+    >();
+    const customGonkDroidRigs = new Map<
+      THREE.Object3D,
+      { zone: ZoneId; assetId: string; inst: GlbCharacterInstance }
+    >();
     let r2d2WorldReqSeq = 0;
     let r2d2CompanionReqSeq = 0;
+    let mouseDroidWorldReqSeq = 0;
+    let gonkDroidWorldReqSeq = 0;
     const glbNpcReqSeq: Partial<Record<GlbCharacterSlot, number>> = {};
     const glbStaticInsts = new Map<string, GlbStaticInstance>();
     const glbPlacementsPending = new Map<string, Promise<GlbStaticInstance | null>>();
@@ -6753,10 +6770,20 @@ export default function App() {
     ];
 
     let syncR2d2DroidsImpl: (cfg: GlbSlotAssignment | null) => Promise<void> = async () => {};
+    let syncMouseDroidsImpl: (cfg: GlbSlotAssignment | null) => Promise<void> = async () => {};
+    let syncGonkDroidsImpl: (cfg: GlbSlotAssignment | null) => Promise<void> = async () => {};
 
     const syncGlbNpcRoleImpl = async (slot: GlbCharacterSlot, cfg: GlbSlotAssignment | null) => {
       if (slot === 'r2d2') {
         await syncR2d2DroidsImpl(cfg);
+        return;
+      }
+      if (slot === 'mouse_droid') {
+        await syncMouseDroidsImpl(cfg);
+        return;
+      }
+      if (slot === 'gonk_droid') {
+        await syncGonkDroidsImpl(cfg);
         return;
       }
       const reqId = (glbNpcReqSeq[slot] ?? 0) + 1;
@@ -7254,6 +7281,10 @@ export default function App() {
     addDroid('spaceport', 'astromech_blue', 6.4, -2.8, -1.4, 'astromech');
     addDroid('spaceport', 'protocol_gold', -7.2, 5.2, 1.0, 'protocol');
     addDroid('spaceport', 'mouse', 0, -11.5, Math.PI / 2, undefined, { axis: 'x', dist: 5.5, speed: 2.8 });
+    addDroid('spaceport', 'mouse', 10.2, 4.5, 0, undefined, { axis: 'z', dist: 4.8, speed: 2.6 });
+    addDroid('spaceport', 'gonk', 5.4, 1.8, -0.6);
+    addDroid('spaceport', 'gonk', -5.0, -14.2, 0.45);
+    addDroid('spaceport', 'gonk', 14.2, -14.5, -1.1);
     addDroid('spaceport', 'hover_probe', -12.5, -25.0, 0.5, 'astromech');
     addAlien('spaceport', 'rodian', -8.5, 1.5, 0.9);
     addAlien('spaceport', 'twilek', 3.6, 14.5, -1.8, 0x2c8c99);
@@ -7263,6 +7294,7 @@ export default function App() {
 
     // Krayt's Luck Casino droids & aliens
     addDroid('casino', 'protocol_silver', 3.5, -5.8, -0.6, 'protocol');
+    addDroid('casino', 'mouse', 0, -10.5, Math.PI / 2, undefined, { axis: 'x', dist: 5.0, speed: 2.4 });
     addAlien('casino', 'twilek', -4.8, 1.2, 1.4, 0x3b8ea5);
     addAlien('casino', 'rodian', 5.0, 2.5, -1.5);
     addAlien('casino', 'bith', 0.2, 5.8, Math.PI);
@@ -7270,11 +7302,18 @@ export default function App() {
     // Mos Espa Grand Arena lobby droids & aliens
     addDroid('mos_espa', 'astromech_ochre', 5.5, 76.0, -1.2, 'astromech');
     addDroid('mos_espa', 'mouse', 0, 74.5, Math.PI / 2, undefined, { axis: 'x', dist: 4.5, speed: 2.6 });
+    addDroid('mos_espa', 'gonk', -7.2, 72.5, 0.85);
     addAlien('mos_espa', 'ithorian', -6.2, 78.5, 0.9);
     addAlien('mos_espa', 'twilek', 4.2, 82.0, -2.2, 0xc77d32);
 
-    // Jundland Wastes probe droid near South Trailhead
+    // Jabba's Palace vestibule Mouse Droid
+    addDroid('jabbas_palace', 'mouse', -3.5, 22.0, Math.PI / 2, undefined, { axis: 'x', dist: 4.2, speed: 2.5 });
+
+    // Jundland Wastes probe droid & desert Gonk power droids near Trailhead, Sandcrawler & Moisture Farm
     addDroid('jundland', 'hover_probe', 16.5, -18.0, -0.6, 'astromech');
+    addDroid('jundland', 'gonk', -8.5, 26.5, 0.65);
+    addDroid('jundland', 'gonk', SANDCRAWLER_POS.x + 14.5, SANDCRAWLER_POS.z + 16.0, -0.9);
+    addDroid('jundland', 'gonk', MOISTURE_FARM_POS.x + 16.0, MOISTURE_FARM_POS.z + 11.5, -2.1);
 
     // Batch remaining static zone groups (cantina shell, jundland, casino, mos_espa, lobby) after all droids/aliens are added
     const cantinaShellExclude = new Set<THREE.Object3D>([fanHub]);
@@ -8751,6 +8790,127 @@ export default function App() {
         setActorNativeMeshesVisible(droid.group, false, inst.group);
         droid.group.add(inst.group);
         customR2d2Rigs.set(droid, { zone, assetId: cfg.assetId, inst });
+      }
+    };
+
+    syncMouseDroidsImpl = async (cfg: GlbSlotAssignment | null) => {
+      const reqId = ++mouseDroidWorldReqSeq;
+      const worldTargets: Array<{ zone: ZoneId; droid: AnimatedDroid }> = [];
+      (Object.keys(zoneDroids) as ZoneId[]).forEach((z) => {
+        for (const d of zoneDroids[z]) {
+          if (d.kind === 'mouse') {
+            worldTargets.push({ zone: z, droid: d });
+          }
+        }
+      });
+
+      if (!cfg) {
+        for (const { droid } of worldTargets) {
+          const prev = customMouseDroidRigs.get(droid);
+          if (prev) {
+            droid.group.remove(prev.inst.group);
+            prev.inst.dispose();
+            customMouseDroidRigs.delete(droid);
+          }
+          setActorNativeMeshesVisible(droid.group, true);
+        }
+        return;
+      }
+
+      for (const { zone, droid } of worldTargets) {
+        const prev = customMouseDroidRigs.get(droid);
+        if (prev && prev.assetId === cfg.assetId) {
+          prev.inst.applySlotTransform(cfg);
+          prev.inst.applyClipMap(cfg.clipMap || {});
+          setActorNativeMeshesVisible(droid.group, false, prev.inst.group);
+          continue;
+        }
+        const inst = await createGlbCharacterRigInstance(cfg.assetId, cfg, tex.blobShadow, 0.48, {
+          slot: 'mouse_droid',
+        });
+        if (engineDisposed || mouseDroidWorldReqSeq !== reqId) {
+          inst?.dispose();
+          return;
+        }
+        if (!inst) {
+          setActorNativeMeshesVisible(droid.group, true, prev?.inst.group);
+          continue;
+        }
+        if (prev) {
+          droid.group.remove(prev.inst.group);
+          prev.inst.dispose();
+        }
+        if (zone === 'spaceport') {
+          stripCityShadows(inst.group);
+        }
+        setActorNativeMeshesVisible(droid.group, false, inst.group);
+        droid.group.add(inst.group);
+        customMouseDroidRigs.set(droid, { zone, assetId: cfg.assetId, inst });
+      }
+    };
+
+    syncGonkDroidsImpl = async (cfg: GlbSlotAssignment | null) => {
+      const reqId = ++gonkDroidWorldReqSeq;
+      const worldTargets: Array<{ zone: ZoneId; root: THREE.Object3D }> = [];
+      (Object.keys(zoneDroids) as ZoneId[]).forEach((z) => {
+        for (const d of zoneDroids[z]) {
+          if (d.kind === 'gonk') {
+            worldTargets.push({ zone: z, root: d.group });
+          }
+        }
+      });
+      for (const g of eisleyExpansion.gonkDroids) {
+        worldTargets.push({ zone: 'spaceport', root: g });
+      }
+      for (const rd of eisleyExpansion.expansion2.rovingDroids) {
+        if (rd.isGonk) {
+          worldTargets.push({ zone: 'spaceport', root: rd.group });
+        }
+      }
+      worldTargets.push({ zone: 'jabbas_palace', root: palaceData.gonkGroup });
+
+      if (!cfg) {
+        for (const { root } of worldTargets) {
+          const prev = customGonkDroidRigs.get(root);
+          if (prev) {
+            root.remove(prev.inst.group);
+            prev.inst.dispose();
+            customGonkDroidRigs.delete(root);
+          }
+          setActorNativeMeshesVisible(root, true);
+        }
+        return;
+      }
+
+      for (const { zone, root } of worldTargets) {
+        const prev = customGonkDroidRigs.get(root);
+        if (prev && prev.assetId === cfg.assetId) {
+          prev.inst.applySlotTransform(cfg);
+          prev.inst.applyClipMap(cfg.clipMap || {});
+          setActorNativeMeshesVisible(root, false, prev.inst.group);
+          continue;
+        }
+        const inst = await createGlbCharacterRigInstance(cfg.assetId, cfg, tex.blobShadow, 1.18, {
+          slot: 'gonk_droid',
+        });
+        if (engineDisposed || gonkDroidWorldReqSeq !== reqId) {
+          inst?.dispose();
+          return;
+        }
+        if (!inst) {
+          setActorNativeMeshesVisible(root, true, prev?.inst.group);
+          continue;
+        }
+        if (prev) {
+          root.remove(prev.inst.group);
+          prev.inst.dispose();
+        }
+        if (zone === 'spaceport') {
+          stripCityShadows(inst.group);
+        }
+        setActorNativeMeshesVisible(root, false, inst.group);
+        root.add(inst.group);
+        customGonkDroidRigs.set(root, { zone, assetId: cfg.assetId, inst });
       }
     };
 
@@ -14029,11 +14189,37 @@ export default function App() {
             d.head.rotation.y += dt * 0.9;
           }
         } else if (d.kind === 'mouse' && d.patrolDist && d.speed) {
-          const offset = Math.sin(elapsed * (d.speed / d.patrolDist) + d.phase) * d.patrolDist;
-          const dir = Math.cos(elapsed * (d.speed / d.patrolDist) + d.phase) >= 0 ? 1 : -1;
+          const freq = d.speed / d.patrolDist;
+          const tPhase = elapsed * freq + d.phase;
+          const offset = Math.sin(tPhase) * d.patrolDist;
+          const velSign = Math.cos(tPhase);
+          const dir = velSign >= 0 ? 1 : -1;
           d.group.position.x = d.baseX + (d.patrolAxis === 'x' ? offset : 0);
           d.group.position.z = d.baseZ + (d.patrolAxis === 'z' ? offset : 0);
-          d.group.rotation.y = d.patrolAxis === 'x' ? (dir > 0 ? Math.PI / 2 : -Math.PI / 2) : dir > 0 ? 0 : Math.PI;
+          d.group.position.y = d.baseY + Math.abs(Math.sin(elapsed * 18 + d.phase)) * 0.008;
+          d.group.rotation.y =
+            d.patrolAxis === 'x' ? (dir > 0 ? Math.PI / 2 : -Math.PI / 2) : dir > 0 ? 0 : Math.PI;
+          const customMouse = customMouseDroidRigs.get(d);
+          if (customMouse) {
+            customMouse.inst.updateAnimation(dt, elapsed, Math.abs(velSign) * d.speed, false, false, false);
+          }
+        } else if (d.kind === 'gonk') {
+          // Iconic heavy GNK Power Droid side-to-side waddle & vertical hydraulic step bob
+          const waddle = Math.sin(elapsed * 2.8 + d.phase);
+          d.group.rotation.z = waddle * 0.055;
+          d.group.position.y = d.baseY + Math.abs(waddle) * 0.032;
+          const customGonk = customGonkDroidRigs.get(d.group);
+          if (customGonk) {
+            customGonk.inst.updateAnimation(dt, elapsed, 0, false, false, false);
+          }
+        }
+      }
+      if (game.zone === 'spaceport') {
+        for (let gi = 0; gi < eisleyExpansion.gonkDroids.length; gi++) {
+          const g = eisleyExpansion.gonkDroids[gi];
+          const waddle = Math.sin(elapsed * 2.6 + gi * 2.1);
+          g.rotation.z = waddle * 0.05;
+          g.position.y = Math.abs(waddle) * 0.028;
         }
       }
       for (const a of zoneAliens[game.zone]) {
@@ -18010,6 +18196,16 @@ export default function App() {
         entry.inst.dispose();
       });
       customR2d2Rigs.clear();
+      customMouseDroidRigs.forEach((entry, droid) => {
+        droid.group.remove(entry.inst.group);
+        entry.inst.dispose();
+      });
+      customMouseDroidRigs.clear();
+      customGonkDroidRigs.forEach((entry, root) => {
+        root.remove(entry.inst.group);
+        entry.inst.dispose();
+      });
+      customGonkDroidRigs.clear();
       if (localCompanionRig?.customGlbInst) {
         localCompanionRig.group.remove(localCompanionRig.customGlbInst.group);
         localCompanionRig.customGlbInst.dispose();

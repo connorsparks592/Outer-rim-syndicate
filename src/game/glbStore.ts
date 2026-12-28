@@ -26,6 +26,8 @@ export const DEFAULT_PLAYER_GLB_ASSET_ID = 'model_ue4_storm_trooper_rigged__game
 export const INDEXEDDB_PLAYER_ASSET_ID = 'idb_override::stormtrooper';
 export const DEFAULT_CANTINA_GLB_ASSET_ID = 'model_mos_eisley_cantina_star_wars';
 export const DEFAULT_CANTINA_PLACEMENT_ID = 'place_default_mos_eisley_cantina';
+export const DEFAULT_MOUSE_DROID_GLB_ASSET_ID = 'model_imperial_msemouse_droid';
+export const DEFAULT_GONK_DROID_GLB_ASSET_ID = 'model_rustbucket_desert_gonk_droid';
 
 /**
  * Permanent default Stormtrooper .glb URL used on first launch, fresh APK installs,
@@ -116,6 +118,8 @@ export type GlbClipRole =
 export type GlbCharacterSlot =
   | 'player'
   | 'r2d2'
+  | 'mouse_droid'
+  | 'gonk_droid'
   | 'npc_bounty_hunter'
   | 'npc_merchant'
   | 'npc_dockworker'
@@ -126,6 +130,8 @@ export type GlbCharacterSlot =
 export const GLB_CHARACTER_SLOT_LABELS: Record<GlbCharacterSlot, string> = {
   player: 'Player Character',
   r2d2: 'R2-D2 / Astromech',
+  mouse_droid: 'MSE-6 Mouse Droids',
+  gonk_droid: 'GNK Power (Gonk) Droids',
   npc_bounty_hunter: 'Bounty Hunter NPCs',
   npc_merchant: 'Merchant NPCs',
   npc_dockworker: 'Dockworker NPCs',
@@ -392,6 +398,36 @@ export const DEFAULT_BUNDLED_MANIFEST: PermanentModelsPayload = {
       boneNames: [],
       clipNames: [],
     },
+    {
+      id: DEFAULT_MOUSE_DROID_GLB_ASSET_ID,
+      name: 'Imperial MSE-6 Mouse Droid',
+      category: 'character',
+      format: 'glb',
+      source: 'bundled',
+      url: './models/imperial_msemouse_droid.glb',
+      filename: 'imperial_msemouse_droid.glb',
+      sizeBytes: 1695204,
+      addedAt: 1798420380000,
+      triangles: 3102,
+      dimensions: [0.16, 0.32, 0.32],
+      boneNames: [],
+      clipNames: [],
+    },
+    {
+      id: DEFAULT_GONK_DROID_GLB_ASSET_ID,
+      name: 'Rustbucket Desert Gonk Droid',
+      category: 'character',
+      format: 'glb',
+      source: 'bundled',
+      url: './models/rustbucket_desert_gonk_droid.glb',
+      filename: 'rustbucket_desert_gonk_droid.glb',
+      sizeBytes: 4644584,
+      addedAt: 1798420380000,
+      triangles: 11348,
+      dimensions: [0.7, 2.0, 0.93],
+      boneNames: [],
+      clipNames: [],
+    },
   ],
   slots: {
     player: {
@@ -419,6 +455,20 @@ export const DEFAULT_BUNDLED_MANIFEST: PermanentModelsPayload = {
         walk_to_stop: 'Rifle Walk To Stop',
         aim_to_down: 'Rifle Aim To Down',
       },
+    },
+    mouse_droid: {
+      assetId: DEFAULT_MOUSE_DROID_GLB_ASSET_ID,
+      scale: 1,
+      yOffset: 0,
+      yawOffsetDeg: -31,
+      clipMap: {},
+    },
+    gonk_droid: {
+      assetId: DEFAULT_GONK_DROID_GLB_ASSET_ID,
+      scale: 1,
+      yOffset: 0,
+      yawOffsetDeg: 0,
+      clipMap: {},
     },
   },
   placements: [
@@ -774,15 +824,14 @@ export async function deleteGlbAsset(assetId: string): Promise<PermanentModelsPa
 
 export function loadGlbManifest(): GlbManifest {
   const playerSlot = DEFAULT_BUNDLED_MANIFEST.slots.player;
+  const mouseSlot = DEFAULT_BUNDLED_MANIFEST.slots.mouse_droid;
+  const gonkSlot = DEFAULT_BUNDLED_MANIFEST.slots.gonk_droid;
+  const slots: Partial<Record<GlbCharacterSlot, GlbSlotAssignment>> = {};
+  if (playerSlot) slots.player = { ...playerSlot, clipMap: { ...playerSlot.clipMap } };
+  if (mouseSlot) slots.mouse_droid = { ...mouseSlot, clipMap: { ...mouseSlot.clipMap } };
+  if (gonkSlot) slots.gonk_droid = { ...gonkSlot, clipMap: { ...gonkSlot.clipMap } };
   return {
-    slots: playerSlot
-      ? {
-          player: {
-            ...playerSlot,
-            clipMap: { ...playerSlot.clipMap },
-          },
-        }
-      : {},
+    slots,
     placements: DEFAULT_BUNDLED_MANIFEST.placements.map((p) => ({ ...p })),
   };
 }

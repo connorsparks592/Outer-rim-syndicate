@@ -2068,7 +2068,8 @@ export async function createGlbCharacterRigInstance(
     centerShiftZ = -rawCenter.z * normScale;
   }
 
-  const blobShadow = createBlobShadow(blobShadowTex, 0.52);
+  const blobShadowRadius = THREE.MathUtils.clamp(targetBaseHeight * 0.3, 0.24, 0.56);
+  const blobShadow = createBlobShadow(blobShadowTex, blobShadowRadius);
   group.add(blobShadow);
 
   const defaultMuzzlePoint = new THREE.Object3D();
@@ -2586,7 +2587,11 @@ export async function createGlbCharacterRigInstance(
     const syncResolved: Partial<Record<GlbClipRole, THREE.AnimationClip>> = {};
     const pendingExt: Array<{ role: GlbClipRole; extAssetId: string; extClipName?: string }> = [];
     const primaryFallbackClip = pickBestPrimaryClip(clips);
-    const isDroidSlot = opts?.slot === 'r2d2' || opts?.slot === 'npc_droid';
+    const isDroidSlot =
+      opts?.slot === 'r2d2' ||
+      opts?.slot === 'mouse_droid' ||
+      opts?.slot === 'gonk_droid' ||
+      opts?.slot === 'npc_droid';
 
     for (const role of roles) {
       const explicitName = clipMap?.[role];

@@ -1259,6 +1259,7 @@ export function buildMosEisleyExpansion(
     domes: number;
     banners: boolean;
   }>;
+  gonkDroids: THREE.Group[];
 } {
   // Compacted courtyard paving slab beneath raised brick streets & plazas
   const earthBaseMat = new THREE.MeshLambertMaterial({
@@ -2097,6 +2098,7 @@ export function buildMosEisleyExpansion(
     spaceCircles.push({ x: dr.x, z: dr.z, r: 0.48 });
   });
 
+  const gonkDroids: THREE.Group[] = [];
   [
     { x: 61.0, z: 8.5, yaw: 0.4 },
     { x: 68.5, z: 61.5, yaw: -1.1 },
@@ -2106,6 +2108,7 @@ export function buildMosEisleyExpansion(
     gonk.position.set(gk.x, 0, gk.z);
     gonk.rotation.y = gk.yaw;
     spaceportGroup.add(gonk);
+    gonkDroids.push(gonk);
     spaceCircles.push({ x: gk.x, z: gk.z, r: 0.58 });
   });
 
@@ -2237,6 +2240,7 @@ export function buildMosEisleyExpansion(
     spaceBoxes
   );
   details.dynamicExclude.push(denseBuildingsGroup);
+  gonkDroids.forEach((g) => details.dynamicExclude.push(g));
   expansion2.batchableGroups.push(denseBuildingsGroup);
   expansion2.dynamicExclude.forEach((o) => details.dynamicExclude.push(o));
   cityBlockWallSigns.forEach((s) => details.dynamicExclude.push(s.group));
@@ -2249,5 +2253,6 @@ export function buildMosEisleyExpansion(
     cityBlockGroups,
     cityBlockWallSigns,
     cityBlockSpecs: cityBlocks,
+    gonkDroids,
   };
 }

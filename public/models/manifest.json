@@ -146,20 +146,39 @@
       "clipNames": []
     },
     {
-      "id": "model_r2d2_astromech",
-      "name": "R2-D2 (Astromech)",
+      "id": "model_imperial_msemouse_droid",
+      "name": "Imperial MSE-6 Mouse Droid",
       "category": "character",
-      "format": "fbx",
+      "format": "glb",
       "source": "bundled",
-      "url": "./models/r2d2_astromech.fbx",
-      "filename": "r2d2_astromech.fbx",
-      "sizeBytes": 930524,
-      "addedAt": 1798394635537,
-      "triangles": 0,
+      "url": "./models/imperial_msemouse_droid.glb",
+      "filename": "imperial_msemouse_droid.glb",
+      "sizeBytes": 1695204,
+      "addedAt": 1798420375717,
+      "triangles": 3102,
       "dimensions": [
-        1,
-        1,
-        1
+        0.16,
+        0.32,
+        0.32
+      ],
+      "boneNames": [],
+      "clipNames": []
+    },
+    {
+      "id": "model_rustbucket_desert_gonk_droid",
+      "name": "Rustbucket Desert Gonk Droid",
+      "category": "character",
+      "format": "glb",
+      "source": "bundled",
+      "url": "./models/rustbucket_desert_gonk_droid.glb",
+      "filename": "rustbucket_desert_gonk_droid.glb",
+      "sizeBytes": 4644584,
+      "addedAt": 1798420375731,
+      "triangles": 11348,
+      "dimensions": [
+        0.7,
+        2,
+        0.93
       ],
       "boneNames": [],
       "clipNames": []
@@ -194,6 +213,20 @@
     },
     "r2d2": {
       "assetId": "model_r2d2_astromech",
+      "scale": 1,
+      "yOffset": 0,
+      "yawOffsetDeg": 0,
+      "clipMap": {}
+    },
+    "mouse_droid": {
+      "assetId": "model_imperial_msemouse_droid",
+      "scale": 1,
+      "yOffset": 0,
+      "yawOffsetDeg": -31,
+      "clipMap": {}
+    },
+    "gonk_droid": {
+      "assetId": "model_rustbucket_desert_gonk_droid",
       "scale": 1,
       "yOffset": 0,
       "yawOffsetDeg": 0,
