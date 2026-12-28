@@ -1310,7 +1310,11 @@ export function normalizeGlbMaterials(
           lowerName.includes('cloth') ||
           lowerName.includes('fabric') ||
           lowerName.includes('leaf') ||
-          lowerName.includes('tarp')
+          lowerName.includes('tarp') ||
+          lowerName.includes('fourrure') ||
+          lowerName.includes('fur') ||
+          lowerName.includes('hair') ||
+          lowerName.includes('sheet')
         ) {
           clone.side = THREE.DoubleSide;
         }
@@ -2068,7 +2072,10 @@ export async function createGlbCharacterRigInstance(
     centerShiftZ = -rawCenter.z * normScale;
   }
 
-  const blobShadowRadius = THREE.MathUtils.clamp(targetBaseHeight * 0.3, 0.24, 0.56);
+  const isBanthaSlot = opts?.slot === 'bantha';
+  const blobShadowRadius = isBanthaSlot
+    ? 1.0
+    : THREE.MathUtils.clamp(targetBaseHeight * 0.3, 0.24, 0.56);
   const blobShadow = createBlobShadow(blobShadowTex, blobShadowRadius);
   group.add(blobShadow);
 
@@ -2284,7 +2291,12 @@ export async function createGlbCharacterRigInstance(
       centerShiftZ * (cfg.scale || 1)
     );
     innerRoot.rotation.y = THREE.MathUtils.degToRad(cfg.yawOffsetDeg || 0);
-    blobShadow.scale.setScalar(Math.max(0.5, cfg.scale || 1));
+    const shadowScale = Math.max(0.5, cfg.scale || 1);
+    if (isBanthaSlot) {
+      blobShadow.scale.set(1.55 * shadowScale, 1, 2.75 * shadowScale);
+    } else {
+      blobShadow.scale.setScalar(shadowScale);
+    }
     defaultMuzzlePoint.position.set(
       0.26 * (cfg.scale || 1),
       targetBaseHeight * 0.72 * (cfg.scale || 1) + (cfg.yOffset || 0),
@@ -2608,11 +2620,16 @@ export async function createGlbCharacterRigInstance(
       if (!clip && role === 'idle' && primaryFallbackClip) {
         clip = primaryFallbackClip;
       }
-      if (!clip && isDroidSlot && (role === 'walk' || role === 'run') && primaryFallbackClip) {
+      if (!clip && (isDroidSlot || isBanthaSlot) && (role === 'walk' || role === 'run') && primaryFallbackClip) {
         clip = primaryFallbackClip;
       }
       if (clip) {
-        syncResolved[role] = isDroidSlot || !bones.hips ? sanitizeDroidInPlaceClip(clip) : clip;
+        syncResolved[role] =
+          isBanthaSlot
+            ? clip
+            : isDroidSlot || !bones.hips
+            ? sanitizeDroidInPlaceClip(clip)
+            : clip;
       }
     }
 
@@ -2801,8 +2818,11 @@ export async function createGlbCharacterRigInstance(
           }
           activeRole = desired;
         }
-        const speedScale =
-          desired === 'walk' || desired === 'walk_left' || desired === 'walk_right'
+        const speedScale = isBanthaSlot
+          ? speed > 0.12
+            ? THREE.MathUtils.clamp(speed / 1.9, 0.55, 1.3)
+            : 0.08
+          : desired === 'walk' || desired === 'walk_left' || desired === 'walk_right'
             ? THREE.MathUtils.clamp(speed / 2.2, 0.75, combatActive && sprinting ? 1.85 : 1.55)
             : desired === 'walk_back'
             ? THREE.MathUtils.clamp(speed / 2.8, 0.75, combatActive && sprinting ? 1.75 : 1.45)
@@ -2823,7 +2843,7 @@ export async function createGlbCharacterRigInstance(
         mixer.update(dt);
 
         // When holding Idle without a dedicated Walk/Run clip, blend procedural leg stride underneath
-        if (desired === 'idle' && moveBlend > 0.01) {
+        if (!isBanthaSlot && desired === 'idle' && moveBlend > 0.01) {
           const blendLeg = (bone: THREE.Object3D | undefined, pitch: number) => {
             if (!bone) return;
             const frame = boneFrames.get(bone);

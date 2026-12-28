@@ -28,6 +28,7 @@ export const DEFAULT_CANTINA_GLB_ASSET_ID = 'model_mos_eisley_cantina_star_wars'
 export const DEFAULT_CANTINA_PLACEMENT_ID = 'place_default_mos_eisley_cantina';
 export const DEFAULT_MOUSE_DROID_GLB_ASSET_ID = 'model_imperial_msemouse_droid';
 export const DEFAULT_GONK_DROID_GLB_ASSET_ID = 'model_rustbucket_desert_gonk_droid';
+export const DEFAULT_BANTHA_GLB_ASSET_ID = 'model_star_wars_bantha_walk';
 
 /**
  * Permanent default Stormtrooper .glb URL used on first launch, fresh APK installs,
@@ -120,6 +121,7 @@ export type GlbCharacterSlot =
   | 'r2d2'
   | 'mouse_droid'
   | 'gonk_droid'
+  | 'bantha'
   | 'npc_bounty_hunter'
   | 'npc_merchant'
   | 'npc_dockworker'
@@ -132,6 +134,7 @@ export const GLB_CHARACTER_SLOT_LABELS: Record<GlbCharacterSlot, string> = {
   r2d2: 'R2-D2 / Astromech',
   mouse_droid: 'MSE-6 Mouse Droids',
   gonk_droid: 'GNK Power (Gonk) Droids',
+  bantha: 'Bantha (Jundland Caravans)',
   npc_bounty_hunter: 'Bounty Hunter NPCs',
   npc_merchant: 'Merchant NPCs',
   npc_dockworker: 'Dockworker NPCs',
@@ -428,6 +431,21 @@ export const DEFAULT_BUNDLED_MANIFEST: PermanentModelsPayload = {
       boneNames: [],
       clipNames: [],
     },
+    {
+      id: DEFAULT_BANTHA_GLB_ASSET_ID,
+      name: 'Tatooine Bantha',
+      category: 'character',
+      format: 'glb',
+      source: 'bundled',
+      url: './models/star_wars_bantha_walk.glb',
+      filename: 'star_wars_bantha_walk.glb',
+      sizeBytes: 14708732,
+      addedAt: 1798421167989,
+      triangles: 71776,
+      dimensions: [0.85, 1.32, 2.7],
+      boneNames: [],
+      clipNames: ['Bantha_Walk'],
+    },
   ],
   slots: {
     player: {
@@ -469,6 +487,17 @@ export const DEFAULT_BUNDLED_MANIFEST: PermanentModelsPayload = {
       yOffset: 0,
       yawOffsetDeg: 0,
       clipMap: {},
+    },
+    bantha: {
+      assetId: DEFAULT_BANTHA_GLB_ASSET_ID,
+      scale: 1,
+      yOffset: 0,
+      yawOffsetDeg: -35,
+      clipMap: {
+        idle: 'Bantha_Walk',
+        walk: 'Bantha_Walk',
+        run: 'Bantha_Walk',
+      },
     },
   },
   placements: [
@@ -826,10 +855,12 @@ export function loadGlbManifest(): GlbManifest {
   const playerSlot = DEFAULT_BUNDLED_MANIFEST.slots.player;
   const mouseSlot = DEFAULT_BUNDLED_MANIFEST.slots.mouse_droid;
   const gonkSlot = DEFAULT_BUNDLED_MANIFEST.slots.gonk_droid;
+  const banthaSlot = DEFAULT_BUNDLED_MANIFEST.slots.bantha;
   const slots: Partial<Record<GlbCharacterSlot, GlbSlotAssignment>> = {};
   if (playerSlot) slots.player = { ...playerSlot, clipMap: { ...playerSlot.clipMap } };
   if (mouseSlot) slots.mouse_droid = { ...mouseSlot, clipMap: { ...mouseSlot.clipMap } };
   if (gonkSlot) slots.gonk_droid = { ...gonkSlot, clipMap: { ...gonkSlot.clipMap } };
+  if (banthaSlot) slots.bantha = { ...banthaSlot, clipMap: { ...banthaSlot.clipMap } };
   return {
     slots,
     placements: DEFAULT_BUNDLED_MANIFEST.placements.map((p) => ({ ...p })),

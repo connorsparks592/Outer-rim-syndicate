@@ -182,6 +182,27 @@
       ],
       "boneNames": [],
       "clipNames": []
+    },
+    {
+      "id": "model_star_wars_bantha_walk",
+      "name": "Tatooine Bantha",
+      "category": "character",
+      "format": "glb",
+      "source": "bundled",
+      "url": "./models/star_wars_bantha_walk.glb",
+      "filename": "star_wars_bantha_walk.glb",
+      "sizeBytes": 14708732,
+      "addedAt": 1798421167989,
+      "triangles": 71776,
+      "dimensions": [
+        0.85,
+        1.32,
+        2.7
+      ],
+      "boneNames": [],
+      "clipNames": [
+        "Bantha_Walk"
+      ]
     }
   ],
   "slots": {
@@ -231,6 +252,17 @@
       "yOffset": 0,
       "yawOffsetDeg": 0,
       "clipMap": {}
+    },
+    "bantha": {
+      "assetId": "model_star_wars_bantha_walk",
+      "scale": 1,
+      "yOffset": 0,
+      "yawOffsetDeg": -35,
+      "clipMap": {
+        "idle": "Bantha_Walk",
+        "walk": "Bantha_Walk",
+        "run": "Bantha_Walk"
+      }
     }
   },
   "placements": [

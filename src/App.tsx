@@ -101,6 +101,7 @@ import {
   type AmbientVoiceEmitter,
   type AmbientVoiceKind,
 } from './game/aliensAndDroids';
+import { createBanthaCaravanController } from './game/banthaCaravans';
 import {
   buildBalustradeRun,
   buildStoneStaircase,
@@ -4099,6 +4100,7 @@ export default function App() {
           'r2d2',
           'mouse_droid',
           'gonk_droid',
+          'bantha',
           'npc_bounty_hunter',
           'npc_merchant',
           'npc_dockworker',
@@ -6772,6 +6774,7 @@ export default function App() {
     let syncR2d2DroidsImpl: (cfg: GlbSlotAssignment | null) => Promise<void> = async () => {};
     let syncMouseDroidsImpl: (cfg: GlbSlotAssignment | null) => Promise<void> = async () => {};
     let syncGonkDroidsImpl: (cfg: GlbSlotAssignment | null) => Promise<void> = async () => {};
+    let syncBanthasImpl: (cfg: GlbSlotAssignment | null) => Promise<void> = async () => {};
 
     const syncGlbNpcRoleImpl = async (slot: GlbCharacterSlot, cfg: GlbSlotAssignment | null) => {
       if (slot === 'r2d2') {
@@ -6784,6 +6787,10 @@ export default function App() {
       }
       if (slot === 'gonk_droid') {
         await syncGonkDroidsImpl(cfg);
+        return;
+      }
+      if (slot === 'bantha') {
+        await syncBanthasImpl(cfg);
         return;
       }
       const reqId = (glbNpcReqSeq[slot] ?? 0) + 1;
@@ -7338,6 +7345,9 @@ export default function App() {
     localSwoopRig.group.visible = false;
     jundlandGroup.add(localSwoopRig.group);
 
+    // Single-file Bantha caravans roaming the Jundland Wastes
+    const banthaCaravans = createBanthaCaravanController(jundlandGroup);
+
     const jundlandExclude = new Set<THREE.Object3D>([
       jundlandData.shipmentBeacon,
       jundlandData.jabbaDoorRig.doorPivot,
@@ -7351,6 +7361,7 @@ export default function App() {
       bossTelegraphRing.group,
       localLandspeederRig.group,
       localSwoopRig.group,
+      banthaCaravans.rootGroup,
     ]);
     jundlandData.vaporatorVanes.forEach((v) => jundlandExclude.add(v));
     jundlandData.crates.forEach((c) => jundlandExclude.add(c.mesh));
@@ -8912,6 +8923,10 @@ export default function App() {
         root.add(inst.group);
         customGonkDroidRigs.set(root, { zone, assetId: cfg.assetId, inst });
       }
+    };
+
+    syncBanthasImpl = async (cfg: GlbSlotAssignment | null) => {
+      await banthaCaravans.syncModel(cfg, tex.blobShadow);
     };
 
     const syncRemoteCompanion = (entry: RemoteActorEntry, cfg: CompanionDroidConfig | null | undefined) => {
@@ -14222,6 +14237,9 @@ export default function App() {
           g.position.y = Math.abs(waddle) * 0.028;
         }
       }
+      if (game.zone === 'jundland' && !game.paused) {
+        banthaCaravans.update(dt, elapsed, game.px, game.pz);
+      }
       for (const a of zoneAliens[game.zone]) {
         if (game.zone === 'spaceport') {
           const da = Math.hypot(a.group.position.x - game.px, a.group.position.z - game.pz);
@@ -14501,6 +14519,7 @@ export default function App() {
             getJundlandHeight,
             checkVehicleColliders
           );
+          banthaCaravans.resolvePlayerCollision(vs, 1.35);
           if (game.hasBoostUpgrade && vs.isBoosting && vs.boostEnergy < prevBoost) {
             vs.boostEnergy = Math.min(1, vs.boostEnergy + (prevBoost - vs.boostEnergy) * 0.2);
           }
@@ -14674,6 +14693,13 @@ export default function App() {
             }
           }
 
+          if (game.zone === 'jundland') {
+            const banthaPush = { x: game.px, z: game.pz };
+            if (banthaCaravans.resolvePlayerCollision(banthaPush, 0.5)) {
+              game.px = banthaPush.x;
+              game.pz = banthaPush.z;
+            }
+          }
           game.py = getGroundHeight(game.zone, game.px, game.pz, game.py);
         }
 
@@ -18206,6 +18232,7 @@ export default function App() {
         entry.inst.dispose();
       });
       customGonkDroidRigs.clear();
+      banthaCaravans.dispose();
       if (localCompanionRig?.customGlbInst) {
         localCompanionRig.group.remove(localCompanionRig.customGlbInst.group);
         localCompanionRig.customGlbInst.dispose();

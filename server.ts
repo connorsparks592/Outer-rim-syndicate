@@ -478,7 +478,9 @@ async function startServer() {
         file === 'imperial_msemouse_droid.glb' || /mouse[\s_-]*droid|msemouse/i.test(baseName);
       const isDefaultGonkDroid =
         file === 'rustbucket_desert_gonk_droid.glb' || /gonk[\s_-]*droid/i.test(baseName);
-      const isCharName = /trooper|character|rigged|player|npc|droid|r2[\s_-]*d2|astromech/i.test(baseName);
+      const isDefaultBantha =
+        file === 'star_wars_bantha_walk.glb' || /bantha/i.test(baseName);
+      const isCharName = /trooper|character|rigged|player|npc|droid|r2[\s_-]*d2|astromech|bantha/i.test(baseName);
       const isPropName = /blaster|weapon|speeder|crate|barrel|prop|lamp/i.test(baseName);
       const isBuildingName = /cantina|palace|building|bldg|house|compound|interior|arena|spaceport/i.test(baseName);
       const assetId = isDefaultTrooper
@@ -491,6 +493,8 @@ async function startServer() {
         ? 'model_imperial_msemouse_droid'
         : isDefaultGonkDroid
         ? 'model_rustbucket_desert_gonk_droid'
+        : isDefaultBantha
+        ? 'model_star_wars_bantha_walk'
         : `model_${baseName}`;
       const discoveredTextures = collectCompanionTexturesForAsset(file, assetId);
       assets.push({
@@ -505,12 +509,14 @@ async function startServer() {
           ? 'Imperial MSE-6 Mouse Droid'
           : isDefaultGonkDroid
           ? 'Rustbucket Desert Gonk Droid'
+          : isDefaultBantha
+          ? 'Tatooine Bantha'
           : baseName.replace(/[_-]+/g, ' '),
         category: isDefaultTrooper
           ? 'character'
           : isDefaultBlaster
           ? 'prop'
-          : isDefaultR2d2 || isDefaultMouseDroid || isDefaultGonkDroid || isCharName
+          : isDefaultR2d2 || isDefaultMouseDroid || isDefaultGonkDroid || isDefaultBantha || isCharName
           ? 'character'
           : isPropName
           ? 'prop'
@@ -534,6 +540,8 @@ async function startServer() {
           ? 3102
           : isDefaultGonkDroid
           ? 11348
+          : isDefaultBantha
+          ? 71776
           : 0,
         dimensions: isDefaultTrooper
           ? [1.25, 1.82, 0.41]
@@ -543,9 +551,15 @@ async function startServer() {
           ? [0.16, 0.32, 0.32]
           : isDefaultGonkDroid
           ? [0.7, 2.0, 0.93]
+          : isDefaultBantha
+          ? [0.85, 1.32, 2.7]
           : [1, 1, 1],
         boneNames: [],
-        clipNames: isDefaultTrooper ? Object.values(DEFAULT_STORMTROOPER_CLIP_MAP) : [],
+        clipNames: isDefaultTrooper
+          ? Object.values(DEFAULT_STORMTROOPER_CLIP_MAP)
+          : isDefaultBantha
+          ? ['Bantha_Walk']
+          : [],
       });
       if (isDefaultTrooper && !nextSlots.player) {
         nextSlots.player = {
@@ -578,6 +592,18 @@ async function startServer() {
           yOffset: 0,
           yawOffsetDeg: 0,
           clipMap: {},
+        };
+      } else if (isDefaultBantha && !nextSlots.bantha) {
+        nextSlots.bantha = {
+          assetId,
+          scale: 1,
+          yOffset: 0,
+          yawOffsetDeg: -35,
+          clipMap: {
+            idle: 'Bantha_Walk',
+            walk: 'Bantha_Walk',
+            run: 'Bantha_Walk',
+          },
         };
       }
       dirty = true;
