@@ -4106,6 +4106,7 @@ export default function App() {
           'gonk_droid',
           'bantha',
           'npc_sullustan',
+          'npc_female',
           'npc_bounty_hunter',
           'npc_merchant',
           'npc_dockworker',
@@ -4145,7 +4146,7 @@ export default function App() {
 
   const handleResetCharacterToDefault = useCallback(async () => {
     setGlbError(null);
-    setGlbUploadStatus('Resetting character to permanent default Stormtrooper...');
+    setGlbUploadStatus('Resetting character to permanent default Battlefront 3 X2...');
     try {
       await clearSavedCharacterGlb();
       revokeSlotObjectUrl(ACTIVE_CHARACTER_IDB_SLOT);
@@ -4167,7 +4168,7 @@ export default function App() {
       const nextManifest: GlbManifest = { ...cur, slots: nextSlots };
       commitGlbManifest(nextManifest);
       engineBridgeRef.current.syncGlbPlayer?.(defaultSlot, { forceReload: true });
-      setGlbUploadStatus('Reset to default Stormtrooper.');
+      setGlbUploadStatus('Reset to default Battlefront 3 X2.');
     } catch (err) {
       setGlbUploadStatus(null);
       setGlbError(err instanceof Error ? err.message : 'Failed to reset default character.');
@@ -5792,6 +5793,34 @@ export default function App() {
         role: 'guard',
       });
     }
+    // Roaming Female Rebel Scout (Jyn Erso) inside Chalmun's Cantina
+    {
+      const jynCantina = buildCitizenNPC(tex, 'lady_olive');
+      const wps: [number, number][] = [
+        [2.6, 8.6],
+        [4.8, 3.2],
+        [4.8, -6.2],
+        [2.4, -9.0],
+        [2.6, 2.2],
+      ];
+      jynCantina.group.position.set(wps[0][0], 0, wps[0][1]);
+      cantinaGroup.add(jynCantina.group);
+      cantinaCitizens.push({
+        ...jynCantina,
+        homeX: wps[0][0],
+        homeZ: wps[0][1],
+        patrolRadius: 0,
+        angle: 0,
+        speed: 1.24,
+        hasParasol: false,
+        waypoints: wps,
+        wpIndex: 1,
+        pauseTimer: 1.1,
+        idlePhase: 0.4,
+        stridePhase: 0,
+        role: 'female',
+      });
+    }
 
     // ------------------------------------------------------------------------
     // BUILD ZONE 2: MOS EISLEY MULTI-SECTOR SPACEPORT CITY & OUTER RIM DUNES
@@ -6316,6 +6345,49 @@ export default function App() {
           stridePhase: mIdx * 1.4,
           role: 'guard',
         });
+      });
+    });
+
+    // Roaming Female Rebel Scouts (Jyn Erso) across Mos Eisley Plaza & South Promenade
+    const mosEisleyFemaleRoutes: Array<{ speed: number; waypoints: [number, number][] }> = [
+      {
+        speed: 1.38,
+        waypoints: [
+          [-5.6, 7.6],
+          [5.8, 7.6],
+          [6.8, -6.4],
+          [-5.8, -6.4],
+        ],
+      },
+      {
+        speed: 1.32,
+        waypoints: [
+          [-6.4, 33.4],
+          [6.4, 33.4],
+          [6.4, 48.2],
+          [-6.4, 48.2],
+        ],
+      },
+    ];
+    mosEisleyFemaleRoutes.forEach((route, idx) => {
+      const c = buildCitizenNPC(tex, 'lady_olive');
+      const start = route.waypoints[0];
+      c.group.position.set(start[0], 0, start[1]);
+      spaceportGroup.add(c.group);
+      spaceCitizens.push({
+        ...c,
+        homeX: start[0],
+        homeZ: start[1],
+        patrolRadius: 0,
+        angle: 0,
+        speed: route.speed,
+        hasParasol: false,
+        waypoints: route.waypoints,
+        wpIndex: 1,
+        pauseTimer: 0.9 + idx * 0.6,
+        idlePhase: idx * 2.1,
+        stridePhase: idx * 1.6,
+        role: 'female',
       });
     });
 
@@ -6878,6 +6950,8 @@ export default function App() {
       switch (c.role) {
         case 'sullustan':
           return 'npc_sullustan';
+        case 'female':
+          return 'npc_female';
         case 'bounty_hunter':
           return 'npc_bounty_hunter';
         case 'merchant':
@@ -7007,7 +7081,11 @@ export default function App() {
           continue;
         }
         const targetNpcHeight =
-          slot === 'npc_sullustan' ? 1.68 : slot === 'npc_guard' ? 1.78 : 1.76;
+          slot === 'npc_sullustan' || slot === 'npc_female'
+            ? 1.68
+            : slot === 'npc_guard'
+            ? 1.78
+            : 1.76;
         const [inst, blaster] = await Promise.all([
           createGlbCharacterRigInstance(cfg.assetId, cfg, tex.blobShadow, targetNpcHeight, { slot }),
           slot === 'npc_guard' ? loadE11BlasterInstance(undefined, 0.62) : Promise.resolve(null),
@@ -7561,6 +7639,34 @@ export default function App() {
       });
       casinoData.citizenBaseY.push(0);
     }
+    // Roaming Female Scout (Jyn Erso) strolling the Krayt's Luck Casino floor
+    {
+      const jynCasino = buildCitizenNPC(tex, 'lady_olive');
+      const wps: [number, number][] = [
+        [5.8, 3.8],
+        [-5.8, 3.8],
+        [-5.8, -5.8],
+        [5.8, -5.8],
+      ];
+      jynCasino.group.position.set(wps[0][0], 0, wps[0][1]);
+      casinoGroup.add(jynCasino.group);
+      casinoData.citizens.push({
+        ...jynCasino,
+        homeX: wps[0][0],
+        homeZ: wps[0][1],
+        patrolRadius: 0,
+        angle: 0,
+        speed: 1.28,
+        hasParasol: false,
+        waypoints: wps,
+        wpIndex: 1,
+        pauseTimer: 1.2,
+        idlePhase: 0.7,
+        stridePhase: 0,
+        role: 'female',
+      });
+      casinoData.citizenBaseY.push(0);
+    }
 
     // Mos Espa Grand Arena lobby droids, aliens, walking Sullustan & Stormtrooper security patrol
     addDroid('mos_espa', 'astromech_blue', 4.4, 76.5, -1.2, 'astromech', undefined, {
@@ -7601,6 +7707,33 @@ export default function App() {
         idlePhase: 2.1,
         stridePhase: 0,
         role: 'sullustan',
+      });
+    }
+    // Roaming Female Scout (Jyn Erso) in Mos Espa Grand Arena lobby
+    {
+      const jynArena = buildCitizenNPC(tex, 'lady_olive');
+      const wps: [number, number][] = [
+        [6.4, 75.0],
+        [-6.4, 75.0],
+        [-6.4, 82.0],
+        [6.4, 82.0],
+      ];
+      jynArena.group.position.set(wps[0][0], 0, wps[0][1]);
+      mosEspaGroup.add(jynArena.group);
+      mosEspaData.citizens.push({
+        ...jynArena,
+        homeX: wps[0][0],
+        homeZ: wps[0][1],
+        patrolRadius: 0,
+        angle: 0,
+        speed: 1.32,
+        hasParasol: false,
+        waypoints: wps,
+        wpIndex: 1,
+        pauseTimer: 1.0,
+        idlePhase: 1.2,
+        stridePhase: 0,
+        role: 'female',
       });
     }
     // 2-Trooper Imperial Security Patrol sweeping Mos Espa Grand Arena Plaza

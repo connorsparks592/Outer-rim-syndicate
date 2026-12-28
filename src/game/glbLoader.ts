@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
@@ -8,6 +9,7 @@ import {
   ACTIVE_CHARACTER_IDB_SLOT,
   DEFAULT_CANTINA_GLB_ASSET_ID,
   DEFAULT_PLAYER_GLB_ASSET_ID,
+  DEFAULT_STORMTROOPER_GLB_ASSET_ID,
   getGlbAssetCompanionTextures,
   getGlbAssetUrl,
   INDEXEDDB_PLAYER_ASSET_ID,
@@ -19,8 +21,9 @@ import {
   PERMANENT_DEFAULT_CANTINA_FALLBACK_URLS,
   PERMANENT_DEFAULT_MOS_EISLEY_PACK_FALLBACK_URLS,
   PERMANENT_DEFAULT_MOS_EISLEY_PACK_URL,
+  PERMANENT_DEFAULT_PLAYER_FALLBACK_URLS,
+  PERMANENT_DEFAULT_PLAYER_URL,
   PERMANENT_DEFAULT_STORMTROOPER_FALLBACK_URLS,
-  PERMANENT_DEFAULT_STORMTROOPER_URL,
   resolveModelUrl,
   type GlbCharacterSlot,
   type GlbClipRole,
@@ -222,6 +225,45 @@ loader.register((parser) => {
     },
   };
 });
+// Restore legacy KHR_materials_pbrSpecularGlossiness diffuse maps & glossiness (used by Sketchfab Battlefront exports)
+loader.register((parser) => ({
+  name: 'KHR_materials_pbrSpecularGlossiness',
+  extendMaterialParams(materialIndex: number, materialParams: Record<string, unknown>) {
+    const json = parser.json as {
+      materials?: Array<{
+        extensions?: {
+          KHR_materials_pbrSpecularGlossiness?: {
+            diffuseFactor?: number[];
+            diffuseTexture?: { index: number; texCoord?: number };
+            specularFactor?: number[];
+            glossinessFactor?: number;
+          };
+        };
+      }>;
+    };
+    const matDef = json.materials?.[materialIndex];
+    const ext = matDef?.extensions?.KHR_materials_pbrSpecularGlossiness;
+    if (!ext) return Promise.resolve();
+
+    const pending: Array<Promise<unknown>> = [];
+    if (Array.isArray(ext.diffuseFactor)) {
+      materialParams.color = new THREE.Color().fromArray(ext.diffuseFactor);
+      if (ext.diffuseFactor.length >= 4 && ext.diffuseFactor[3] < 1) {
+        materialParams.opacity = ext.diffuseFactor[3];
+      }
+    }
+    const gloss = typeof ext.glossinessFactor === 'number' ? ext.glossinessFactor : 0.45;
+    materialParams.metalness = 0.14;
+    materialParams.roughness = THREE.MathUtils.clamp(1 - gloss * 0.42, 0.52, 0.92);
+
+    if (ext.diffuseTexture && typeof ext.diffuseTexture.index === 'number') {
+      pending.push(
+        parser.assignTexture(materialParams, 'map', ext.diffuseTexture, THREE.SRGBColorSpace)
+      );
+    }
+    return Promise.all(pending).then(() => undefined);
+  },
+}));
 
 const TINY_WHITE_PNG_DATA_URI =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -635,16 +677,19 @@ export async function loadCachedGltf(
       if (!bundle) {
         const primaryUrl =
           assetId === INDEXEDDB_PLAYER_ASSET_ID
-            ? PERMANENT_DEFAULT_STORMTROOPER_URL
+            ? PERMANENT_DEFAULT_PLAYER_URL
             : await getGlbAssetUrl(assetId);
-        const isDefaultStormtrooper =
-          isPlayerSlot || assetId === DEFAULT_PLAYER_GLB_ASSET_ID;
+        const isDefaultPlayerAsset =
+          assetId === DEFAULT_PLAYER_GLB_ASSET_ID ||
+          assetId === INDEXEDDB_PLAYER_ASSET_ID;
+        const isDefaultStormtrooperAsset = assetId === DEFAULT_STORMTROOPER_GLB_ASSET_ID;
         const isDefaultCantina = assetId === DEFAULT_CANTINA_GLB_ASSET_ID;
         const candidateUrls = Array.from(
           new Set(
             [
               primaryUrl,
-              ...(isDefaultStormtrooper ? PERMANENT_DEFAULT_STORMTROOPER_FALLBACK_URLS : []),
+              ...(isDefaultPlayerAsset ? PERMANENT_DEFAULT_PLAYER_FALLBACK_URLS : []),
+              ...(isDefaultStormtrooperAsset ? PERMANENT_DEFAULT_STORMTROOPER_FALLBACK_URLS : []),
               ...(isDefaultCantina ? PERMANENT_DEFAULT_CANTINA_FALLBACK_URLS : []),
             ].filter((u): u is string => Boolean(u && typeof u === 'string'))
           )
@@ -679,10 +724,8 @@ export async function loadCachedGltf(
 
       const hasUe4PelvisBone = Boolean(bundle.scene.getObjectByName('pelvis_01'));
       const attachBakedTrooperClips =
-        (bundle.animations.length === 0 && hasUe4PelvisBone) ||
-        (!loadedFromIndexedDb &&
-          (assetId === DEFAULT_PLAYER_GLB_ASSET_ID ||
-            (isPlayerSlot && assetId === INDEXEDDB_PLAYER_ASSET_ID)));
+        hasUe4PelvisBone ||
+        (!loadedFromIndexedDb && assetId === DEFAULT_STORMTROOPER_GLB_ASSET_ID);
       if (attachBakedTrooperClips) {
         const existingNames = new Set(bundle.animations.map((c) => c.name));
         for (const bakedClip of createAllBakedStormtrooperClips()) {
@@ -692,6 +735,7 @@ export async function loadCachedGltf(
         }
       }
       repairOutlierSkinnedSubmeshes(bundle.scene);
+      autoSkinSegmentedHumanoidRig(bundle.scene);
       bundle.loadedFromIndexedDb = loadedFromIndexedDb;
       return bundle;
     } catch (err) {
@@ -1102,6 +1146,320 @@ function repairOutlierSkinnedSubmeshes(root: THREE.Object3D): void {
 }
 
 /**
+ * Converts unskinned segmented humanoid exports (such as Battlefront 3 X2, where
+ * Sketchfab exported the full bone node hierarchy alongside separate head/torso/pelvis/arm/leg
+ * meshes without a glTF skin block) into real THREE.Bone + THREE.SkinnedMesh rigs so
+ * retargeted animations and SkeletonUtils.clone work seamlessly.
+ */
+export function autoSkinSegmentedHumanoidRig(root: THREE.Object3D): boolean {
+  let skinnedCount = 0;
+  const regularMeshes: THREE.Mesh[] = [];
+  root.traverse((obj) => {
+    if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+      skinnedCount += 1;
+    } else if ((obj as THREE.Mesh).isMesh) {
+      regularMeshes.push(obj as THREE.Mesh);
+    }
+  });
+  if (skinnedCount > 0 || regularMeshes.length < 3) return false;
+
+  const detected = detectRetargetBones(root);
+  if (
+    !detected.hips ||
+    !detected.head ||
+    !detected.leftLeg ||
+    !detected.rightLeg ||
+    !detected.leftArm ||
+    !detected.rightArm
+  ) {
+    return false;
+  }
+
+  // Locate lowest common ancestor of hips, leftLeg, and rightLeg (e.g. `base`)
+  const ancestorChain = (node: THREE.Object3D): THREE.Object3D[] => {
+    const out: THREE.Object3D[] = [];
+    let cur: THREE.Object3D | null = node;
+    while (cur) {
+      out.unshift(cur);
+      cur = cur.parent;
+    }
+    return out;
+  };
+  const cHips = ancestorChain(detected.hips);
+  const cLLeg = ancestorChain(detected.leftLeg);
+  const cRLeg = ancestorChain(detected.rightLeg);
+  let skelRoot: THREE.Object3D = detected.hips;
+  const minLen = Math.min(cHips.length, cLLeg.length, cRLeg.length);
+  for (let i = 0; i < minLen; i++) {
+    if (cHips[i] === cLLeg[i] && cHips[i] === cRLeg[i]) {
+      skelRoot = cHips[i];
+    } else {
+      break;
+    }
+  }
+  if (skelRoot === root) skelRoot = detected.hips;
+
+  // Convert skeleton subtree Object3D nodes into real THREE.Bone instances so SkeletonUtils.clone rebinds them
+  const boneMap = new Map<THREE.Object3D, THREE.Bone>();
+  const allBones: THREE.Bone[] = [];
+  const convertToBone = (src: THREE.Object3D): THREE.Bone => {
+    const bone = new THREE.Bone();
+    bone.name = src.name;
+    bone.position.copy(src.position);
+    bone.quaternion.copy(src.quaternion);
+    bone.scale.copy(src.scale);
+    bone.userData = { ...src.userData };
+    boneMap.set(src, bone);
+    allBones.push(bone);
+    for (const child of [...src.children]) {
+      if ((child as THREE.Mesh).isMesh) {
+        bone.add(child);
+      } else {
+        bone.add(convertToBone(child));
+      }
+    }
+    return bone;
+  };
+
+  const skelParent = skelRoot.parent;
+  if (!skelParent) return false;
+  const boneRoot = convertToBone(skelRoot);
+  skelParent.remove(skelRoot);
+  skelParent.add(boneRoot);
+  root.updateMatrixWorld(true);
+
+  const bRole = detectRetargetBones(root);
+  const isAncestor = (anc: THREE.Object3D, node: THREE.Object3D): boolean => {
+    let cur: THREE.Object3D | null = node.parent;
+    while (cur) {
+      if (cur === anc) return true;
+      cur = cur.parent;
+    }
+    return false;
+  };
+
+  // Ensure hips drives both legs (e.g. X2 exports lupperleg/rupperleg as siblings of hips under base)
+  if (bRole.hips) {
+    if (bRole.leftLeg && !isAncestor(bRole.hips, bRole.leftLeg)) {
+      bRole.hips.attach(bRole.leftLeg);
+    }
+    if (bRole.rightLeg && !isAncestor(bRole.hips, bRole.rightLeg)) {
+      bRole.hips.attach(bRole.rightLeg);
+    }
+  }
+  root.updateMatrixWorld(true);
+
+  const skeleton = new THREE.Skeleton(allBones);
+  skeleton.calculateInverses();
+
+  const boneIdxByObj = new Map<THREE.Object3D, number>();
+  const boneWorldPos = new Map<THREE.Object3D, THREE.Vector3>();
+  allBones.forEach((b, idx) => {
+    boneIdxByObj.set(b, idx);
+    const wp = new THREE.Vector3();
+    b.getWorldPosition(wp);
+    boneWorldPos.set(b, wp);
+  });
+
+  type BoneSeg = { boneA: number; boneB: number; pA: THREE.Vector3; pB: THREE.Vector3 };
+  const makeSegs = (chain: Array<THREE.Object3D | undefined>, extendEnd = true): BoneSeg[] => {
+    const valid = chain.filter((b): b is THREE.Object3D => Boolean(b && boneIdxByObj.has(b)));
+    const segs: BoneSeg[] = [];
+    for (let i = 0; i < valid.length - 1; i++) {
+      const a = valid[i];
+      const b = valid[i + 1];
+      segs.push({
+        boneA: boneIdxByObj.get(a)!,
+        boneB: boneIdxByObj.get(b)!,
+        pA: boneWorldPos.get(a)!.clone(),
+        pB: boneWorldPos.get(b)!.clone(),
+      });
+    }
+    if (extendEnd && valid.length >= 2) {
+      const prev = valid[valid.length - 2];
+      const last = valid[valid.length - 1];
+      const pPrev = boneWorldPos.get(prev)!;
+      const pLast = boneWorldPos.get(last)!;
+      const dir = pLast.clone().sub(pPrev);
+      if (dir.lengthSq() > 1e-6) {
+        segs.push({
+          boneA: boneIdxByObj.get(last)!,
+          boneB: boneIdxByObj.get(last)!,
+          pA: pLast.clone(),
+          pB: pLast.clone().addScaledVector(dir, 0.75),
+        });
+      }
+    } else if (valid.length === 1) {
+      const only = valid[0];
+      const p = boneWorldPos.get(only)!;
+      segs.push({
+        boneA: boneIdxByObj.get(only)!,
+        boneB: boneIdxByObj.get(only)!,
+        pA: p.clone(),
+        pB: p.clone().add(new THREE.Vector3(0, 0.2, 0)),
+      });
+    }
+    return segs;
+  };
+
+  const spineBone = bRole.spine ?? bRole.spine1 ?? bRole.spine2 ?? bRole.hips;
+  const segGroups = {
+    head: makeSegs([bRole.neck, bRole.head], true),
+    torso: makeSegs([bRole.hips, spineBone, bRole.neck], false),
+    pelvis: makeSegs([bRole.hips, spineBone], false),
+    leftArm: makeSegs([bRole.leftClavicle, bRole.leftArm, bRole.leftForearm, bRole.leftHand, bRole.leftMiddle], true),
+    rightArm: makeSegs([bRole.rightClavicle, bRole.rightArm, bRole.rightForearm, bRole.rightHand, bRole.rightMiddle], true),
+    leftLeg: makeSegs([bRole.leftLeg, bRole.leftShin, bRole.leftFoot, bRole.leftToe], true),
+    rightLeg: makeSegs([bRole.rightLeg, bRole.rightShin, bRole.rightFoot, bRole.rightToe], true),
+  };
+
+  const hipsPos = boneWorldPos.get(bRole.hips!)!;
+  const neckPos = boneWorldPos.get(bRole.neck ?? bRole.head!)!;
+  const lLegPos = boneWorldPos.get(bRole.leftLeg!)!;
+  const rLegPos = boneWorldPos.get(bRole.rightLeg!)!;
+  const sideSign = lLegPos.x >= rLegPos.x ? 1 : -1;
+  const bodySpanY = Math.max(0.1, neckPos.y - hipsPos.y);
+
+  const classifyMeshSegs = (mesh: THREE.Mesh): { segs: BoneSeg[]; rigidBone?: number } => {
+    const box = new THREE.Box3().setFromObject(mesh);
+    const ctr = new THREE.Vector3();
+    box.getCenter(ctr);
+    const leftSideOffset = (ctr.x - hipsPos.x) * sideSign;
+    const shoulderSpread = Math.abs(boneWorldPos.get(bRole.leftArm!)!.x - hipsPos.x);
+    const hipSpread = Math.abs(lLegPos.x - hipsPos.x);
+
+    if (box.min.y >= neckPos.y - bodySpanY * 0.12) {
+      return { segs: segGroups.head, rigidBone: boneIdxByObj.get(bRole.head!) };
+    }
+    if (ctr.y < hipsPos.y - bodySpanY * 0.25) {
+      return leftSideOffset >= 0 ? { segs: segGroups.leftLeg } : { segs: segGroups.rightLeg };
+    }
+    if (Math.abs(leftSideOffset) > Math.max(shoulderSpread * 0.55, hipSpread * 1.15)) {
+      return leftSideOffset > 0 ? { segs: segGroups.leftArm } : { segs: segGroups.rightArm };
+    }
+    if (ctr.y <= hipsPos.y + bodySpanY * 0.18) {
+      return { segs: segGroups.pelvis };
+    }
+    return { segs: segGroups.torso };
+  };
+
+  const geometriesToMerge: THREE.BufferGeometry[] = [];
+  const primaryMaterial = regularMeshes[0]?.material || new THREE.MeshStandardMaterial();
+  const parentNode = regularMeshes[0]?.parent || root;
+  const rootInv = root.matrixWorld.clone().invert();
+
+  for (const mesh of regularMeshes) {
+    if (!mesh.geometry?.attributes?.position) continue;
+    const geo = mesh.geometry.clone();
+    const localMat = rootInv.clone().multiply(mesh.matrixWorld);
+    geo.applyMatrix4(localMat);
+    geo.deleteAttribute('tangent');
+    geo.deleteAttribute('color');
+    if (!geo.attributes.uv && geo.attributes.position) {
+      const uvs = new Float32Array((geo.attributes.position.count) * 2);
+      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    }
+    geometriesToMerge.push(geo);
+    mesh.parent?.remove(mesh);
+  }
+
+  if (geometriesToMerge.length === 0) return false;
+  const mergedGeo = mergeGeometries(geometriesToMerge, false);
+  if (!mergedGeo) return false;
+
+  const posAttr = mergedGeo.attributes.position;
+  const count = posAttr.count;
+  const skinIndices = new Uint16Array(count * 4);
+  const skinWeights = new Float32Array(count * 4);
+  const vWorld = new THREE.Vector3();
+  const ab = new THREE.Vector3();
+  const ap = new THREE.Vector3();
+  const closest = new THREE.Vector3();
+
+  for (let i = 0; i < count; i++) {
+    vWorld.fromBufferAttribute(posAttr, i).applyMatrix4(root.matrixWorld);
+    let segs = segGroups.torso;
+    let rigidBone: number | undefined = undefined;
+
+    if (vWorld.y >= neckPos.y - bodySpanY * 0.12) {
+      segs = segGroups.head;
+      rigidBone = boneIdxByObj.get(bRole.head!);
+    } else if (vWorld.y < hipsPos.y - bodySpanY * 0.25) {
+      const sideOffset = (vWorld.x - hipsPos.x) * sideSign;
+      segs = sideOffset >= 0 ? segGroups.leftLeg : segGroups.rightLeg;
+    } else {
+      const shoulderSpread = Math.abs(boneWorldPos.get(bRole.leftArm!)!.x - hipsPos.x);
+      const leftSideOffset = (vWorld.x - hipsPos.x) * sideSign;
+      if (Math.abs(leftSideOffset) > shoulderSpread * 0.55) {
+        segs = leftSideOffset > 0 ? segGroups.leftArm : segGroups.rightArm;
+      } else if (vWorld.y <= hipsPos.y + bodySpanY * 0.18) {
+        segs = segGroups.pelvis;
+      } else {
+        segs = segGroups.torso;
+      }
+    }
+
+    if (rigidBone !== undefined && segs.length === 0) {
+      skinIndices[i * 4] = rigidBone;
+      skinWeights[i * 4] = 1;
+      continue;
+    }
+
+    let bestDistSq = Infinity;
+    let bestSeg = segs[0] || segGroups.torso[0];
+    let bestT = 0;
+
+    for (const seg of segs) {
+      ab.subVectors(seg.pB, seg.pA);
+      const lenSq = ab.lengthSq();
+      ap.subVectors(vWorld, seg.pA);
+      const t = lenSq > 1e-8 ? THREE.MathUtils.clamp(ap.dot(ab) / lenSq, 0, 1) : 0;
+      closest.copy(seg.pA).addScaledVector(ab, t);
+      const dSq = closest.distanceToSquared(vWorld);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestSeg = seg;
+        bestT = t;
+      }
+    }
+
+    if (bestSeg && bestSeg.boneA === bestSeg.boneB) {
+      skinIndices[i * 4] = bestSeg.boneA;
+      skinWeights[i * 4] = 1;
+    } else if (bestSeg) {
+      const wB = THREE.MathUtils.smoothstep(bestT, 0.68, 1.0) * 0.5;
+      const wA = 1 - wB;
+      skinIndices[i * 4] = bestSeg.boneA;
+      skinWeights[i * 4] = wA;
+      if (wB > 0.001) {
+        skinIndices[i * 4 + 1] = bestSeg.boneB;
+        skinWeights[i * 4 + 1] = wB;
+      }
+    } else {
+      skinIndices[i * 4] = boneIdxByObj.get(bRole.hips!) || 0;
+      skinWeights[i * 4] = 1;
+    }
+  }
+
+  mergedGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+  mergedGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+
+  const skinned = new THREE.SkinnedMesh(mergedGeo, primaryMaterial);
+  skinned.name = 'Battlefront3_X2_Unified';
+  skinned.castShadow = true;
+  skinned.receiveShadow = true;
+  skinned.frustumCulled = false;
+  skinned.userData = { __autoSkinnedHumanoid: true };
+
+  parentNode.add(skinned);
+  skinned.updateMatrixWorld(true);
+  skinned.bind(skeleton, skinned.matrixWorld);
+
+  root.updateMatrixWorld(true);
+  return true;
+}
+
+/**
  * Harmonizes imported GLB/FBX materials with our Natural Golden Hour lighting:
  * - Enables crisp cast/receive shadows on meshes.
  * - Prevents plastic mirror glare on clothes/stone downloaded from mixed exporters.
@@ -1453,13 +1811,22 @@ export function autoDetectHumanoidBones(root: THREE.Object3D): DetectedHumanoidB
   candidates.sort((a, b) => Number(b.isBone) - Number(a.isBone));
 
   const globalExclude = ['twist', 'ik', 'end', 'dummy', 'socket', 'prop', 'weapon', 'gun', 'corrective', 'roll'];
+  const exactExclude = new Set(['lupperarm2', 'rupperarm2', 'lforearm2', 'rforearm2']);
 
   const pick = (patterns: string[], exclude: string[] = []): THREE.Object3D | undefined => {
     const blocked = [...globalExclude, ...exclude];
     for (const p of patterns) {
+      const exactHit = candidates.find(
+        (c) =>
+          c.key === p &&
+          !exactExclude.has(c.key) &&
+          !blocked.some((ex) => c.key.includes(ex))
+      );
+      if (exactHit) return exactHit.obj;
       const hit = candidates.find(
         (c) =>
-          (c.key === p || c.key.includes(p)) &&
+          c.key.includes(p) &&
+          !exactExclude.has(c.key) &&
           !blocked.some((ex) => c.key.includes(ex))
       );
       if (hit) return hit.obj;
@@ -1468,19 +1835,19 @@ export function autoDetectHumanoidBones(root: THREE.Object3D): DetectedHumanoidB
   };
 
   found.hips = pick(['hips', 'pelvis', 'rootbone']);
-  found.spine = pick(['spine2', 'spine02', 'upperchest', 'chest', 'spine1', 'spine01', 'spine']);
+  found.spine = pick(['spine2', 'spine02', 'upperchest', 'chest', 'spine1', 'spine01', 'spine', 'waist']);
   found.head = pick(['head'], ['headtop', 'headend']);
 
   found.leftArm = pick(['leftupperarm', 'leftarm', 'lupperarm', 'upperarml', 'arml', 'shoulderl'], ['fore', 'lower', 'hand', 'finger', 'clavicle']);
   found.rightArm = pick(['rightupperarm', 'rightarm', 'rupperarm', 'upperarmr', 'armr', 'shoulderr'], ['fore', 'lower', 'hand', 'finger', 'clavicle']);
   found.leftForearm = pick(['leftforearm', 'leftlowerarm', 'lforearm', 'forearml', 'lowerarml'], ['hand', 'finger']);
   found.rightForearm = pick(['rightforearm', 'rightlowerarm', 'rforearm', 'forearmr', 'lowerarmr'], ['hand', 'finger']);
-  found.rightHand = pick(['righthand', 'handr', 'rhand', 'wristr', 'rightwrist'], ['thumb', 'index', 'middle', 'ring', 'pinky', 'finger']);
+  found.rightHand = pick(['righthand', 'handr', 'rwrist', 'wristr', 'rightwrist', 'rhand'], ['thumb', 'index', 'middle', 'ring', 'pinky', 'finger', 'hold']);
 
-  found.leftLeg = pick(['leftupleg', 'leftthigh', 'leftupperleg', 'lthigh', 'thighl', 'upperlegl'], ['foot', 'toe', 'shin', 'calf', 'ball']);
-  found.rightLeg = pick(['rightupleg', 'rightthigh', 'rightupperleg', 'rthigh', 'thighr', 'upperlegr'], ['foot', 'toe', 'shin', 'calf', 'ball']);
-  found.leftShin = pick(['leftleg', 'leftshin', 'leftlowerleg', 'lshin', 'shinl', 'calfl', 'lowerlegl'], ['up', 'thigh', 'foot', 'toe', 'ball']);
-  found.rightShin = pick(['rightleg', 'rightshin', 'rightlowerleg', 'rshin', 'shinr', 'calfr', 'lowerlegr'], ['up', 'thigh', 'foot', 'toe', 'ball']);
+  found.leftLeg = pick(['leftupleg', 'leftthigh', 'leftupperleg', 'lupperleg', 'lthigh', 'thighl', 'upperlegl'], ['foot', 'toe', 'shin', 'calf', 'ball']);
+  found.rightLeg = pick(['rightupleg', 'rightthigh', 'rightupperleg', 'rupperleg', 'rthigh', 'thighr', 'upperlegr'], ['foot', 'toe', 'shin', 'calf', 'ball']);
+  found.leftShin = pick(['leftleg', 'leftshin', 'leftlowerleg', 'llowerleg', 'lshin', 'shinl', 'calfl', 'lowerlegl'], ['up', 'thigh', 'foot', 'toe', 'ball']);
+  found.rightShin = pick(['rightleg', 'rightshin', 'rightlowerleg', 'rlowerleg', 'rshin', 'shinr', 'calfr', 'lowerlegr'], ['up', 'thigh', 'foot', 'toe', 'ball']);
 
   return found;
 }
@@ -1526,15 +1893,28 @@ function detectRetargetBones(root: THREE.Object3D): RetargetBoneMap {
   candidates.sort((a, b) => Number(b.isBone) - Number(a.isBone));
 
   const globalExclude = ['twist', 'ik', 'end', 'dummy', 'socket', 'prop', 'weapon', 'gun', 'corrective', 'roll'];
+  const exactExclude = new Set(['lupperarm2', 'rupperarm2', 'lforearm2', 'rforearm2']);
   const used = new Set<THREE.Object3D>();
 
   const pick = (patterns: string[], exclude: string[] = []): THREE.Object3D | undefined => {
     const blocked = [...globalExclude, ...exclude];
     for (const p of patterns) {
+      const exactHit = candidates.find(
+        (c) =>
+          !used.has(c.obj) &&
+          c.key === p &&
+          !exactExclude.has(c.key) &&
+          !blocked.some((ex) => c.key.includes(ex))
+      );
+      if (exactHit) {
+        used.add(exactHit.obj);
+        return exactHit.obj;
+      }
       const hit = candidates.find(
         (c) =>
           !used.has(c.obj) &&
-          (c.key === p || c.key.includes(p)) &&
+          c.key.includes(p) &&
+          !exactExclude.has(c.key) &&
           !blocked.some((ex) => c.key.includes(ex))
       );
       if (hit) {
@@ -1549,30 +1929,30 @@ function detectRetargetBones(root: THREE.Object3D): RetargetBoneMap {
   map.hips = pick(['hips', 'pelvis', 'rootbone']);
   map.spine2 = pick(['spine2', 'spine02', 'upperchest', 'chest']);
   map.spine1 = pick(['spine1', 'spine01']);
-  map.spine = pick(['spine', 'abdomen', 'torso'], ['spine1', 'spine2', 'spine01', 'spine02']);
+  map.spine = pick(['spine', 'waist', 'abdomen', 'torso'], ['spine1', 'spine2', 'spine01', 'spine02']);
   map.neck = pick(['neck', 'neck01']);
   map.head = pick(['head'], ['headtop', 'headend']);
 
   map.leftClavicle = pick(['leftshoulder', 'leftclavicle', 'lclavicle', 'claviclel', 'lshoulder']);
   map.leftArm = pick(['leftupperarm', 'leftarm', 'lupperarm', 'upperarml', 'arml'], ['fore', 'lower', 'hand', 'finger', 'clavicle', 'shoulder']);
   map.leftForearm = pick(['leftforearm', 'leftlowerarm', 'lforearm', 'forearml', 'lowerarml'], ['hand', 'finger']);
-  map.leftHand = pick(['lefthand', 'handl', 'lhand', 'wristl', 'leftwrist'], ['thumb', 'index', 'middle', 'ring', 'pinky', 'finger']);
-  map.leftMiddle = pick(['lefthandmiddle1', 'middle01l', 'middle1l', 'lmiddle1', 'lefthandmiddle']);
+  map.leftHand = pick(['lefthand', 'handl', 'lwrist', 'wristl', 'leftwrist', 'lhand'], ['thumb', 'index', 'middle', 'ring', 'pinky', 'finger', 'hold']);
+  map.leftMiddle = pick(['lefthandmiddle1', 'middle01l', 'middle1l', 'lmiddle1', 'lefthandmiddle', 'lmid']);
 
   map.rightClavicle = pick(['rightshoulder', 'rightclavicle', 'rclavicle', 'clavicler', 'rshoulder']);
   map.rightArm = pick(['rightupperarm', 'rightarm', 'rupperarm', 'upperarmr', 'armr'], ['fore', 'lower', 'hand', 'finger', 'clavicle', 'shoulder']);
   map.rightForearm = pick(['rightforearm', 'rightlowerarm', 'rforearm', 'forearmr', 'lowerarmr'], ['hand', 'finger']);
-  map.rightHand = pick(['righthand', 'handr', 'rhand', 'wristr', 'rightwrist'], ['thumb', 'index', 'middle', 'ring', 'pinky', 'finger']);
-  map.rightMiddle = pick(['righthandmiddle1', 'middle01r', 'middle1r', 'rmiddle1', 'righthandmiddle']);
+  map.rightHand = pick(['righthand', 'handr', 'rwrist', 'wristr', 'rightwrist', 'rhand'], ['thumb', 'index', 'middle', 'ring', 'pinky', 'finger', 'hold']);
+  map.rightMiddle = pick(['righthandmiddle1', 'middle01r', 'middle1r', 'rmiddle1', 'righthandmiddle', 'rmid']);
 
-  map.leftLeg = pick(['leftupleg', 'leftthigh', 'leftupperleg', 'lthigh', 'thighl', 'upperlegl'], ['foot', 'toe', 'shin', 'calf', 'ball']);
-  map.leftShin = pick(['leftleg', 'leftshin', 'leftlowerleg', 'lshin', 'shinl', 'calfl', 'lowerlegl'], ['up', 'thigh', 'foot', 'toe', 'ball']);
-  map.leftFoot = pick(['leftfoot', 'footl', 'lfoot', 'anklel'], ['toe', 'ball']);
+  map.leftLeg = pick(['leftupleg', 'leftthigh', 'leftupperleg', 'lupperleg', 'lthigh', 'thighl', 'upperlegl'], ['foot', 'toe', 'shin', 'calf', 'ball']);
+  map.leftShin = pick(['leftleg', 'leftshin', 'leftlowerleg', 'llowerleg', 'lshin', 'shinl', 'calfl', 'lowerlegl'], ['up', 'thigh', 'foot', 'toe', 'ball']);
+  map.leftFoot = pick(['leftfoot', 'footl', 'lfoot', 'lankle', 'anklel'], ['toe', 'ball']);
   map.leftToe = pick(['lefttoebase', 'lefttoe', 'toel', 'ltoe', 'leftball']);
 
-  map.rightLeg = pick(['rightupleg', 'rightthigh', 'rightupperleg', 'rthigh', 'thighr', 'upperlegr'], ['foot', 'toe', 'shin', 'calf', 'ball']);
-  map.rightShin = pick(['rightleg', 'rightshin', 'rightlowerleg', 'rshin', 'shinr', 'calfr', 'lowerlegr'], ['up', 'thigh', 'foot', 'toe', 'ball']);
-  map.rightFoot = pick(['rightfoot', 'footr', 'rfoot', 'ankler'], ['toe', 'ball']);
+  map.rightLeg = pick(['rightupleg', 'rightthigh', 'rightupperleg', 'rupperleg', 'rthigh', 'thighr', 'upperlegr'], ['foot', 'toe', 'shin', 'calf', 'ball']);
+  map.rightShin = pick(['rightleg', 'rightshin', 'rightlowerleg', 'rlowerleg', 'rshin', 'shinr', 'calfr', 'lowerlegr'], ['up', 'thigh', 'foot', 'toe', 'ball']);
+  map.rightFoot = pick(['rightfoot', 'footr', 'rfoot', 'rankle', 'ankler'], ['toe', 'ball']);
   map.rightToe = pick(['righttoebase', 'righttoe', 'toer', 'rtoe', 'rightball']);
 
   return map;
@@ -2142,7 +2522,77 @@ export async function createGlbCharacterRigInstance(
   opts?: { slot?: GlbCharacterSlot; forceReload?: boolean; bicepBandColor?: number }
 ): Promise<GlbCharacterInstance | null> {
   const gltf = await loadCachedGltf(assetId, opts);
-  if (!gltf) return null;
+  if (!gltf) {
+    if (opts?.slot === 'gonk_droid' || opts?.slot === 'mouse_droid') {
+      const group = new THREE.Group();
+      const innerRoot = new THREE.Group();
+      const droidMeshGroup = new THREE.Group();
+      const shellMat = new THREE.MeshPhongMaterial({ color: 0xc2cad2, specular: 0x8d96a2, shininess: 50 });
+      const trimMat = new THREE.MeshPhongMaterial({ color: 0x475569, specular: 0x94a3b8, shininess: 40 });
+      const stripeMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+
+      if (opts.slot === 'gonk_droid') {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.52, 0.54), shellMat);
+        body.position.y = 0.68;
+        body.castShadow = true;
+        droidMeshGroup.add(body);
+        const collar = new THREE.Mesh(new THREE.BoxGeometry(0.69, 0.09, 0.59), trimMat);
+        collar.position.y = 0.96;
+        droidMeshGroup.add(collar);
+        const top = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.32, 0.48), shellMat);
+        top.position.y = 1.16;
+        top.castShadow = true;
+        droidMeshGroup.add(top);
+        for (const sx of [-1, 1]) {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.6, 0.14), trimMat);
+          leg.position.set(sx * 0.22, 0.3, 0);
+          leg.castShadow = true;
+          droidMeshGroup.add(leg);
+        }
+      } else {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.44), trimMat);
+        body.position.y = 0.11;
+        body.castShadow = true;
+        droidMeshGroup.add(body);
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.022, 0.4), stripeMat);
+        stripe.position.y = 0.13;
+        droidMeshGroup.add(stripe);
+      }
+
+      innerRoot.add(droidMeshGroup);
+      group.add(innerRoot);
+      const blobShadowRadius = THREE.MathUtils.clamp(targetBaseHeight * 0.3, 0.24, 0.56);
+      const blobShadow = createBlobShadow(blobShadowTex, blobShadowRadius);
+      group.add(blobShadow);
+
+      const muzzlePoint = new THREE.Object3D();
+      muzzlePoint.position.set(0, targetBaseHeight * 0.5, 0.4);
+      group.add(muzzlePoint);
+
+      const dummyBone = new THREE.Object3D();
+      const bones = { hips: dummyBone, spine: dummyBone, head: dummyBone, leftLeg: dummyBone, rightLeg: dummyBone, leftArm: dummyBone, rightArm: dummyBone };
+
+      return {
+        group,
+        innerRoot,
+        muzzlePoint,
+        blobShadow,
+        mixer: null,
+        actions: {},
+        activeRole: null,
+        bones,
+        restRotations: new Map(),
+        hasEmbeddedAnimations: false,
+        loadedFromIndexedDb: false,
+        attachWeaponToHand: () => false,
+        updateAnimation: () => {},
+        applySlotTransform: () => {},
+        applyClipMap: () => {},
+        dispose: () => { group.clear(); }
+      };
+    }
+    return null;
+  }
 
   const group = new THREE.Group();
   const innerRoot = new THREE.Group();
@@ -2290,7 +2740,10 @@ export async function createGlbCharacterRigInstance(
   const retargetBones = detectRetargetBones(cloned);
   const retargetBasis = measureCharacterBasis(cloned, retargetBones);
   const extraDisposables: THREE.BufferGeometry[] = [];
-  if (opts?.bicepBandColor !== undefined) {
+  if (
+    opts?.bicepBandColor !== undefined &&
+    (assetId === DEFAULT_STORMTROOPER_GLB_ASSET_ID || retargetBones.hips?.name === 'pelvis_01')
+  ) {
     applyPlayerBicepArmorBand(cloned, bones, retargetBones, opts.bicepBandColor, extraDisposables);
   }
   // Ensure spine1 / spine2 also have boneFrames for smooth aim twist blending on Rifle Idle
@@ -2358,7 +2811,7 @@ export async function createGlbCharacterRigInstance(
     if (!obj.name) return;
     const key = cleanBoneName(obj.name);
     if (
-      /spine|chest|neck|head|clavicle|shoulder|upperarm|lowerarm|forearm|hand|wrist|thumb|index|middle|ring|pinky|finger/.test(
+      /spine|waist|chest|neck|head|clavicle|shoulder|upperarm|lowerarm|forearm|hand|wrist|thumb|index|middle|mid|ring|pinky|little|finger/.test(
         key
       ) &&
       !/pelvis|hips|root|thigh|calf|shin|leg|foot|toe|ball|ik/.test(key)
@@ -2432,8 +2885,8 @@ export async function createGlbCharacterRigInstance(
           });
           return hit;
         };
-        const idxBone = findChildBone(/index0?1|index1|index/);
-        const midBone = retargetBones.rightMiddle ?? findChildBone(/middle0?1|middle1|middle/);
+        const idxBone = findChildBone(/index0?1|index1|index|rfore|lfore/);
+        const midBone = retargetBones.rightMiddle ?? findChildBone(/middle0?1|middle1|middle|rmid|lmid/);
         const pnkBone = findChildBone(/pinky0?1|pinky1|pinky|little/);
 
         // Reconstruct rest-pose world positions cleanly (independent of live animation state)

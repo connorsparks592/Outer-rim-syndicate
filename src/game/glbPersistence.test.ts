@@ -13,7 +13,9 @@ import {
   DEFAULT_BUNDLED_MANIFEST,
   DEFAULT_CANTINA_GLB_ASSET_ID,
   DEFAULT_CANTINA_PLACEMENT_ID,
+  DEFAULT_JYN_ERSO_GLB_ASSET_ID,
   DEFAULT_PLAYER_GLB_ASSET_ID,
+  DEFAULT_STORMTROOPER_GLB_ASSET_ID,
   GLB_CHARACTER_SLOT_LABELS,
   isCantinaShellReplacementPlacement,
   loadGlbManifest,
@@ -205,6 +207,10 @@ test('Permanent Stormtrooper & Cantina defaults are present in bundled manifest'
     'https://example.com/model.glb'
   );
   assert.equal(GLB_CHARACTER_SLOT_LABELS.r2d2, 'R2-D2 / Astromech');
+  assert.equal(GLB_CHARACTER_SLOT_LABELS.npc_female, 'Female NPCs (Jyn Erso)');
+  assert.equal(DEFAULT_BUNDLED_MANIFEST.slots.player?.assetId, DEFAULT_STORMTROOPER_GLB_ASSET_ID);
+  assert.equal(DEFAULT_BUNDLED_MANIFEST.slots.npc_guard?.assetId, DEFAULT_STORMTROOPER_GLB_ASSET_ID);
+  assert.equal(DEFAULT_BUNDLED_MANIFEST.slots.npc_female?.assetId, DEFAULT_JYN_ERSO_GLB_ASSET_ID);
 });
 
 test('extractModelFilesFromZip extracts .fbx models alongside companion texture images', async () => {

@@ -482,7 +482,11 @@ async function startServer() {
         file === 'star_wars_bantha_walk.glb' || /bantha/i.test(baseName);
       const isDefaultSullustan =
         file === 'sullustan_star_wars_pnj.glb' || /sullustan/i.test(baseName);
-      const isCharName = /trooper|character|rigged|player|npc|pnj|droid|r2[\s_-]*d2|astromech|bantha|sullustan/i.test(baseName);
+      const isDefaultBattlefrontX2 =
+        file === 'star_wars_battlefront_3_x2.glb' || /battlefront.*x2/i.test(baseName);
+      const isDefaultJynErso =
+        file === 'jyn_erso.glb' || /jyn[\s_-]*erso/i.test(baseName);
+      const isCharName = /trooper|character|rigged|player|npc|pnj|droid|r2[\s_-]*d2|astromech|bantha|sullustan|battlefront|jyn/i.test(baseName);
       const isPropName = /blaster|weapon|speeder|crate|barrel|prop|lamp/i.test(baseName);
       const isBuildingName = /cantina|palace|building|bldg|house|compound|interior|arena|spaceport/i.test(baseName);
       const assetId = isDefaultTrooper
@@ -499,6 +503,10 @@ async function startServer() {
         ? 'model_star_wars_bantha_walk'
         : isDefaultSullustan
         ? 'model_sullustan_star_wars_pnj'
+        : isDefaultBattlefrontX2
+        ? 'model_star_wars_battlefront_3_x2'
+        : isDefaultJynErso
+        ? 'model_jyn_erso'
         : `model_${baseName}`;
       const discoveredTextures = collectCompanionTexturesForAsset(file, assetId);
       assets.push({
@@ -517,19 +525,23 @@ async function startServer() {
           ? 'Tatooine Bantha'
           : isDefaultSullustan
           ? 'Sullustan Spacer NPC'
+          : isDefaultBattlefrontX2
+          ? 'Battlefront 3 X2 (Player)'
+          : isDefaultJynErso
+          ? 'Jyn Erso (Female NPC)'
           : baseName.replace(/[_-]+/g, ' '),
         category: isDefaultTrooper
           ? 'character'
           : isDefaultBlaster
           ? 'prop'
-          : isDefaultR2d2 || isDefaultMouseDroid || isDefaultGonkDroid || isDefaultBantha || isDefaultSullustan || isCharName
+          : isFbx
+          ? 'animation'
+          : isDefaultR2d2 || isDefaultMouseDroid || isDefaultGonkDroid || isDefaultBantha || isDefaultSullustan || isDefaultBattlefrontX2 || isDefaultJynErso || isCharName
           ? 'character'
           : isPropName
           ? 'prop'
           : isBuildingName
           ? 'building'
-          : isFbx
-          ? 'animation'
           : 'prop',
         format: isFbx ? 'fbx' : 'glb',
         source: 'bundled',
@@ -552,6 +564,10 @@ async function startServer() {
           ? 71776
           : isDefaultSullustan
           ? 44922
+          : isDefaultBattlefrontX2
+          ? 5148
+          : isDefaultJynErso
+          ? 6860
           : 0,
         dimensions: isDefaultTrooper
           ? [1.25, 1.82, 0.41]
@@ -567,6 +583,10 @@ async function startServer() {
           ? [0.85, 1.32, 2.7]
           : isDefaultSullustan
           ? [1.01, 1.64, 0.53]
+          : isDefaultBattlefrontX2
+          ? [4.48, 7.36, 2.11]
+          : isDefaultJynErso
+          ? [0.8, 2.11, 0.53]
           : [1, 1, 1],
         boneNames: [],
         clipNames: isDefaultTrooper
@@ -577,9 +597,21 @@ async function startServer() {
           ? ['Bantha_Walk']
           : isDefaultSullustan
           ? ['Sullustran_Walk']
+          : isDefaultJynErso
+          ? ['Take 001']
+          : isFbx
+          ? ['mixamo.com']
           : [],
       });
-      if (isDefaultTrooper && !nextSlots.player) {
+      if (isDefaultBattlefrontX2 && !nextSlots.player) {
+        nextSlots.player = {
+          assetId,
+          scale: 1,
+          yOffset: 0,
+          yawOffsetDeg: 0,
+          clipMap: { ...DEFAULT_BATTLEFRONT_X2_CLIP_MAP },
+        };
+      } else if (isDefaultTrooper && !nextSlots.player) {
         nextSlots.player = {
           assetId,
           scale: 1,
@@ -595,6 +627,18 @@ async function startServer() {
           yOffset: 0,
           yawOffsetDeg: 0,
           clipMap: { ...DEFAULT_STORMTROOPER_CLIP_MAP },
+        };
+      } else if (isDefaultJynErso && !nextSlots.npc_female) {
+        nextSlots.npc_female = {
+          assetId,
+          scale: 1,
+          yOffset: 0,
+          yawOffsetDeg: 0,
+          clipMap: {
+            idle: 'Take 001',
+            walk: 'ext:model_sullustan_star_wars_pnj::Sullustran_Walk',
+            run: 'ext:model_sullustan_star_wars_pnj::Sullustran_Walk',
+          },
         };
       } else if (isDefaultR2d2 && !nextSlots.r2d2) {
         nextSlots.r2d2 = {
@@ -710,6 +754,55 @@ async function startServer() {
       };
       dirty = true;
     }
+    const jynAsset = cleanAssets.find(
+      (a) => a.id === 'model_jyn_erso' || /jyn[\s_-]*erso/i.test(a.filename || '')
+    );
+    if (jynAsset) {
+      if (!nextSlots.npc_female) {
+        nextSlots.npc_female = {
+          assetId: jynAsset.id,
+          scale: 1,
+          yOffset: 0,
+          yawOffsetDeg: 0,
+          clipMap: {
+            idle: 'Take 001',
+            walk: 'ext:model_sullustan_star_wars_pnj::Sullustran_Walk',
+            run: 'ext:model_sullustan_star_wars_pnj::Sullustran_Walk',
+          },
+        };
+        dirty = true;
+      }
+      // Auto-bind any dropped female/character .fbx locomotion animations onto Jyn Erso
+      const fbxAnims = cleanAssets.filter((a) => a.format === 'fbx' && a.category === 'animation');
+      const femaleSlot = nextSlots.npc_female as { assetId?: string; clipMap?: Record<string, string> };
+      if (fbxAnims.length > 0 && femaleSlot?.assetId === jynAsset.id) {
+        const cm = { ...(femaleSlot.clipMap || {}) };
+        let cmChanged = false;
+        const pickFbx = (rx: RegExp) => fbxAnims.find((a) => rx.test(`${a.name} ${a.filename}`));
+        const walkFbx = pickFbx(/walk/i);
+        const runFbx = pickFbx(/run|sprint|jog/i);
+        const idleFbx = pickFbx(/idle|stand|breath/i);
+        if (walkFbx && (!cm.walk || cm.walk.includes('model_sullustan'))) {
+          cm.walk = `ext:${walkFbx.id}`;
+          cmChanged = true;
+        }
+        if (runFbx && (!cm.run || cm.run.includes('model_sullustan'))) {
+          cm.run = `ext:${runFbx.id}`;
+          cmChanged = true;
+        } else if (walkFbx && (!cm.run || cm.run.includes('model_sullustan'))) {
+          cm.run = `ext:${walkFbx.id}`;
+          cmChanged = true;
+        }
+        if (idleFbx && (!cm.idle || cm.idle === 'Take 001')) {
+          cm.idle = `ext:${idleFbx.id}`;
+          cmChanged = true;
+        }
+        if (cmChanged) {
+          femaleSlot.clipMap = cm;
+          dirty = true;
+        }
+      }
+    }
     const result: DiskManifest = {
       assets: cleanAssets,
       slots: nextSlots,
@@ -798,6 +891,12 @@ async function startServer() {
     walk_to_stop: 'Rifle Walk To Stop',
     aim_to_down: 'Rifle Aim To Down',
   };
+  const DEFAULT_BATTLEFRONT_X2_CLIP_MAP: Record<string, string> = Object.fromEntries(
+    Object.entries(DEFAULT_STORMTROOPER_CLIP_MAP).map(([role, clipName]) => [
+      role,
+      `ext:model_ue4_storm_trooper_rigged__game_ready::${clipName}`,
+    ])
+  );
   const parseCanonicalSlot = (raw: unknown): CanonicalSlotKey | null => {
     if (
       raw === 'player' ||

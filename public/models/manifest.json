@@ -245,6 +245,46 @@
       "clipNames": [
         "Sullustran_Walk"
       ]
+    },
+    {
+      "id": "model_jyn_erso",
+      "name": "Jyn Erso (Female NPC)",
+      "category": "character",
+      "format": "glb",
+      "source": "bundled",
+      "url": "./models/jyn_erso.glb",
+      "filename": "jyn_erso.glb",
+      "sizeBytes": 909356,
+      "addedAt": 1798425827187,
+      "triangles": 6860,
+      "dimensions": [
+        0.8,
+        2.11,
+        0.53
+      ],
+      "boneNames": [],
+      "clipNames": [
+        "Take 001"
+      ]
+    },
+    {
+      "id": "model_star_wars_battlefront_3_x2",
+      "name": "Battlefront 3 X2 (Player)",
+      "category": "character",
+      "format": "glb",
+      "source": "bundled",
+      "url": "./models/star_wars_battlefront_3_x2.glb",
+      "filename": "star_wars_battlefront_3_x2.glb",
+      "sizeBytes": 6270424,
+      "addedAt": 1798425827200,
+      "triangles": 5148,
+      "dimensions": [
+        4.48,
+        7.36,
+        2.11
+      ],
+      "boneNames": [],
+      "clipNames": []
     }
   ],
   "slots": {
@@ -319,6 +359,17 @@
         "idle": "Sullustran_Walk",
         "walk": "Sullustran_Walk",
         "run": "Sullustran_Walk"
+      }
+    },
+    "npc_female": {
+      "assetId": "model_jyn_erso",
+      "scale": 1,
+      "yOffset": 0,
+      "yawOffsetDeg": 0,
+      "clipMap": {
+        "idle": "Take 001",
+        "walk": "ext:model_sullustan_star_wars_pnj::Sullustran_Walk",
+        "run": "ext:model_sullustan_star_wars_pnj::Sullustran_Walk"
       }
     },
     "npc_guard": {

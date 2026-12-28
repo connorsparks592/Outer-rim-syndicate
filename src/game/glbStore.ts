@@ -22,7 +22,8 @@ export {
   type StoredGlbModelRecord,
 };
 
-export const DEFAULT_PLAYER_GLB_ASSET_ID = 'model_ue4_storm_trooper_rigged__game_ready';
+export const DEFAULT_STORMTROOPER_GLB_ASSET_ID = 'model_ue4_storm_trooper_rigged__game_ready';
+export const DEFAULT_PLAYER_GLB_ASSET_ID = DEFAULT_STORMTROOPER_GLB_ASSET_ID;
 export const INDEXEDDB_PLAYER_ASSET_ID = 'idb_override::stormtrooper';
 export const DEFAULT_CANTINA_GLB_ASSET_ID = 'model_mos_eisley_cantina_star_wars';
 export const DEFAULT_CANTINA_PLACEMENT_ID = 'place_default_mos_eisley_cantina';
@@ -31,11 +32,18 @@ export const DEFAULT_GONK_DROID_GLB_ASSET_ID = 'model_rustbucket_desert_gonk_dro
 export const DEFAULT_BANTHA_GLB_ASSET_ID = 'model_star_wars_bantha_walk';
 export const DEFAULT_R2D2_GLB_ASSET_ID = 'model_r2d2_astromech';
 export const DEFAULT_SULLUSTAN_GLB_ASSET_ID = 'model_sullustan_star_wars_pnj';
+export const DEFAULT_JYN_ERSO_GLB_ASSET_ID = 'model_jyn_erso';
+
+export const PERMANENT_DEFAULT_PLAYER_URL = './models/ue4_storm_trooper_rigged__game_ready.glb';
+
+export const PERMANENT_DEFAULT_PLAYER_FALLBACK_URLS: readonly string[] = [
+  PERMANENT_DEFAULT_PLAYER_URL,
+  './models/stormtrooper.glb',
+];
 
 /**
- * Permanent default Stormtrooper .glb URL used on first launch, fresh APK installs,
- * or after "Reset to Default" when IndexedDB has no saved override.
- * Paste a direct HTTPS .glb URL here or bundle under public/models/.
+ * Permanent default Stormtrooper .glb URL used for Imperial patrol NPCs,
+ * animation retargeting source clips, and fallback character loading.
  */
 export const PERMANENT_DEFAULT_STORMTROOPER_URL =
   './models/ue4_storm_trooper_rigged__game_ready.glb';
@@ -125,6 +133,7 @@ export type GlbCharacterSlot =
   | 'gonk_droid'
   | 'bantha'
   | 'npc_sullustan'
+  | 'npc_female'
   | 'npc_bounty_hunter'
   | 'npc_merchant'
   | 'npc_dockworker'
@@ -139,6 +148,7 @@ export const GLB_CHARACTER_SLOT_LABELS: Record<GlbCharacterSlot, string> = {
   gonk_droid: 'GNK Power (Gonk) Droids',
   bantha: 'Bantha (Jundland Caravans)',
   npc_sullustan: 'Sullustan NPCs',
+  npc_female: 'Female NPCs (Jyn Erso)',
   npc_bounty_hunter: 'Bounty Hunter NPCs',
   npc_merchant: 'Merchant NPCs',
   npc_dockworker: 'Dockworker NPCs',
@@ -480,10 +490,40 @@ export const DEFAULT_BUNDLED_MANIFEST: PermanentModelsPayload = {
       boneNames: [],
       clipNames: ['Sullustran_Walk'],
     },
+    {
+      id: DEFAULT_PLAYER_GLB_ASSET_ID,
+      name: 'Battlefront 3 X2 (Player)',
+      category: 'character',
+      format: 'glb',
+      source: 'bundled',
+      url: './models/star_wars_battlefront_3_x2.glb',
+      filename: 'star_wars_battlefront_3_x2.glb',
+      sizeBytes: 6270424,
+      addedAt: 1798425827200,
+      triangles: 5148,
+      dimensions: [4.48, 7.36, 2.11],
+      boneNames: [],
+      clipNames: [],
+    },
+    {
+      id: DEFAULT_JYN_ERSO_GLB_ASSET_ID,
+      name: 'Jyn Erso (Female NPC)',
+      category: 'character',
+      format: 'glb',
+      source: 'bundled',
+      url: './models/jyn_erso.glb',
+      filename: 'jyn_erso.glb',
+      sizeBytes: 909356,
+      addedAt: 1798425827187,
+      triangles: 6860,
+      dimensions: [0.8, 2.11, 0.53],
+      boneNames: [],
+      clipNames: ['Take 001'],
+    },
   ],
   slots: {
     player: {
-      assetId: 'model_ue4_storm_trooper_rigged__game_ready',
+      assetId: DEFAULT_PLAYER_GLB_ASSET_ID,
       scale: 1,
       yOffset: 0,
       yawOffsetDeg: 0,
@@ -555,8 +595,19 @@ export const DEFAULT_BUNDLED_MANIFEST: PermanentModelsPayload = {
         run: 'Sullustran_Walk',
       },
     },
+    npc_female: {
+      assetId: DEFAULT_JYN_ERSO_GLB_ASSET_ID,
+      scale: 1,
+      yOffset: 0,
+      yawOffsetDeg: 0,
+      clipMap: {
+        idle: 'Take 001',
+        walk: 'ext:model_sullustan_star_wars_pnj::Sullustran_Walk',
+        run: 'ext:model_sullustan_star_wars_pnj::Sullustran_Walk',
+      },
+    },
     npc_guard: {
-      assetId: DEFAULT_PLAYER_GLB_ASSET_ID,
+      assetId: DEFAULT_STORMTROOPER_GLB_ASSET_ID,
       scale: 1,
       yOffset: 0,
       yawOffsetDeg: 0,
@@ -940,6 +991,7 @@ export function loadGlbManifest(): GlbManifest {
   const gonkSlot = DEFAULT_BUNDLED_MANIFEST.slots.gonk_droid;
   const banthaSlot = DEFAULT_BUNDLED_MANIFEST.slots.bantha;
   const sullustanSlot = DEFAULT_BUNDLED_MANIFEST.slots.npc_sullustan;
+  const femaleSlot = DEFAULT_BUNDLED_MANIFEST.slots.npc_female;
   const guardSlot = DEFAULT_BUNDLED_MANIFEST.slots.npc_guard;
   const slots: Partial<Record<GlbCharacterSlot, GlbSlotAssignment>> = {};
   if (playerSlot) slots.player = { ...playerSlot, clipMap: { ...playerSlot.clipMap } };
@@ -948,6 +1000,7 @@ export function loadGlbManifest(): GlbManifest {
   if (gonkSlot) slots.gonk_droid = { ...gonkSlot, clipMap: { ...gonkSlot.clipMap } };
   if (banthaSlot) slots.bantha = { ...banthaSlot, clipMap: { ...banthaSlot.clipMap } };
   if (sullustanSlot) slots.npc_sullustan = { ...sullustanSlot, clipMap: { ...sullustanSlot.clipMap } };
+  if (femaleSlot) slots.npc_female = { ...femaleSlot, clipMap: { ...femaleSlot.clipMap } };
   if (guardSlot) slots.npc_guard = { ...guardSlot, clipMap: { ...guardSlot.clipMap } };
   return {
     slots,
