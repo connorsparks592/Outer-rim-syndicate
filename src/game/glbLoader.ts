@@ -44,6 +44,47 @@ export function setGlbTextureAnisotropy(maxAniso: number): void {
   glbTextureAnisotropy = Math.max(1, Math.min(16, Math.round(maxAniso || 1)));
 }
 
+let glbMaxTextureDim = 1024;
+export function setGlbMaxTextureDim(maxDim: number): void {
+  glbMaxTextureDim = Math.max(256, Math.min(2048, Math.round(maxDim || 1024)));
+}
+
+function createTextureWithMaxDim(
+  source: ImageBitmap | HTMLImageElement,
+  isImageBitmap: boolean
+): THREE.Texture {
+  const srcW = isImageBitmap
+    ? (source as ImageBitmap).width
+    : (source as HTMLImageElement).naturalWidth || (source as HTMLImageElement).width;
+  const srcH = isImageBitmap
+    ? (source as ImageBitmap).height
+    : (source as HTMLImageElement).naturalHeight || (source as HTMLImageElement).height;
+  const maxSide = Math.max(srcW || 0, srcH || 0);
+  if (maxSide > glbMaxTextureDim && typeof document !== 'undefined') {
+    const scale = glbMaxTextureDim / maxSide;
+    const tw = Math.max(1, Math.round(srcW * scale));
+    const th = Math.max(1, Math.round(srcH * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = tw;
+    canvas.height = th;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(source, 0, 0, tw, th);
+      if (isImageBitmap && typeof (source as ImageBitmap).close === 'function') {
+        (source as ImageBitmap).close();
+      }
+      const tex = new THREE.Texture(canvas);
+      tex.needsUpdate = true;
+      return tex;
+    }
+  }
+  const tex = new THREE.Texture(source);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 const GLTF_WEBGL_FILTERS: Record<number, THREE.MagnificationTextureFilter | THREE.MinificationTextureFilter> = {
   9728: THREE.NearestFilter,
   9729: THREE.LinearFilter,
@@ -91,15 +132,11 @@ async function decodeImageBlobToTexture(blob: Blob): Promise<THREE.Texture> {
         premultiplyAlpha: 'none',
         colorSpaceConversion: 'none',
       });
-      const tex = new THREE.Texture(bitmap);
-      tex.needsUpdate = true;
-      return tex;
+      return createTextureWithMaxDim(bitmap, true);
     } catch {
       try {
         const bitmap = await createImageBitmap(blob);
-        const tex = new THREE.Texture(bitmap);
-        tex.needsUpdate = true;
-        return tex;
+        return createTextureWithMaxDim(bitmap, true);
       } catch {
         // Fall through to HTMLImageElement decoding
       }
@@ -108,16 +145,12 @@ async function decodeImageBlobToTexture(blob: Blob): Promise<THREE.Texture> {
   try {
     const dataUrl = await blobToDataUrl(blob);
     const img = await loadImageElement(dataUrl);
-    const tex = new THREE.Texture(img);
-    tex.needsUpdate = true;
-    return tex;
+    return createTextureWithMaxDim(img, false);
   } catch {
     const objUrl = URL.createObjectURL(blob);
     try {
       const img = await loadImageElement(objUrl);
-      const tex = new THREE.Texture(img);
-      tex.needsUpdate = true;
-      return tex;
+      return createTextureWithMaxDim(img, false);
     } finally {
       URL.revokeObjectURL(objUrl);
     }
@@ -419,7 +452,7 @@ export interface GlbBlasterInstance {
   group: THREE.Group;
   muzzlePoint: THREE.Object3D;
   muzzleFlash: THREE.Mesh;
-  muzzleLight: THREE.PointLight;
+  muzzleLight: THREE.PointLight | null;
   dispose: () => void;
 }
 
@@ -1617,12 +1650,13 @@ function applyMissingMapMaterialFallback(
  */
 export function normalizeGlbMaterials(
   root: THREE.Object3D,
-  opts?: { isInteriorShell?: boolean }
+  opts?: { isInteriorShell?: boolean; convertStandardToPhong?: boolean }
 ): void {
   stripEmbeddedCamerasAndLights(root);
   root.updateMatrixWorld(true);
   const clonedByUuid = new Map<string, THREE.Material>();
   const isInteriorShell = Boolean(opts?.isInteriorShell);
+  const convertStandardToPhong = opts?.convertStandardToPhong !== false;
 
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -1640,7 +1674,15 @@ export function normalizeGlbMaterials(
     // Interior shell buildings (e.g. custom Cantina GLB) don't need exterior directional shadow casting
     mesh.castShadow = !isInteriorShell;
     mesh.receiveShadow = true;
-    mesh.frustumCulled = !(mesh as THREE.SkinnedMesh).isSkinnedMesh;
+    const isSkinned = (mesh as THREE.SkinnedMesh).isSkinnedMesh;
+    if (isSkinned && geo && !geo.userData.__paddedSkinnedSphere) {
+      if (!geo.boundingSphere) geo.computeBoundingSphere();
+      if (geo.boundingSphere) {
+        geo.boundingSphere.radius = Math.max(geo.boundingSphere.radius * 1.45, 2.0);
+        geo.userData.__paddedSkinnedSphere = true;
+      }
+    }
+    mesh.frustumCulled = true;
     const hasNegativeDeterminant = mesh.matrixWorld.determinant() < 0;
 
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -1655,51 +1697,86 @@ export function normalizeGlbMaterials(
 
       let clone = clonedByUuid.get(cacheKey);
       if (!clone) {
-        clone = m.clone();
-        const std = clone as THREE.MeshStandardMaterial;
-        const phys = clone as THREE.MeshPhysicalMaterial;
-        let isTransmissiveGlass = false;
-
-        if (phys.isMeshPhysicalMaterial && phys.transmission > 0) {
-          // Neutralize KHR_materials_transmission to avoid an expensive extra full-scene render pass
-          // inside the 640x480 WebGLRenderTarget pipeline (which can stall or glitch WebGL/WebView).
-          isTransmissiveGlass = true;
-          phys.transmission = 0;
-          phys.thickness = 0;
-          phys.transparent = true;
-          phys.opacity = Math.min(phys.opacity > 0 ? phys.opacity : 0.55, 0.55);
-          phys.depthWrite = false;
+        const srcStd = m as THREE.MeshStandardMaterial;
+        const srcPhys = m as THREE.MeshPhysicalMaterial;
+        const isTransmissiveGlass = Boolean(srcPhys.isMeshPhysicalMaterial && srcPhys.transmission > 0);
+        let safeOpacity = typeof m.opacity === 'number' ? m.opacity : 1;
+        let safeTransparent = Boolean(m.transparent);
+        if (isTransmissiveGlass) {
+          safeTransparent = true;
+          safeOpacity = Math.min(safeOpacity > 0 ? safeOpacity : 0.55, 0.55);
+        } else if (safeOpacity <= 0.02) {
+          safeOpacity = 1;
+          safeTransparent = false;
+        } else if (safeTransparent && safeOpacity >= 0.99 && !('alphaMap' in m && (m as THREE.MeshPhongMaterial).alphaMap)) {
+          safeTransparent = false;
         }
 
-        if (!isTransmissiveGlass && 'opacity' in clone && typeof clone.opacity === 'number') {
-          // Many Blender/Maya FBX exporters write TransparencyFactor=1 -> opacity=0 on solid opaque parts
-          if (clone.opacity <= 0.02) {
-            clone.opacity = 1;
-            clone.transparent = false;
-          } else if (
-            clone.transparent &&
-            clone.opacity >= 0.99 &&
-            !('alphaMap' in clone && (clone as THREE.MeshPhongMaterial).alphaMap)
-          ) {
-            clone.transparent = false;
-          }
-        }
-
-        if (std.isMeshStandardMaterial) {
-          if (!std.metalnessMap && std.metalness < 0.35) {
-            std.roughness = Math.max(std.roughness, 0.58);
-          }
-          // Subtle safety so dark hair/robes don't clip to flat black
-          std.envMapIntensity = Math.min(std.envMapIntensity ?? 1, 0.85);
-          if (std.map) {
-            if (isBrokenOrPlaceholderTexture(std.map)) {
-              applyMissingMapMaterialFallback(clone, astromechRole);
+        if (srcStd.isMeshStandardMaterial && convertStandardToPhong) {
+          const metal = typeof srcStd.metalness === 'number' ? srcStd.metalness : 0.12;
+          const rough = typeof srcStd.roughness === 'number' ? srcStd.roughness : 0.72;
+          const specShade = THREE.MathUtils.clamp(0.14 + metal * 0.28 + (1 - rough) * 0.18, 0.08, 0.48);
+          const phong = new THREE.MeshPhongMaterial({
+            name: srcStd.name,
+            color: srcStd.color ? srcStd.color.clone() : new THREE.Color(0xffffff),
+            map: srcStd.map ?? null,
+            normalMap: srcStd.normalMap ?? null,
+            normalScale: srcStd.normalScale ? srcStd.normalScale.clone() : undefined,
+            emissive: srcStd.emissive ? srcStd.emissive.clone() : new THREE.Color(0x000000),
+            emissiveMap: srcStd.emissiveMap ?? null,
+            emissiveIntensity: srcStd.emissiveIntensity ?? 1,
+            alphaMap: srcStd.alphaMap ?? null,
+            alphaTest: srcStd.alphaTest ?? 0,
+            transparent: safeTransparent,
+            opacity: safeOpacity,
+            depthWrite: isTransmissiveGlass ? false : srcStd.depthWrite,
+            side: srcStd.side,
+            vertexColors: srcStd.vertexColors,
+            specular: new THREE.Color(specShade, specShade, specShade),
+            shininess: THREE.MathUtils.clamp(Math.round((1 - rough) * 52 + 10), 10, 56),
+          });
+          if (phong.map) {
+            if (isBrokenOrPlaceholderTexture(phong.map)) {
+              applyMissingMapMaterialFallback(phong, astromechRole);
             } else {
-              std.map.colorSpace = THREE.SRGBColorSpace;
-              std.map.needsUpdate = true;
+              phong.map.colorSpace = THREE.SRGBColorSpace;
+              phong.map.needsUpdate = true;
             }
+          } else if (astromechRole) {
+            applyMissingMapMaterialFallback(phong, astromechRole);
           }
-        } else if ((clone as THREE.MeshPhongMaterial).isMeshPhongMaterial) {
+          clone = phong;
+        } else {
+          clone = m.clone();
+          const std = clone as THREE.MeshStandardMaterial;
+          const phys = clone as THREE.MeshPhysicalMaterial;
+
+          if (isTransmissiveGlass) {
+            phys.transmission = 0;
+            phys.thickness = 0;
+            phys.transparent = true;
+            phys.opacity = safeOpacity;
+            phys.depthWrite = false;
+          } else if ('opacity' in clone && typeof clone.opacity === 'number') {
+            clone.opacity = safeOpacity;
+            clone.transparent = safeTransparent;
+          }
+
+          if (std.isMeshStandardMaterial) {
+            if (!std.metalnessMap && std.metalness < 0.35) {
+              std.roughness = Math.max(std.roughness, 0.58);
+            }
+            // Subtle safety so dark hair/robes don't clip to flat black
+            std.envMapIntensity = Math.min(std.envMapIntensity ?? 1, 0.85);
+            if (std.map) {
+              if (isBrokenOrPlaceholderTexture(std.map)) {
+                applyMissingMapMaterialFallback(clone, astromechRole);
+              } else {
+                std.map.colorSpace = THREE.SRGBColorSpace;
+                std.map.needsUpdate = true;
+              }
+            }
+          } else if ((clone as THREE.MeshPhongMaterial).isMeshPhongMaterial) {
           const phong = clone as THREE.MeshPhongMaterial;
           if (phong.map && !isBrokenOrPlaceholderTexture(phong.map)) {
             phong.map.colorSpace = THREE.SRGBColorSpace;
@@ -1747,18 +1824,23 @@ export function normalizeGlbMaterials(
           }
         } else if ((clone as THREE.MeshLambertMaterial).isMeshLambertMaterial) {
           const lamb = clone as THREE.MeshLambertMaterial;
-          if (lamb.map) {
-            if (isBrokenOrPlaceholderTexture(lamb.map)) {
-              applyMissingMapMaterialFallback(clone, astromechRole);
-            } else {
-              lamb.map.colorSpace = THREE.SRGBColorSpace;
-              lamb.map.needsUpdate = true;
+            if (lamb.map) {
+              if (isBrokenOrPlaceholderTexture(lamb.map)) {
+                applyMissingMapMaterialFallback(clone, astromechRole);
+              } else {
+                lamb.map.colorSpace = THREE.SRGBColorSpace;
+                lamb.map.needsUpdate = true;
+              }
             }
           }
-        }
 
-        if (!isTransmissiveGlass && std.transparent && std.opacity < 0.98) {
-          std.alphaTest = Math.max(std.alphaTest || 0, 0.05);
+          if (!isTransmissiveGlass && std.transparent && std.opacity < 0.98) {
+            std.alphaTest = Math.max(std.alphaTest || 0, 0.05);
+          }
+        }
+        const cloneStd = clone as THREE.MeshStandardMaterial;
+        if (cloneStd.transparent && cloneStd.opacity < 0.98 && cloneStd.depthWrite !== false) {
+          cloneStd.alphaTest = Math.max(cloneStd.alphaTest || 0, 0.05);
         }
         if (
           hasNegativeDeterminant ||
@@ -2126,8 +2208,8 @@ function retargetClipToCharacterHierarchy(
   srcAction.play();
 
   const duration = Math.max(0.05, sourceClip.duration || 1);
-  const fps = 30;
-  const sampleCount = Math.max(2, Math.min(240, Math.ceil(duration * fps) + 1));
+  const fps = 24;
+  const sampleCount = Math.max(2, Math.min(120, Math.ceil(duration * fps) + 1));
   const times = new Float32Array(sampleCount);
 
   const quatBuffers = new Map<RetargetBoneRole, Float32Array>();
@@ -2140,7 +2222,33 @@ function retargetClipToCharacterHierarchy(
     ? (tgtSnap.restLocalPos.get(tgtSnap.bones.hips) ?? tgtSnap.bones.hips.position).clone()
     : new THREE.Vector3();
 
-  const animatedWorldQuat = new Map<THREE.Object3D, THREE.Quaternion>();
+  const nodeCount = topoNodes.length;
+  const nodeIdxMap = new Map<THREE.Object3D, number>();
+  for (let nIdx = 0; nIdx < nodeCount; nIdx++) {
+    nodeIdxMap.set(topoNodes[nIdx], nIdx);
+  }
+  const parentIdxArr = new Int32Array(nodeCount);
+  const nodeSb: Array<THREE.Object3D | null> = new Array(nodeCount).fill(null);
+  const nodeSbRest: Array<THREE.Quaternion | null> = new Array(nodeCount).fill(null);
+  const nodeTbRest: Array<THREE.Quaternion | null> = new Array(nodeCount).fill(null);
+  const nodeRestOff: Array<THREE.Quaternion | null> = new Array(nodeCount).fill(null);
+  const nodeRestLocal: Array<THREE.Quaternion | null> = new Array(nodeCount).fill(null);
+  const nodeBuf: Array<Float32Array | null> = new Array(nodeCount).fill(null);
+  for (let nIdx = 1; nIdx < nodeCount; nIdx++) {
+    const node = topoNodes[nIdx];
+    parentIdxArr[nIdx] = node.parent ? (nodeIdxMap.get(node.parent) ?? 0) : 0;
+    const role = tgtObjToRole.get(node);
+    if (role) {
+      nodeSb[nIdx] = srcBones[role]!;
+      nodeSbRest[nIdx] = srcRestWorldQuat.get(role)!;
+      nodeTbRest[nIdx] = tgtSnap.restWorldQuat.get(node)!;
+      nodeRestOff[nIdx] = restOffsets.get(role) ?? null;
+      nodeBuf[nIdx] = quatBuffers.get(role) ?? null;
+    } else {
+      nodeRestLocal[nIdx] = tgtSnap.restLocalQuat.get(node) ?? null;
+    }
+  }
+  const animatedWorldQuats = Array.from({ length: nodeCount }, () => new THREE.Quaternion());
   const qSrcCurr = new THREE.Quaternion();
   const qDeltaSrc = new THREE.Quaternion();
   const qDeltaTgt = new THREE.Quaternion();
@@ -2156,47 +2264,41 @@ function retargetClipToCharacterHierarchy(
     srcMixer.setTime(sampleTime);
     srcRoot.updateMatrixWorld(true);
 
-    animatedWorldQuat.clear();
-    animatedWorldQuat.set(targetRoot, tgtSnap.rootRestWorldQuat);
+    animatedWorldQuats[0].copy(tgtSnap.rootRestWorldQuat);
 
-    for (let nIdx = 1; nIdx < topoNodes.length; nIdx++) {
-      const node = topoNodes[nIdx];
-      const parentWorld = node.parent
-        ? animatedWorldQuat.get(node.parent) ?? tgtSnap.rootRestWorldQuat
-        : tgtSnap.rootRestWorldQuat;
-
-      const role = tgtObjToRole.get(node);
-      if (role) {
-        const sb = srcBones[role]!;
-        const sbRest = srcRestWorldQuat.get(role)!;
-        const tbRest = tgtSnap.restWorldQuat.get(node)!;
+    for (let nIdx = 1; nIdx < nodeCount; nIdx++) {
+      const parentWorld = animatedWorldQuats[parentIdxArr[nIdx]];
+      const sb = nodeSb[nIdx];
+      if (sb) {
+        const sbRest = nodeSbRest[nIdx]!;
+        const tbRest = nodeTbRest[nIdx]!;
         sb.getWorldQuaternion(qSrcCurr);
         // Delta world rotation in source space
         qDeltaSrc.copy(qSrcCurr).multiply(qTmp.copy(sbRest).invert());
         // Change of basis into target character space
         qDeltaTgt.copy(qAlign).multiply(qDeltaSrc).multiply(qAlignInv);
         // Apply rest-pose arm/leg flare compensation if applicable
-        const rOff = restOffsets.get(role);
+        const rOff = nodeRestOff[nIdx];
         if (rOff) {
           qDesiredWorld.copy(qDeltaTgt).multiply(rOff).multiply(tbRest);
         } else {
           qDesiredWorld.copy(qDeltaTgt).multiply(tbRest);
         }
         qDesiredWorld.normalize();
-        animatedWorldQuat.set(node, qDesiredWorld.clone());
+        animatedWorldQuats[nIdx].copy(qDesiredWorld);
 
         qLocalOut.copy(parentWorld).invert().multiply(qDesiredWorld).normalize();
-        const buf = quatBuffers.get(role)!;
+        const buf = nodeBuf[nIdx]!;
         buf[i * 4 + 0] = qLocalOut.x;
         buf[i * 4 + 1] = qLocalOut.y;
         buf[i * 4 + 2] = qLocalOut.z;
         buf[i * 4 + 3] = qLocalOut.w;
       } else {
-        const restLocal = tgtSnap.restLocalQuat.get(node);
+        const restLocal = nodeRestLocal[nIdx];
         if (restLocal) {
-          animatedWorldQuat.set(node, parentWorld.clone().multiply(restLocal));
+          animatedWorldQuats[nIdx].copy(parentWorld).multiply(restLocal);
         } else {
-          animatedWorldQuat.set(node, parentWorld.clone());
+          animatedWorldQuats[nIdx].copy(parentWorld);
         }
       }
     }
@@ -2298,6 +2400,8 @@ function findAutoClip(
     walk_to_stop: { include: ['walk to stop', 'walk_to_stop', 'walktostop'] },
     aim_to_down: { include: ['aim to down', 'aim_to_down', 'aimtodown', 'holster'] },
     talk: { include: ['talk', 'speak', 'wave', 'greet', 'gesture'] },
+    idle_2: { include: ['rifle idle 2', 'rifle idle (2)', 'idle_2', 'idle2', 'fidget 1', 'fidget_1'] },
+    idle_3: { include: ['rifle idle 3', 'rifle idle (3)', 'idle_3', 'idle3', 'fidget 2', 'fidget_2'] },
   };
   const spec = specs[role];
   for (const kw of spec.include) {
@@ -2598,11 +2702,13 @@ export async function createGlbCharacterRigInstance(
   const innerRoot = new THREE.Group();
   const cloned = cloneSkinnedObject(gltf.scene);
   normalizeGlbMaterials(cloned);
-  cloned.traverse((obj) => {
-    if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
-      obj.frustumCulled = false;
-    }
-  });
+  if (opts?.slot === 'player') {
+    cloned.traverse((obj) => {
+      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+        obj.frustumCulled = false;
+      }
+    });
+  }
   innerRoot.add(cloned);
   group.add(innerRoot);
 
@@ -3232,6 +3338,8 @@ export async function createGlbCharacterRigInstance(
   applySlotTransform(slotCfg);
   applyClipMap(slotCfg.clipMap || {});
 
+  let idleStillTime = 0;
+
   function updateAnimation(
     dt: number,
     elapsed: number,
@@ -3356,6 +3464,39 @@ export async function createGlbCharacterRigInstance(
           desired = 'walk_to_stop';
         } else {
           desired = 'idle';
+        }
+      }
+
+      if (wantsMove || combatActive || aiming || crouching || talking || speed > 0.12 || (desired !== 'idle' && desired !== 'idle_2' && desired !== 'idle_3')) {
+        idleStillTime = 0;
+      } else {
+        idleStillTime += dt;
+        if (activeRole === 'idle_2') {
+          const act = actions.idle_2;
+          if (act && (!act.isRunning() || act.time >= act.getClip().duration - 0.05)) {
+            desired = 'idle';
+            idleStillTime = 0.5;
+          } else {
+            desired = 'idle_2';
+          }
+        } else if (activeRole === 'idle_3') {
+          const act = actions.idle_3;
+          if (act && (!act.isRunning() || act.time >= act.getClip().duration - 0.05)) {
+            desired = 'idle';
+            idleStillTime = 0.5;
+          } else {
+            desired = 'idle_3';
+          }
+        } else {
+          if (idleStillTime > 12.0 && actions.idle_3) {
+            desired = 'idle_3';
+            idleStillTime = 0;
+          } else if (idleStillTime > 5.0 && actions.idle_2) {
+            desired = 'idle_2';
+            idleStillTime = 0;
+          } else {
+            desired = 'idle';
+          }
         }
       }
 
@@ -3699,7 +3840,8 @@ function createE11MuzzleFlashTexture(): THREE.CanvasTexture {
  */
 export async function loadE11BlasterInstance(
   url = PERMANENT_DEFAULT_BLASTER_URL,
-  targetLength = 0.48
+  targetLength = 0.48,
+  opts?: { includeMuzzleLight?: boolean }
 ): Promise<GlbBlasterInstance | null> {
   if (!blasterGltfPromise) {
     blasterGltfPromise = (async (): Promise<ParsedModelBundle | null> => {
@@ -3731,16 +3873,21 @@ export async function loadE11BlasterInstance(
 
   const model = gltf.scene.clone(true);
   normalizeGlbMaterials(model);
-  // Subtle dark gunmetal polish so the E-11 reads crisply in golden hour light
+  // Subtle dark gunmetal polish & skip expensive shadow casting on tiny handheld 7.9k-tri blasters
   model.traverse((obj) => {
     const m = obj as THREE.Mesh;
     if (!m.isMesh) return;
+    m.castShadow = false;
     const mats = Array.isArray(m.material) ? m.material : [m.material];
     mats.forEach((mat) => {
       const std = mat as THREE.MeshStandardMaterial;
+      const phong = mat as THREE.MeshPhongMaterial;
       if (std && std.isMeshStandardMaterial) {
         std.metalness = Math.max(std.metalness ?? 0.5, 0.55);
         std.roughness = Math.min(std.roughness ?? 0.5, 0.48);
+      } else if (phong && phong.isMeshPhongMaterial) {
+        phong.specular?.setHex(0x525d6b);
+        phong.shininess = Math.max(phong.shininess ?? 32, 42);
       }
     });
   });
@@ -3775,8 +3922,11 @@ export async function loadE11BlasterInstance(
   muzzleFlash.visible = false;
   muzzlePoint.add(muzzleFlash);
 
-  const muzzleLight = new THREE.PointLight(0xff3b30, 0, 7.5, 1.8);
-  muzzlePoint.add(muzzleLight);
+  let muzzleLight: THREE.PointLight | null = null;
+  if (opts?.includeMuzzleLight) {
+    muzzleLight = new THREE.PointLight(0xff3b30, 0, 7.5, 1.8);
+    muzzlePoint.add(muzzleLight);
+  }
 
   const dispose = () => {
     muzzleFlash.geometry.dispose();
@@ -3959,7 +4109,50 @@ export async function loadMosEisleyPackDecor(
     }
   });
 
-  // Normalize shared materials once so all instanced stalls, pillars & props share shaders/textures cleanly
+  // Normalize shared materials once so all instanced stalls, pillars & props use fast crisp Phong lighting
+  const normalizeStaticPropMaterial = (
+    raw: THREE.Material,
+    isTwoSided: boolean,
+    minRoughness: number
+  ): THREE.Material => {
+    const std = raw as THREE.MeshStandardMaterial;
+    if (!std.isMeshStandardMaterial) {
+      const mat = raw.clone();
+      mat.side = isTwoSided ? THREE.DoubleSide : THREE.FrontSide;
+      mat.needsUpdate = true;
+      return mat;
+    }
+    const rough = Math.max(std.roughness ?? 0.85, minRoughness);
+    const metal = Math.min(std.metalness ?? 0.05, 0.35);
+    if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
+    const specShade = THREE.MathUtils.clamp((1 - rough) * 0.42 + metal * 0.32, 0.04, 0.38);
+    const specColor = new THREE.Color(specShade, specShade, specShade);
+    if (std.color && metal > 0.15) {
+      specColor.lerp(std.color, metal * 0.5);
+    }
+    return new THREE.MeshPhongMaterial({
+      name: std.name,
+      color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
+      map: std.map ?? null,
+      normalMap: std.normalMap ?? null,
+      normalScale: std.normalScale ? std.normalScale.clone() : new THREE.Vector2(1, 1),
+      bumpMap: std.bumpMap ?? null,
+      bumpScale: std.bumpScale ?? 1,
+      aoMap: std.aoMap ?? null,
+      aoMapIntensity: std.aoMapIntensity ?? 1,
+      emissive: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
+      emissiveMap: std.emissiveMap ?? null,
+      emissiveIntensity: std.emissiveIntensity ?? 1,
+      alphaMap: std.alphaMap ?? null,
+      alphaTest: std.alphaTest ?? 0,
+      transparent: std.transparent,
+      opacity: std.opacity,
+      vertexColors: std.vertexColors,
+      specular: specColor,
+      shininess: Math.round(THREE.MathUtils.lerp(6, 44, 1 - rough)),
+      side: isTwoSided ? THREE.DoubleSide : THREE.FrontSide,
+    });
+  };
   const ownedMaterials = new Set<THREE.Material>();
   const matCloneMap = new Map<string, THREE.Material>();
   const makePreparedClone = (src: THREE.Object3D, castShadow: boolean): THREE.Object3D => {
@@ -3973,23 +4166,21 @@ export async function loadMosEisleyPackDecor(
       if (!m.isMesh) return;
       m.castShadow = castShadow;
       m.receiveShadow = true;
+      const negDet = m.matrixWorld.determinant() < 0;
+      const meshLabel = `${m.name || ''} ${m.parent?.name || ''}`;
       const rawMats = Array.isArray(m.material) ? m.material : [m.material];
       const nextMats = rawMats.map((raw) => {
         if (!raw) return raw;
-        const cached = matCloneMap.get(raw.uuid);
+        const isTwoSided =
+          negDet ||
+          /cloth|tarp|tent|canopy|curtain|fabric|banner|flag|leaf|leaves|foliage|sail|awni/i.test(
+            `${meshLabel} ${raw.name || ''}`
+          );
+        const cacheKey = `${raw.uuid}::${isTwoSided ? 2 : 0}`;
+        const cached = matCloneMap.get(cacheKey);
         if (cached) return cached;
-        const mat = raw.clone();
-        const std = mat as THREE.MeshStandardMaterial;
-        if (std.isMeshStandardMaterial) {
-          std.roughness = Math.max(std.roughness ?? 0.85, 0.78);
-          std.metalness = Math.min(std.metalness ?? 0.1, 0.45);
-          if (std.map) {
-            std.map.colorSpace = THREE.SRGBColorSpace;
-          }
-          std.side = THREE.DoubleSide;
-          std.needsUpdate = true;
-        }
-        matCloneMap.set(raw.uuid, mat);
+        const mat = normalizeStaticPropMaterial(raw, isTwoSided, 0.78);
+        matCloneMap.set(cacheKey, mat);
         ownedMaterials.add(mat);
         return mat;
       });
@@ -4258,21 +4449,56 @@ function buildKitbashTemplate(
       if (!m.isMesh) return;
       m.castShadow = castShadow;
       m.receiveShadow = true;
+      const negDet = m.matrixWorld.determinant() < 0;
+      const meshLabel = `${m.name || ''} ${m.parent?.name || ''}`;
       const mats = Array.isArray(m.material) ? m.material : [m.material];
       const nextMats = mats.map((raw) => {
         if (!raw) return raw;
-        const cached = matCache.get(raw.uuid);
+        const isTwoSided =
+          negDet ||
+          /cloth|tarp|tent|canopy|curtain|fabric|banner|flag|leaf|leaves|foliage|sail|awni/i.test(
+            `${meshLabel} ${raw.name || ''}`
+          );
+        const cacheKey = `${raw.uuid}::${isTwoSided ? 2 : 0}`;
+        const cached = matCache.get(cacheKey);
         if (cached) return cached;
-        const mat = raw.clone();
-        const std = mat as THREE.MeshStandardMaterial;
-        if (std.isMeshStandardMaterial) {
-          std.roughness = Math.max(std.roughness ?? 0.85, 0.82);
-          std.metalness = Math.min(std.metalness ?? 0.05, 0.3);
-          if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
-          std.side = THREE.DoubleSide;
-          std.needsUpdate = true;
-        }
-        matCache.set(raw.uuid, mat);
+        const std = raw as THREE.MeshStandardMaterial;
+        const mat = std.isMeshStandardMaterial
+          ? (() => {
+              const rough = Math.max(std.roughness ?? 0.85, 0.82);
+              const metal = Math.min(std.metalness ?? 0.05, 0.3);
+              if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
+              const sp = THREE.MathUtils.clamp((1 - rough) * 0.38 + metal * 0.28, 0.04, 0.32);
+              return new THREE.MeshPhongMaterial({
+                name: std.name,
+                color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
+                map: std.map ?? null,
+                normalMap: std.normalMap ?? null,
+                normalScale: std.normalScale ? std.normalScale.clone() : new THREE.Vector2(1, 1),
+                bumpMap: std.bumpMap ?? null,
+                bumpScale: std.bumpScale ?? 1,
+                aoMap: std.aoMap ?? null,
+                aoMapIntensity: std.aoMapIntensity ?? 1,
+                emissive: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
+                emissiveMap: std.emissiveMap ?? null,
+                emissiveIntensity: std.emissiveIntensity ?? 1,
+                alphaMap: std.alphaMap ?? null,
+                alphaTest: std.alphaTest ?? 0,
+                transparent: std.transparent,
+                opacity: std.opacity,
+                vertexColors: std.vertexColors,
+                specular: new THREE.Color(sp, sp, sp),
+                shininess: Math.round(THREE.MathUtils.lerp(6, 38, 1 - rough)),
+                side: isTwoSided ? THREE.DoubleSide : THREE.FrontSide,
+              });
+            })()
+          : (() => {
+              const m = raw.clone();
+              m.side = isTwoSided ? THREE.DoubleSide : THREE.FrontSide;
+              m.needsUpdate = true;
+              return m;
+            })();
+        matCache.set(cacheKey, mat);
         ownedMaterials.add(mat);
         return mat;
       });
@@ -4356,21 +4582,56 @@ export async function loadMosEisleyBuildingsDecor(
       }
       m.castShadow = opts.castShadow;
       m.receiveShadow = true;
+      const negDet = m.matrixWorld.determinant() < 0;
+      const meshLabel = `${m.name || ''} ${m.parent?.name || ''}`;
       const mats = Array.isArray(m.material) ? m.material : [m.material];
       const nextMats = mats.map((raw) => {
         if (!raw) return raw;
-        const hit = matMap.get(raw.uuid);
+        const isTwoSided =
+          negDet ||
+          /cloth|tarp|tent|canopy|curtain|fabric|banner|flag|leaf|leaves|foliage|sail|awni/i.test(
+            `${meshLabel} ${raw.name || ''}`
+          );
+        const cacheKey = `${raw.uuid}::${isTwoSided ? 2 : 0}`;
+        const hit = matMap.get(cacheKey);
         if (hit) return hit;
-        const mat = raw.clone();
-        const std = mat as THREE.MeshStandardMaterial;
-        if (std.isMeshStandardMaterial) {
-          std.roughness = Math.max(std.roughness ?? 0.85, 0.82);
-          std.metalness = Math.min(std.metalness ?? 0.05, 0.25);
-          if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
-          std.side = THREE.DoubleSide;
-          std.needsUpdate = true;
-        }
-        matMap.set(raw.uuid, mat);
+        const std = raw as THREE.MeshStandardMaterial;
+        const mat = std.isMeshStandardMaterial
+          ? (() => {
+              const rough = Math.max(std.roughness ?? 0.85, 0.82);
+              const metal = Math.min(std.metalness ?? 0.05, 0.25);
+              if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
+              const sp = THREE.MathUtils.clamp((1 - rough) * 0.34 + metal * 0.24, 0.04, 0.28);
+              return new THREE.MeshPhongMaterial({
+                name: std.name,
+                color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
+                map: std.map ?? null,
+                normalMap: std.normalMap ?? null,
+                normalScale: std.normalScale ? std.normalScale.clone() : new THREE.Vector2(1, 1),
+                bumpMap: std.bumpMap ?? null,
+                bumpScale: std.bumpScale ?? 1,
+                aoMap: std.aoMap ?? null,
+                aoMapIntensity: std.aoMapIntensity ?? 1,
+                emissive: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
+                emissiveMap: std.emissiveMap ?? null,
+                emissiveIntensity: std.emissiveIntensity ?? 1,
+                alphaMap: std.alphaMap ?? null,
+                alphaTest: std.alphaTest ?? 0,
+                transparent: std.transparent,
+                opacity: std.opacity,
+                vertexColors: std.vertexColors,
+                specular: new THREE.Color(sp, sp, sp),
+                shininess: Math.round(THREE.MathUtils.lerp(6, 34, 1 - rough)),
+                side: isTwoSided ? THREE.DoubleSide : THREE.FrontSide,
+              });
+            })()
+          : (() => {
+              const m = raw.clone();
+              m.side = isTwoSided ? THREE.DoubleSide : THREE.FrontSide;
+              m.needsUpdate = true;
+              return m;
+            })();
+        matMap.set(cacheKey, mat);
         ownedMaterials.add(mat);
         return mat;
       });

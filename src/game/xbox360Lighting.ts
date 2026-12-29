@@ -106,19 +106,27 @@ export function createXbox360LightingRig(
       ? 'low'
       : qualityTier ?? (isTouchDevice ? 'medium' : 'high');
 
-    // Keep PCFSoftShadowMap consistent when enabled so adaptive perf tiers never visibly switch shadow quality
-    const desiredType = enabled ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    // Hardware PCFShadowMap + tighter shadow frustum gives crisp texels at far lower shadow-pass cost
+    const desiredType = THREE.PCFShadowMap;
     const desiredSize = isSoftwareGl
       ? 512
       : !enabled
-      ? 1024
+      ? isTouchDevice
+        ? 512
+        : 768
+      : isTouchDevice
+      ? effectiveTier === 'high'
+        ? 896
+        : effectiveTier === 'medium'
+        ? 768
+        : 512
       : effectiveTier === 'high'
-      ? 2048
+      ? 1280
       : effectiveTier === 'medium'
       ? 1024
-      : 1024;
-    const desiredExtent = isSoftwareGl ? 28 : isTouchDevice ? 32 : 38;
-    const desiredRadius = enabled ? (effectiveTier === 'high' ? 1.85 : 1.5) : 1.0;
+      : 768;
+    const desiredExtent = isSoftwareGl ? 20 : isTouchDevice ? 20 : 28;
+    const desiredRadius = enabled ? 1.15 : 1.0;
 
     let changed = false;
     if (r.shadowMap.type !== desiredType) {
@@ -323,7 +331,7 @@ export function createXbox360LightingRig(
     cam: THREE.PerspectiveCamera,
     _enabled: boolean
   ) {
-    // Crisp direct forward render — zero bloom halo, zero sun-shaft pass, native mobile speed
+    // Crisp direct forward render — full native resolution & clean color pipeline
     r.setRenderTarget(null);
     r.render(sc, cam);
   }

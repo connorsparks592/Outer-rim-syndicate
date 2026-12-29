@@ -58,7 +58,9 @@ export interface ModelManagerModalProps {
 }
 
 const CLIP_ROLES: Array<{ key: GlbClipRole; label: string }> = [
-  { key: 'idle', label: 'Idle' },
+  { key: 'idle', label: 'Idle (Rifle Idle 1)' },
+  { key: 'idle_2', label: 'Idle Fidget 2 (Rifle Idle 2)' },
+  { key: 'idle_3', label: 'Idle Fidget 3 (Rifle Idle 3)' },
   { key: 'aim', label: 'Aim (Idle)' },
   { key: 'walk', label: 'Walk Forward' },
   { key: 'walk_left', label: 'Walk Left' },

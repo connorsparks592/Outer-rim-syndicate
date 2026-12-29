@@ -261,6 +261,23 @@ test('perfOptimizer picks device tier and adapts smoothly on frame drops', () =>
   }
   assert.equal(recovered, true);
   assert.equal(gov.tier, 'high');
+
+  // Locked 30fps paced frames (~33.3ms) should hold current tier without false downgrades
+  const gov30 = createPerfGovernor('balanced');
+  let downgraded30 = false;
+  for (let i = 0; i < 80; i++) {
+    if (recordPerfSample(gov30, 33.4, 3 + i * 0.033, 30)) downgraded30 = true;
+  }
+  assert.equal(downgraded30, false);
+  assert.equal(gov30.tier, 'balanced');
+
+  // Sustained slow frames (< 25fps -> ~42ms) in 30fps mode should still step down
+  let slowDowngraded30 = false;
+  for (let i = 0; i < 80; i++) {
+    if (recordPerfSample(gov30, 42, 6 + i * 0.042, 30)) slowDowngraded30 = true;
+  }
+  assert.equal(slowDowngraded30, true);
+  assert.equal(gov30.tier, 'performance');
 });
 
 test('shouldRenderPodraceBroadcast skips lobby, off-zone, and non-stand spectator cams', () => {

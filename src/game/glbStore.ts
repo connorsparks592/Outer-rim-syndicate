@@ -107,6 +107,8 @@ export type GlbCategory = 'character' | 'prop' | 'building' | 'animation';
 
 export type GlbClipRole =
   | 'idle'
+  | 'idle_2'
+  | 'idle_3'
   | 'walk'
   | 'walk_left'
   | 'walk_right'

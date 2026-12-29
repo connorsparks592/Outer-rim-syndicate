@@ -290,6 +290,7 @@ import {
   loadMosEisleyPackDecor,
   revokeAllGlbObjectUrls,
   revokeSlotObjectUrl,
+  setGlbMaxTextureDim,
   setGlbTextureAnisotropy,
   type GlbBlasterInstance,
   type GlbCharacterInstance,
@@ -2322,6 +2323,14 @@ export default function App() {
     }
   });
   const xbox360LightingRef = useRef(xbox360LightingEnabled);
+  const [targetFps, setTargetFps] = useState<30 | 60>(() => {
+    try {
+      return localStorage.getItem('outer_rim_target_fps_v1') === '60' ? 60 : 30;
+    } catch {
+      return 30;
+    }
+  });
+  const targetFpsRef = useRef<30 | 60>(targetFps);
   const [modelsOpen, setModelsOpen] = useState(false);
   const [modelsInitialTab, setModelsInitialTab] = useState<'library' | 'characters' | 'world' | 'textures'>('library');
   const [glbAssets, setGlbAssets] = useState<GlbAssetMeta[]>([]);
@@ -3377,6 +3386,19 @@ export default function App() {
     });
   }, []);
 
+  const toggleTargetFps = useCallback(() => {
+    setTargetFps((prev) => {
+      const next: 30 | 60 = prev === 30 ? 60 : 30;
+      targetFpsRef.current = next;
+      try {
+        localStorage.setItem('outer_rim_target_fps_v1', String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
   // Load permanent project GLB models, textures & check IndexedDB binary override on mount
   useEffect(() => {
     let active = true;
@@ -3956,7 +3978,9 @@ export default function App() {
                 ['run', /run|sprint|jog|dash/i],
                 ['walk', /walk|stroll|stride|move/i],
                 ['talk', /talk|speak|wave|greet|gesture/i],
-                ['idle', /idle|stand|breathe|rest/i],
+                ['idle_3', /(?:idle[_\s-]*3|idle[_\s-]*\(3\)|fidget[_\s-]*2)/i],
+                ['idle_2', /(?:idle[_\s-]*2|idle[_\s-]*\(2\)|fidget[_\s-]*1)/i],
+                ['idle', /(?:idle[_\s-]*1|idle[_\s-]*\(1\)|idle|stand|breathe|rest)/i],
               ];
               let wiredCount = 0;
 
@@ -4659,7 +4683,7 @@ export default function App() {
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = !isSoftwareGl;
-    renderer.shadowMap.type = xbox360LightingRef.current ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
@@ -4677,9 +4701,10 @@ export default function App() {
       depthBuffer: true,
     });
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    const effectiveAniso = isSoftwareGl ? 2 : Math.min(16, maxAniso);
+    const effectiveAniso = isSoftwareGl ? 2 : isTouchDeviceBoot ? Math.min(4, maxAniso) : Math.min(8, maxAniso);
     setCharacterTextureAnisotropy(effectiveAniso);
     setGlbTextureAnisotropy(effectiveAniso);
+    setGlbMaxTextureDim(isSoftwareGl ? 512 : isTouchDeviceBoot ? 768 : 1024);
     const tex = createProceduralTextures(effectiveAniso);
     const textureDefaults = snapshotTextureDefaults(tex);
     if (Object.keys(textureManifestRef.current.slots).length > 0) {
@@ -4898,6 +4923,9 @@ export default function App() {
     );
     const isTouchHardware =
       navigator.maxTouchPoints > 0 || Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+    if (isTouchHardware) {
+      xbox360Rig.rimLight.visible = false;
+    }
     let activeSandQuality: SandQualityTier = resolveSandQualityTier(
       perfGovernor.tier,
       isTouchHardware,
@@ -6821,8 +6849,8 @@ export default function App() {
     eisleyExpansion.expansion2.rovingDroids.forEach((rd) => stripCityShadows(rd.group));
     eisleyExpansion.expansion2.lowSpeeders.forEach((ls) => stripCityShadows(ls.group));
     eisleyExpansion.details.dynamicExclude.forEach((o) => cityExclude.add(o));
-    // Spatial cell chunking (52m) enables frustum culling on BOTH main pass and shadow pass!
-    batchStaticGroup(spaceportGroup, cityExclude, 2.8, 52);
+    // Spatial cell chunking (36m) enables tight frustum culling on BOTH main pass and shadow pass!
+    batchStaticGroup(spaceportGroup, cityExclude, 2.8, 36);
     // Batch each sector & pass-2 static group individually so draw calls plummet while culling stays intact!
     const emptyExclude = new Set<THREE.Object3D>();
     const sectorExclude = new Set<THREE.Object3D>([
@@ -7073,6 +7101,7 @@ export default function App() {
         }
         return;
       }
+      let spawnBatchIdx = 0;
       for (const c of targets) {
         const prev = glbNpcClones.get(c);
         if (prev && prev.assetId === cfg.assetId) {
@@ -7116,6 +7145,11 @@ export default function App() {
         setActorNativeMeshesVisible(c.group, false, inst.group);
         c.group.add(inst.group);
         glbNpcClones.set(c, { slot, assetId: cfg.assetId, inst, blaster });
+        spawnBatchIdx += 1;
+        if (spawnBatchIdx % 2 === 0) {
+          await new Promise<void>((r) => setTimeout(r, 0));
+          if (engineDisposed || glbNpcReqSeq[slot] !== reqId) return;
+        }
       }
     };
 
@@ -7266,6 +7300,13 @@ export default function App() {
     fpvBlasterGroup.position.set(0.16, -0.26, -0.38);
     fpvBlasterGroup.rotation.set(0.01, 0.03, 0);
     camera.add(fpvBlasterGroup);
+    // Keep FPV muzzle light permanently mounted on camera so toggling 1st-person never recompiles scene shaders
+    fpvBlaster.muzzleLight.parent?.remove(fpvBlaster.muzzleLight);
+    fpvBlaster.muzzleLight.position.set(0.22, -0.20, -0.92);
+    camera.add(fpvBlaster.muzzleLight);
+    // Single pre-compiled TPV muzzle flash PointLight (prevents async GLB loads from altering NUM_POINT_LIGHTS)
+    const tpvMuzzleLight = new THREE.PointLight(0x38bdf8, 0, 8.5, 1.8);
+    scene.add(tpvMuzzleLight);
 
     // Load permanent Imperial E-11 Blaster GLB and rig it onto 3rd-person hand, rigged GLB rightHand bone & 1st-person viewmodel
     const reloadBlasterGlbImpl = async (cacheBust = false) => {
@@ -7348,6 +7389,7 @@ export default function App() {
       proceduralMarketStalls.forEach((s) => {
         s.visible = false;
       });
+      batchStaticGroup(decor.group, new Set<THREE.Object3D>(), 2.8, 36);
       spaceportGroup.add(decor.group);
       decor.pillarColliders.forEach((c) => spaceCircles.push(c));
       decor.propColliders.forEach((c) => spaceCircles.push(c));
@@ -7416,6 +7458,7 @@ export default function App() {
         eisleyExpansion.details.hideDishesOverBoxes(replacedBoxes);
         eisleyExpansion.expansion2.hidePropsOverBoxes(replacedBoxes);
       }
+      batchStaticGroup(bDecor.group, new Set<THREE.Object3D>(), 2.8, 36);
       spaceportGroup.add(bDecor.group);
       if (renderer.shadowMap.enabled) {
         renderer.shadowMap.needsUpdate = true;
@@ -7459,6 +7502,7 @@ export default function App() {
         eisleyExpansion.details.hideDishesOverBoxes(alleyBoxes);
         eisleyExpansion.expansion2.hidePropsOverBoxes(alleyBoxes);
       }
+      batchStaticGroup(kDecor.group, new Set<THREE.Object3D>(), 2.8, 36);
       spaceportGroup.add(kDecor.group);
       kDecor.colliders.forEach((c) => spaceCircles.push(c));
       if (renderer.shadowMap.enabled) {
@@ -8381,9 +8425,9 @@ export default function App() {
       showToast('Returned to Arena Ground Lobby', 1.8);
     }
 
-    // Pool all static & animated outdoor landmark PointLights into 6 fixed scene lights
+    // Pool all static & animated outdoor landmark PointLights into 3 fixed scene lights
     // with hysteresis + smooth fade crossfades scored from player position (never camera pan!)
-    const OUTDOOR_POOL_COUNT = 6;
+    const OUTDOOR_POOL_COUNT = 3;
     interface OutdoorPooledLightSource {
       zone: 'spaceport' | 'jundland' | 'mos_espa';
       source: THREE.PointLight;
@@ -8457,6 +8501,9 @@ export default function App() {
     const _outdoorBestPos = Array.from({ length: OUTDOOR_POOL_COUNT }, () => new THREE.Vector3());
     const outdoorPoolSlotSource = new Int32Array(OUTDOOR_POOL_COUNT).fill(-1);
     const outdoorPoolSlotPending = new Int32Array(OUTDOOR_POOL_COUNT).fill(-1);
+    const _outdoorClaimedSources = new Set<number>();
+    const _outdoorNeedsReplacement: number[] = [];
+    const _outdoorFreeCandidates: number[] = [];
     let lastOutdoorPoolZone: ZoneId | null = null;
 
     function computeOutdoorSourceMetrics(
@@ -8569,13 +8616,13 @@ export default function App() {
 
       // Hysteresis: retain currently bound lights unless out of range or clearly beaten
       const worstCandScore = _outdoorBestScore[OUTDOOR_POOL_COUNT - 1];
-      const claimedSources = new Set<number>();
-      const needsReplacement: number[] = [];
+      _outdoorClaimedSources.clear();
+      _outdoorNeedsReplacement.length = 0;
 
       for (let slot = 0; slot < OUTDOOR_POOL_COUNT; slot++) {
         const curIdx = outdoorPoolSlotSource[slot];
         if (curIdx < 0) {
-          needsReplacement.push(slot);
+          _outdoorNeedsReplacement.push(slot);
           continue;
         }
         const curMetrics = computeOutdoorSourceMetrics(
@@ -8592,7 +8639,7 @@ export default function App() {
           (inTop || (curMetrics !== null && curMetrics.distSq <= worstCandScore * 1.6));
 
         if (keepViaHysteresis && curMetrics) {
-          claimedSources.add(curIdx);
+          _outdoorClaimedSources.add(curIdx);
           outdoorPoolSlotPending[slot] = -1;
           const dst = outdoorPoolLights[slot];
           const src = outdoorPracticalSources[curIdx].source;
@@ -8603,25 +8650,26 @@ export default function App() {
           dst.position.copy(_outdoorPoolPos);
           dst.intensity = THREE.MathUtils.damp(dst.intensity, curMetrics.intensity, 6.5, dt);
         } else {
-          needsReplacement.push(slot);
+          _outdoorNeedsReplacement.push(slot);
         }
       }
 
       // Collect unassigned top candidates
-      const freeCandidates: number[] = [];
+      _outdoorFreeCandidates.length = 0;
       for (let c = 0; c < OUTDOOR_POOL_COUNT; c++) {
         const candIdx = _outdoorBestIdx[c];
-        if (candIdx >= 0 && !claimedSources.has(candIdx)) {
-          freeCandidates.push(c);
+        if (candIdx >= 0 && !_outdoorClaimedSources.has(candIdx)) {
+          _outdoorFreeCandidates.push(c);
         }
       }
 
       let candCursor = 0;
-      for (const slot of needsReplacement) {
+      for (const slot of _outdoorNeedsReplacement) {
         const dst = outdoorPoolLights[slot];
         dst.visible = true;
         const curIdx = outdoorPoolSlotSource[slot];
-        const nextCandSlot = candCursor < freeCandidates.length ? freeCandidates[candCursor++] : -1;
+        const nextCandSlot =
+          candCursor < _outdoorFreeCandidates.length ? _outdoorFreeCandidates[candCursor++] : -1;
         const nextSrcIdx = nextCandSlot >= 0 ? _outdoorBestIdx[nextCandSlot] : -1;
         outdoorPoolSlotPending[slot] = nextSrcIdx;
 
@@ -9235,6 +9283,7 @@ export default function App() {
         return;
       }
 
+      let r2BatchIdx = 0;
       for (const { zone, root } of worldTargets) {
         const prev = customR2d2Rigs.get(root);
         if (prev && prev.assetId === cfg.assetId) {
@@ -9264,6 +9313,11 @@ export default function App() {
         setActorNativeMeshesVisible(root, false, inst.group);
         root.add(inst.group);
         customR2d2Rigs.set(root, { zone, assetId: cfg.assetId, inst });
+        r2BatchIdx += 1;
+        if (r2BatchIdx % 2 === 0) {
+          await new Promise<void>((r) => setTimeout(r, 0));
+          if (engineDisposed || r2d2WorldReqSeq !== reqId) return;
+        }
       }
     };
 
@@ -9291,6 +9345,7 @@ export default function App() {
         return;
       }
 
+      let mouseBatchIdx = 0;
       for (const { zone, droid } of worldTargets) {
         const prev = customMouseDroidRigs.get(droid);
         if (prev && prev.assetId === cfg.assetId) {
@@ -9320,6 +9375,11 @@ export default function App() {
         setActorNativeMeshesVisible(droid.group, false, inst.group);
         droid.group.add(inst.group);
         customMouseDroidRigs.set(droid, { zone, assetId: cfg.assetId, inst });
+        mouseBatchIdx += 1;
+        if (mouseBatchIdx % 2 === 0) {
+          await new Promise<void>((r) => setTimeout(r, 0));
+          if (engineDisposed || mouseDroidWorldReqSeq !== reqId) return;
+        }
       }
     };
 
@@ -9356,6 +9416,7 @@ export default function App() {
         return;
       }
 
+      let gonkBatchIdx = 0;
       for (const { zone, root } of worldTargets) {
         const prev = customGonkDroidRigs.get(root);
         if (prev && prev.assetId === cfg.assetId) {
@@ -9385,6 +9446,11 @@ export default function App() {
         setActorNativeMeshesVisible(root, false, inst.group);
         root.add(inst.group);
         customGonkDroidRigs.set(root, { zone, assetId: cfg.assetId, inst });
+        gonkBatchIdx += 1;
+        if (gonkBatchIdx % 2 === 0) {
+          await new Promise<void>((r) => setTimeout(r, 0));
+          if (engineDisposed || gonkDroidWorldReqSeq !== reqId) return;
+        }
       }
     };
 
@@ -13414,6 +13480,7 @@ export default function App() {
     // ------------------------------------------------------------------------
     const startPerfMs = performance.now();
     let lastPerfMs = startPerfMs;
+    let lastRenderDispatchMs = startPerfMs - 40;
     let frameCounter = 0;
     let frameId = 0;
     let disposed = false;
@@ -13482,6 +13549,7 @@ export default function App() {
       const elapsed = (nowMs - startPerfMs) / 1000;
       frameCounter += 1;
       let isMoving = false;
+      let hudFlushedThisFrame = false;
 
       const gp: XboxGamepadInput = pollXboxGamepad(gamepadEdge, nowMs);
       if (gp.connected !== gamepadConnectedRef.current) {
@@ -13627,9 +13695,9 @@ export default function App() {
       }
 
       if (!game.paused && !isSoftwareGl) {
-        if (recordPerfSample(perfGovernor, rawFrameMs, elapsed)) {
+        if (recordPerfSample(perfGovernor, rawFrameMs, elapsed, targetFpsRef.current)) {
           perfCfg = getPerfConfig(perfGovernor.tier);
-          // Keep native crisp pixel ratio; adapt only shadows, particles, and cadence.
+          applyRendererPixelRatio(perfCfg.pixelRatioCap);
           activeSandQuality = resolveSandQualityTier(
             perfGovernor.tier,
             isTouchHardware,
@@ -13708,10 +13776,14 @@ export default function App() {
           scene.fog.near = (zDef.fogNear ?? 28) * dayNight.fogNearScale;
           scene.fog.far = (zDef.fogFar ?? 132) * dayNight.fogFarScale;
         }
-        // Keep rust canyon sand shader uniforms & living desert FX synced
-        spaceportSandMaterial.update(elapsed, dayNight.keyLightDir, dayNight.nightFactor, activeSandQuality);
-        jundlandData.sandMaterial.update(elapsed, dayNight.keyLightDir, dayNight.nightFactor, activeSandQuality);
-        mosEspaData.sandMaterial.update(elapsed, dayNight.keyLightDir, dayNight.nightFactor, activeSandQuality);
+        // Keep rust canyon sand shader uniforms & living desert FX synced for active zone only
+        if (game.zone === 'spaceport') {
+          spaceportSandMaterial.update(elapsed, dayNight.keyLightDir, dayNight.nightFactor, activeSandQuality);
+        } else if (game.zone === 'jundland') {
+          jundlandData.sandMaterial.update(elapsed, dayNight.keyLightDir, dayNight.nightFactor, activeSandQuality);
+        } else if (game.zone === 'mos_espa') {
+          mosEspaData.sandMaterial.update(elapsed, dayNight.keyLightDir, dayNight.nightFactor, activeSandQuality);
+        }
         jundlandDesertFX.update(
           dt,
           elapsed,
@@ -13902,7 +13974,7 @@ export default function App() {
 
         const animateOutdoorCitizen = (c: CitizenActor, amp: number, idleRate: number) => {
           const distToCam = Math.hypot(c.group.position.x - game.px, c.group.position.z - game.pz);
-          const show = c.group.visible ? distToCam <= 62 : distToCam <= 54;
+          const show = c.group.visible ? distToCam <= 52 : distToCam <= 46;
           if (c.group.visible !== show) c.group.visible = show;
           if (!show) return;
 
@@ -14792,7 +14864,7 @@ export default function App() {
       for (const d of zoneDroids[game.zone]) {
         if (game.zone === 'spaceport') {
           const dd = Math.hypot(d.group.position.x - game.px, d.group.position.z - game.pz);
-          const show = d.group.visible ? dd <= 60 : dd <= 52;
+          const show = d.group.visible ? dd <= 52 : dd <= 46;
           if (d.group.visible !== show) d.group.visible = show;
           if (!show) continue;
         }
@@ -15010,18 +15082,24 @@ export default function App() {
         const flashScale = 0.8 + Math.random() * 0.55;
         fpvBlaster.muzzleFlash.visible = !glbE11Fpv && flashOn && game.firstPerson && !game.seatedSeatId;
         fpvBlaster.muzzleFlash.scale.setScalar(flashScale);
-        fpvBlaster.muzzleLight.intensity = !glbE11Fpv && flashOn && game.firstPerson && !game.seatedSeatId ? 18 : 0;
         if (glbE11Fpv) {
+          fpvBlaster.muzzleLight.color.setHex(clsBoltHex);
+          fpvBlaster.muzzleLight.intensity = flashOn && game.firstPerson && !game.seatedSeatId ? 16 : 0;
           glbE11Fpv.muzzleFlash.visible = flashOn && game.firstPerson && !game.seatedSeatId;
           glbE11Fpv.muzzleFlash.scale.setScalar(flashScale * 1.15);
-          glbE11Fpv.muzzleLight.color.setHex(clsBoltHex);
-          glbE11Fpv.muzzleLight.intensity = flashOn && game.firstPerson && !game.seatedSeatId ? 16 : 0;
+        } else {
+          fpvBlaster.muzzleLight.color.setHex(clsBoltHex);
+          fpvBlaster.muzzleLight.intensity = flashOn && game.firstPerson && !game.seatedSeatId ? 18 : 0;
         }
+        let tpvFlashWorldActive = false;
         if (glbE11Tpv) {
-          glbE11Tpv.muzzleFlash.visible = !hideNativeGear && flashOn && !game.firstPerson && !game.seatedSeatId;
+          const showTpvE11 = !hideNativeGear && flashOn && !game.firstPerson && !game.seatedSeatId;
+          glbE11Tpv.muzzleFlash.visible = showTpvE11;
           glbE11Tpv.muzzleFlash.scale.setScalar(flashScale * 1.15);
-          glbE11Tpv.muzzleLight.color.setHex(clsBoltHex);
-          glbE11Tpv.muzzleLight.intensity = !hideNativeGear && flashOn && !game.firstPerson && !game.seatedSeatId ? 14 : 0;
+          if (showTpvE11) {
+            glbE11Tpv.muzzlePoint.getWorldPosition(tpvMuzzleLight.position);
+            tpvFlashWorldActive = true;
+          }
         }
         if (glbE11GlbPlayer) {
           const activeGlbRole = glbPlayerInst?.activeRole;
@@ -15037,9 +15115,13 @@ export default function App() {
           glbE11GlbPlayer.group.visible = glbVisible;
           glbE11GlbPlayer.muzzleFlash.visible = glbVisible && flashOn;
           glbE11GlbPlayer.muzzleFlash.scale.setScalar(flashScale * 1.15);
-          glbE11GlbPlayer.muzzleLight.color.setHex(clsBoltHex);
-          glbE11GlbPlayer.muzzleLight.intensity = glbVisible && flashOn ? 14 : 0;
+          if (glbVisible && flashOn) {
+            glbE11GlbPlayer.muzzlePoint.getWorldPosition(tpvMuzzleLight.position);
+            tpvFlashWorldActive = true;
+          }
         }
+        tpvMuzzleLight.color.setHex(clsBoltHex);
+        tpvMuzzleLight.intensity = tpvFlashWorldActive ? 14 : 0;
         if (playerRig.muzzleFlash) {
           playerRig.muzzleFlash.visible = !hideNativeGear && !glbE11Tpv && flashOn && !game.firstPerson && !game.seatedSeatId;
           playerRig.muzzleFlash.scale.setScalar(flashScale);
@@ -15638,29 +15720,52 @@ export default function App() {
           }
           glbPlayerInst.group.rotation.copy(playerRig.group.rotation);
           glbPlayerInst.blobShadow.visible = !isMountedInWastes;
-          glbPlayerInst.updateAnimation(
-            dt,
-            elapsed,
-            isMoving && !isMountedInWastes ? speed : 0,
-            sprinting && !isMountedInWastes,
-            (game.gunDrawn || game.adsHeld) && !isMountedInWastes,
-            Boolean(game.activeDialogueNpcId),
-            (game.muzzleFlashTimer > 0 || game.aimTimer > 0) && !isMountedInWastes,
-            {
-              crouching: isCrouching,
-              downed: game.downed && !isMountedInWastes,
-              ads: game.adsHeld && !isMountedInWastes,
-              moveLocalX,
-              moveLocalZ,
-            }
-          );
+          if (glbPlayerInst.group.visible) {
+            glbPlayerInst.updateAnimation(
+              dt,
+              elapsed,
+              isMoving && !isMountedInWastes ? speed : 0,
+              sprinting && !isMountedInWastes,
+              (game.gunDrawn || game.adsHeld) && !isMountedInWastes,
+              Boolean(game.activeDialogueNpcId),
+              (game.muzzleFlashTimer > 0 || game.aimTimer > 0) && !isMountedInWastes,
+              {
+                crouching: isCrouching,
+                downed: game.downed && !isMountedInWastes,
+                ads: game.adsHeld && !isMountedInWastes,
+                moveLocalX,
+                moveLocalZ,
+              }
+            );
+          }
         }
         if (glbNpcClones.size > 0) {
-          const skipFar = activeSandQuality !== 'high' && frameCounter % 2 === 1;
+          const camX = camera.position.x;
+          const camZ = camera.position.z;
+          const mw = camera.matrixWorld.elements;
+          let camFx = -mw[8];
+          let camFz = -mw[10];
+          const camFLen = Math.hypot(camFx, camFz);
+          const hasCamFwd = camFLen > 1e-3;
+          if (hasCamFwd) {
+            camFx /= camFLen;
+            camFz /= camFLen;
+          }
+          const isOddFrame = (frameCounter & 1) === 1;
           glbNpcClones.forEach((entry, citizen) => {
             if (!citizen.group.visible) return;
-            const d = Math.hypot(citizen.group.position.x - camera.position.x, citizen.group.position.z - camera.position.z);
-            if (skipFar && d > 36) return;
+            const dx = citizen.group.position.x - camX;
+            const dz = citizen.group.position.z - camZ;
+            const distSq = dx * dx + dz * dz;
+            if (distSq > 46 * 46) return;
+            if (hasCamFwd && distSq > 64) {
+              const dist = Math.sqrt(distSq);
+              if (dx * camFx + dz * camFz < -dist * 0.25) return;
+            }
+            const midDistThreshSq = activeSandQuality === 'high' ? 22 * 22 : 16 * 16;
+            const isThrottled = distSq > midDistThreshSq;
+            if (isThrottled && isOddFrame) return;
+            const animDt = isThrottled ? dt * 2 : dt;
             const isPaused = (citizen.pauseTimer ?? 0) > 0;
             const animSpeed = isPaused
               ? 0
@@ -15674,7 +15779,7 @@ export default function App() {
               entry.slot === 'npc_guard' &&
               isPaused &&
               Math.sin(elapsed * 0.85 + (citizen.idlePhase ?? 0)) > 0.35;
-            entry.inst.updateAnimation(dt, elapsed, animSpeed, false, patrolAiming, false);
+            entry.inst.updateAnimation(animDt, elapsed, animSpeed, false, patrolAiming, false);
           });
         }
         if (glbStaticInsts.size > 0) {
@@ -16920,6 +17025,7 @@ export default function App() {
       ) {
         hudAccumulator = 0;
         game.forceHudFlush = false;
+        hudFlushedThisFrame = true;
 
         let bestTarget: typeof currentLockTarget = null;
         let bestScore = Infinity;
@@ -18733,22 +18839,21 @@ export default function App() {
           const sz = Math.round(game.pz / activeTexelWorldSize) * activeTexelWorldSize;
           const movedDist = Math.hypot(sx - lastShadowSnapX, sz - lastShadowSnapZ);
           const shadowMoveThresh =
-            perfCfg.tier === 'high' ? 1.8 : perfCfg.tier === 'balanced' ? 2.6 : 3.8;
+            perfCfg.tier === 'high' ? 3.2 : perfCfg.tier === 'balanced' ? 4.2 : 5.4;
           const shadowTimeThresh = isMoving
             ? perfCfg.tier === 'high'
-              ? 0.35
+              ? 1.2
               : perfCfg.tier === 'balanced'
-              ? 0.5
-              : 0.75
+              ? 1.6
+              : 2.2
             : perfCfg.tier === 'high'
-            ? 1.0
+            ? 2.2
             : perfCfg.tier === 'balanced'
-            ? 1.35
-            : 1.8;
+            ? 3.0
+            : 4.0;
           if (
             renderer.shadowMap.needsUpdate ||
-            movedDist >= shadowMoveThresh ||
-            elapsed - lastShadowUpdateSec >= shadowTimeThresh
+            (!hudFlushedThisFrame && (movedDist >= shadowMoveThresh || elapsed - lastShadowUpdateSec >= shadowTimeThresh))
           ) {
             syncOutdoorKeySunPosition(game.px, game.pz);
             renderer.shadowMap.needsUpdate = true;
@@ -18767,6 +18872,17 @@ export default function App() {
     let consecutiveTickErrors = 0;
     const safeTick = () => {
       if (disposed) return;
+      if (!isSoftwareGl && targetFpsRef.current === 30) {
+        const nowRaf = performance.now();
+        const deltaMs = nowRaf - lastRenderDispatchMs;
+        // Phase-locked 26ms gate hits 30.0 FPS reliably across 60/90/120Hz displays even with minor jitter
+        if (deltaMs < 26.0) {
+          frameId = requestAnimationFrame(safeTick);
+          return;
+        }
+        const phaseOvershoot = deltaMs > 50 ? 0 : Math.min(8, Math.max(0, deltaMs - 33.333));
+        lastRenderDispatchMs = nowRaf - phaseOvershoot;
+      }
       try {
         tick();
         consecutiveTickErrors = 0;
@@ -18778,6 +18894,13 @@ export default function App() {
         }
       }
     };
+    if (!isSoftwareGl) {
+      try {
+        renderer.compile(scene, camera);
+      } catch {
+        // ignore shader pre-warm errors on restricted WebGL contexts
+      }
+    }
     safeTick();
 
     return () => {
@@ -20097,6 +20220,16 @@ export default function App() {
                     }`}
                   >
                     {xbox360LightingEnabled ? 'Golden Hour: On' : 'Golden Hour: Off'}
+                  </button>
+                  <button
+                    onClick={toggleTargetFps}
+                    className={`w-full text-left px-2 py-1 border text-[10px] sm:text-[11px] font-hud-mono cursor-pointer ${
+                      targetFps === 30
+                        ? 'bg-cyan-800/80 border-cyan-400 text-cyan-50'
+                        : 'bg-[#1a110b] border-amber-700/60 text-amber-200 hover:bg-amber-900/50'
+                    }`}
+                  >
+                    {targetFps === 30 ? 'FPS Lock: 30 (Stable)' : 'FPS Lock: 60 (Max)'}
                   </button>
                   <button
                     onClick={() => {

@@ -12,34 +12,34 @@ export interface PerfConfig {
 export const PERF_CONFIGS: Record<PerfTier, PerfConfig> = {
   high: {
     tier: 'high',
-    pixelRatioCap: 2.0,
+    pixelRatioCap: 1.75,
     shadowMapInterval: 20,
     broadcastIntervalSec: 0.05,
-    hudIntervalSec: 0.28,
+    hudIntervalSec: 0.42,
     ambientParticlesEnabled: true,
   },
   balanced: {
     tier: 'balanced',
-    pixelRatioCap: 2.0,
+    pixelRatioCap: 1.5,
     shadowMapInterval: 28,
     broadcastIntervalSec: 0.066,
-    hudIntervalSec: 0.34,
+    hudIntervalSec: 0.48,
     ambientParticlesEnabled: true,
   },
   performance: {
     tier: 'performance',
-    pixelRatioCap: 1.75,
+    pixelRatioCap: 1.35,
     shadowMapInterval: 36,
     broadcastIntervalSec: 0.085,
-    hudIntervalSec: 0.42,
+    hudIntervalSec: 0.58,
     ambientParticlesEnabled: true,
   },
   eco: {
     tier: 'eco',
-    pixelRatioCap: 1.5,
+    pixelRatioCap: 1.15,
     shadowMapInterval: 48,
     broadcastIntervalSec: 0.12,
-    hudIntervalSec: 0.50,
+    hudIntervalSec: 0.72,
     ambientParticlesEnabled: false,
   },
 };
@@ -91,7 +91,8 @@ export function createPerfGovernor(initialTier: PerfTier = 'high'): PerfGovernor
 export function recordPerfSample(
   gov: PerfGovernor,
   rawFrameMs: number,
-  elapsedSec: number
+  elapsedSec: number,
+  targetFps: 30 | 60 = 60
 ): boolean {
   if (!Number.isFinite(rawFrameMs) || rawFrameMs <= 0) return false;
   const clampedMs = Math.min(rawFrameMs, 100);
@@ -104,8 +105,11 @@ export function recordPerfSample(
   }
 
   const idx = TIER_ORDER.indexOf(gov.tier);
+  const slowThreshold = targetFps <= 30 ? 37.5 : 20.5;
+  const fastThreshold = targetFps <= 30 ? 33.8 : 15.0;
+  const requiredGood = targetFps <= 30 ? 110 : 75;
 
-  if (gov.emaFrameMs > 20.5 && idx < TIER_ORDER.length - 1) {
+  if (gov.emaFrameMs > slowThreshold && idx < TIER_ORDER.length - 1) {
     gov.stableSlowSamples += 1;
     gov.stableGoodSamples = 0;
     if (gov.stableSlowSamples >= 24) {
@@ -117,10 +121,10 @@ export function recordPerfSample(
     return false;
   }
 
-  if (gov.emaFrameMs < 15.0 && idx > 0) {
+  if (gov.emaFrameMs < fastThreshold && idx > 0) {
     gov.stableGoodSamples += 1;
     gov.stableSlowSamples = 0;
-    if (gov.stableGoodSamples >= 75) {
+    if (gov.stableGoodSamples >= requiredGood) {
       gov.tier = TIER_ORDER[idx - 1];
       gov.stableGoodSamples = 0;
       gov.lastChangeElapsed = elapsedSec;
