@@ -310,11 +310,17 @@ async function startServer() {
       // non-fatal mirror warning ignored
     }
   };
-  const isModelExt = (name: string): boolean => !name.startsWith('.tmp_upload_') && /\.(glb|fbx)$/i.test(name);
-  const safeModelFilename = (raw: string, fallbackExt: '.glb' | '.fbx' = '.glb'): string => {
+  const isModelExt = (name: string): boolean => !name.startsWith('.tmp_upload_') && /\.(glb|fbx|usdz)$/i.test(name);
+  const safeModelFilename = (raw: string, fallbackExt: '.glb' | '.fbx' | '.usdz' = '.glb'): string => {
     const cleanRaw = path.basename(raw || `model${fallbackExt}`);
-    const ext = /\.fbx$/i.test(cleanRaw) ? '.fbx' : /\.glb$/i.test(cleanRaw) ? '.glb' : fallbackExt;
-    const base = cleanRaw.replace(/\.(glb|fbx)$/i, '');
+    const ext = /\.fbx$/i.test(cleanRaw)
+      ? '.fbx'
+      : /\.usdz$/i.test(cleanRaw)
+      ? '.usdz'
+      : /\.glb$/i.test(cleanRaw)
+      ? '.glb'
+      : fallbackExt;
+    const base = cleanRaw.replace(/\.(glb|fbx|usdz)$/i, '');
     const slug = base.toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64) || 'model';
     return `${slug}${ext}`;
   };
@@ -330,7 +336,7 @@ async function startServer() {
       id: string;
       name: string;
       category: 'character' | 'prop' | 'building' | 'animation';
-      format?: 'glb' | 'fbx';
+      format?: 'glb' | 'fbx' | 'usdz';
       source: 'bundled';
       url: string;
       filename: string;
@@ -373,7 +379,7 @@ async function startServer() {
           } finally {
             fs.closeSync(fd);
           }
-          if (!detectModelMagic(head).ok) continue;
+          if (!detectModelMagic(head, entry).ok) continue;
           const lower = entry.toLowerCase();
           const destName =
             lower.includes('storm') && lower.endsWith('.glb')
@@ -381,7 +387,7 @@ async function startServer() {
               : (lower.includes('blaster') || lower.includes('e-11') || lower.includes('e11')) &&
                 lower.endsWith('.glb')
               ? CANONICAL_MODEL_TARGETS.blaster.filename
-              : safeModelFilename(entry, lower.endsWith('.fbx') ? '.fbx' : '.glb');
+              : safeModelFilename(entry, lower.endsWith('.fbx') ? '.fbx' : lower.endsWith('.usdz') ? '.usdz' : '.glb');
           const destPath = path.join(modelsDir, destName);
           if (!fs.existsSync(destPath)) {
             fs.renameSync(srcPath, destPath);
@@ -397,7 +403,7 @@ async function startServer() {
   const getModelTexStem = (filenameOrId: string): string =>
     path
       .basename(filenameOrId)
-      .replace(/\.(glb|fbx)$/i, '')
+      .replace(/\.(glb|fbx|usdz)$/i, '')
       .replace(/[^a-z0-9_-]+/gi, '_')
       .slice(0, 48) || 'model';
 
@@ -451,7 +457,7 @@ async function startServer() {
     }
     const assets = Array.isArray(parsed.assets) ? parsed.assets.filter((a) => a && typeof a.id === 'string') : [];
     const knownFiles = new Set(assets.map((a) => path.basename(a.filename || a.url || '')));
-    // Also auto-discover any .glb or .fbx files manually dropped into public/models/
+    // Also auto-discover any .glb, .fbx, or .usdz files manually dropped into public/models/
     const files = fs.readdirSync(modelsDir).filter((f) => isModelExt(f));
     let dirty = false;
     const nextSlots: Record<string, unknown> =
@@ -460,7 +466,8 @@ async function startServer() {
       if (knownFiles.has(file)) continue;
       const stat = fs.statSync(path.join(modelsDir, file));
       const isFbx = /\.fbx$/i.test(file);
-      const baseName = file.replace(/\.(glb|fbx)$/i, '');
+      const isUsdz = /\.usdz$/i.test(file);
+      const baseName = file.replace(/\.(glb|fbx|usdz)$/i, '');
       const isDefaultTrooper =
         file === CANONICAL_MODEL_TARGETS.player.filename ||
         file === 'stormtrooper.glb' ||
@@ -493,7 +500,7 @@ async function startServer() {
       const isDefaultAtSt =
         /at[\s_-]*st|chicken[\s_-]*walker/i.test(baseName);
       const isCharName = /trooper|character|rigged|player|npc|pnj|droid|r2[\s_-]*d2|c[\s_-]*3po|astromech|bantha|sullustan|battlefront|jyn|twi['\s_-]*lek|at[\s_-]*st|walker/i.test(baseName);
-      const isPropName = /blaster|weapon|speeder|crate|barrel|prop|lamp/i.test(baseName);
+      const isPropName = /blaster|weapon|speeder|sandcrawler|crawler|crate|barrel|prop|lamp/i.test(baseName);
       const isBuildingName = /cantina|palace|building|bldg|house|compound|interior|arena|spaceport/i.test(baseName);
       const assetId = isDefaultTrooper
         ? CANONICAL_MODEL_TARGETS.player.id
@@ -561,7 +568,7 @@ async function startServer() {
           : isBuildingName
           ? 'building'
           : 'prop',
-        format: isFbx ? 'fbx' : 'glb',
+        format: isFbx ? 'fbx' : isUsdz ? 'usdz' : 'glb',
         source: 'bundled',
         url: `./models/${file}`,
         filename: file,
@@ -924,16 +931,30 @@ async function startServer() {
     syncDistModels(changedModelFilename);
   };
 
-  const detectModelMagic = (head: Buffer): { ok: boolean; isGlb: boolean; detectedExt: '.glb' | '.fbx' } => {
+  const detectModelMagic = (
+    head: Buffer,
+    filenameHint?: string
+  ): { ok: boolean; isGlb: boolean; detectedExt: '.glb' | '.fbx' | '.usdz' } => {
     if (head.length < 16) return { ok: false, isGlb: false, detectedExt: '.glb' };
     const isGlb = head.readUInt32LE(0) === 0x46546c67;
     const isBinaryFbx = head.subarray(0, 18).toString('ascii') === 'Kaydara FBX Binary';
-    const headText = !isGlb && !isBinaryFbx ? head.subarray(0, Math.min(2048, head.length)).toString('utf8') : '';
-    const isAsciiFbx = !isGlb && !isBinaryFbx && (/^;\s*FBX\s+/m.test(headText) || headText.includes('FBXHeaderExtension'));
+    const isCrateUsdc = head.subarray(0, 8).toString('ascii') === 'PXR-USDC';
+    const isZipHeader =
+      head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04;
+    const isUsdzHint = !filenameHint || /\.(usdz|usd[ac]?)$/i.test(filenameHint);
+    const isUsdzZip = !isGlb && !isBinaryFbx && isZipHeader && isUsdzHint;
+    const headText =
+      !isGlb && !isBinaryFbx && !isCrateUsdc && !isUsdzZip
+        ? head.subarray(0, Math.min(2048, head.length)).toString('utf8')
+        : '';
+    const isAsciiFbx =
+      !isGlb && !isBinaryFbx && (/^;\s*FBX\s+/m.test(headText) || headText.includes('FBXHeaderExtension'));
+    const isAsciiUsda = !isGlb && !isBinaryFbx && !isAsciiFbx && /^#usda\s+\d/m.test(headText);
+    const isUsdz = isCrateUsdc || isUsdzZip || isAsciiUsda;
     return {
-      ok: isGlb || isBinaryFbx || isAsciiFbx,
+      ok: isGlb || isBinaryFbx || isAsciiFbx || isUsdz,
       isGlb,
-      detectedExt: isGlb ? '.glb' : '.fbx',
+      detectedExt: isGlb ? '.glb' : isUsdz ? '.usdz' : '.fbx',
     };
   };
 
@@ -1088,7 +1109,7 @@ async function startServer() {
 
   const commitUploadedModel = (
     metaIn: Record<string, unknown>,
-    detectedExt: '.glb' | '.fbx',
+    detectedExt: '.glb' | '.fbx' | '.usdz',
     isGlb: boolean,
     sizeBytes: number,
     writeDestFile: (destPath: string) => void
@@ -1109,12 +1130,12 @@ async function startServer() {
         : canonical.filename
       : safeModelFilename(requestedName, detectedExt);
     if (!canonical && isMosEisleyPackMember && !filename.startsWith('mos_eisley_pack_')) {
-      const stem = filename.replace(/\.(glb|fbx)$/i, '').slice(0, 48);
-      const ext = /\.fbx$/i.test(filename) ? '.fbx' : '.glb';
+      const stem = filename.replace(/\.(glb|fbx|usdz)$/i, '').slice(0, 48);
+      const ext = /\.fbx$/i.test(filename) ? '.fbx' : /\.usdz$/i.test(filename) ? '.usdz' : '.glb';
       filename = `mos_eisley_pack_${stem}${ext}`;
     } else if (!canonical && isMosEisleyBuildingMember && !filename.startsWith('mos_eisley_bldg_')) {
-      const stem = filename.replace(/\.(glb|fbx)$/i, '').slice(0, 48);
-      const ext = /\.fbx$/i.test(filename) ? '.fbx' : '.glb';
+      const stem = filename.replace(/\.(glb|fbx|usdz)$/i, '').slice(0, 48);
+      const ext = /\.fbx$/i.test(filename) ? '.fbx' : /\.usdz$/i.test(filename) ? '.usdz' : '.glb';
       filename = `mos_eisley_bldg_${stem}${ext}`;
     }
     let dest = resolveSafeModelFile(filename);
@@ -1122,8 +1143,8 @@ async function startServer() {
       throw new Error('Invalid filename.');
     }
     if (!canonical && !isAnyPackMember && fs.existsSync(dest)) {
-      const stem = filename.replace(/\.(glb|fbx)$/i, '');
-      const ext = /\.fbx$/i.test(filename) ? '.fbx' : '.glb';
+      const stem = filename.replace(/\.(glb|fbx|usdz)$/i, '');
+      const ext = /\.fbx$/i.test(filename) ? '.fbx' : /\.usdz$/i.test(filename) ? '.usdz' : '.glb';
       filename = `${stem}_${Date.now().toString(36).slice(-4)}${ext}`;
       dest = resolveSafeModelFile(filename)!;
     }
@@ -1138,10 +1159,12 @@ async function startServer() {
       ? (metaIn.category as 'character' | 'prop' | 'building' | 'animation')
       : isGlb
       ? 'character'
+      : detectedExt === '.usdz'
+      ? 'prop'
       : 'animation';
 
     const dimsRaw = Array.isArray(metaIn.dimensions) ? metaIn.dimensions : [1, 1, 1];
-    const stemName = filename.replace(/\.(glb|fbx)$/i, '');
+    const stemName = filename.replace(/\.(glb|fbx|usdz)$/i, '');
     const assetId = canonical ? canonical.id : `model_${stemName}`;
     const companionTextures = collectCompanionTexturesForAsset(filename, assetId);
     const asset = {
@@ -1152,7 +1175,7 @@ async function startServer() {
         ? metaIn.name.trim().slice(0, 80)
         : stemName,
       category: cat,
-      format: (isGlb ? 'glb' : 'fbx') as 'glb' | 'fbx',
+      format: (isGlb ? 'glb' : detectedExt === '.usdz' ? 'usdz' : 'fbx') as 'glb' | 'fbx' | 'usdz',
       source: 'bundled' as const,
       url: `./models/${filename}`,
       filename,
@@ -1273,7 +1296,7 @@ async function startServer() {
     expectedSize: number;
     receivedBytes: number;
     isGlb: boolean;
-    detectedExt: '.glb' | '.fbx';
+    detectedExt: '.glb' | '.fbx' | '.usdz';
     updatedAt: number;
   }
   const activeChunkUploads = new Map<string, ChunkedUploadSession>();
@@ -1311,6 +1334,22 @@ async function startServer() {
   if (fs.existsSync(dracoGltfDir)) {
     app.use('/draco', express.static(dracoGltfDir));
   }
+
+  app.get('/api/models/download/:filename', (req, res) => {
+    try {
+      const requested = path.basename(String(req.params.filename || ''));
+      const filePath = resolveSafeModelFile(requested);
+      if (!filePath || !fs.existsSync(filePath)) {
+        res.status(404).json({ error: `Model file not found: ${requested}` });
+        return;
+      }
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Disposition', `attachment; filename="${requested}"`);
+      res.sendFile(filePath);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to download model.' });
+    }
+  });
 
   app.get('/api/models', (_req, res) => {
     try {
@@ -1373,7 +1412,8 @@ async function startServer() {
           return;
         }
         if (writeOffset === 0) {
-          const magic = detectModelMagic(buf);
+          const filenameHint = typeof sess.metaIn.filename === 'string' ? sess.metaIn.filename : undefined;
+          const magic = detectModelMagic(buf, filenameHint);
           if (!magic.ok) {
             try {
               if (fs.existsSync(sess.tmpPath)) fs.unlinkSync(sess.tmpPath);
@@ -1381,7 +1421,7 @@ async function startServer() {
               // ignore
             }
             activeChunkUploads.delete(uploadId);
-            res.status(400).json({ error: 'Unsupported 3D file (must be a valid .glb or .fbx binary/ASCII file).' });
+            res.status(400).json({ error: 'Unsupported 3D file (must be a valid .glb, .fbx, or .usdz file).' });
             return;
           }
           sess.isGlb = magic.isGlb;
@@ -1470,13 +1510,8 @@ async function startServer() {
     (req, res) => {
       try {
         const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-        const magic = detectModelMagic(buf);
         if (buf.length < 16) {
           res.status(400).json({ error: 'Empty or truncated 3D model file.' });
-          return;
-        }
-        if (!magic.ok) {
-          res.status(400).json({ error: 'Unsupported 3D file (must be a valid .glb or .fbx binary/ASCII file).' });
           return;
         }
         const rawHeader = typeof req.headers['x-model-meta'] === 'string' ? req.headers['x-model-meta'] : '{}';
@@ -1485,6 +1520,12 @@ async function startServer() {
           metaIn = JSON.parse(decodeURIComponent(rawHeader)) as Record<string, unknown>;
         } catch {
           metaIn = {};
+        }
+        const filenameHint = typeof metaIn.filename === 'string' ? metaIn.filename : undefined;
+        const magic = detectModelMagic(buf, filenameHint);
+        if (!magic.ok) {
+          res.status(400).json({ error: 'Unsupported 3D file (must be a valid .glb, .fbx, or .usdz file).' });
+          return;
         }
         const result = commitUploadedModel(metaIn, magic.detectedExt, magic.isGlb, buf.length, (destPath) => {
           fs.writeFileSync(destPath, buf);
@@ -1543,7 +1584,7 @@ async function startServer() {
           return;
         }
         const stem = (target.filename || target.id)
-          .replace(/\.(glb|fbx)$/i, '')
+          .replace(/\.(glb|fbx|usdz)$/i, '')
           .replace(/[^a-z0-9_-]+/gi, '_')
           .slice(0, 48) || 'model';
         const assetTexDir = path.join(modelsTexDir, stem);
@@ -1592,7 +1633,7 @@ async function startServer() {
         }
       }
       const stem = (removed.filename || removed.id)
-        .replace(/\.(glb|fbx)$/i, '')
+        .replace(/\.(glb|fbx|usdz)$/i, '')
         .replace(/[^a-z0-9_-]+/gi, '_')
         .slice(0, 48);
       if (stem) {

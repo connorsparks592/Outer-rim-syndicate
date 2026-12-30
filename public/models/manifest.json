@@ -190,48 +190,6 @@
       ]
     },
     {
-      "id": "model_rifle_idle_3",
-      "name": "rifle idle 3",
-      "category": "animation",
-      "format": "fbx",
-      "source": "bundled",
-      "url": "./models/rifle_idle_3.fbx",
-      "filename": "rifle_idle_3.fbx",
-      "sizeBytes": 2347968,
-      "addedAt": 1798593692281,
-      "triangles": 0,
-      "dimensions": [
-        1,
-        1,
-        1
-      ],
-      "boneNames": [],
-      "clipNames": [
-        "mixamo.com"
-      ]
-    },
-    {
-      "id": "model_rifle_walk_1",
-      "name": "rifle walk 1",
-      "category": "animation",
-      "format": "fbx",
-      "source": "bundled",
-      "url": "./models/rifle_walk_1.fbx",
-      "filename": "rifle_walk_1.fbx",
-      "sizeBytes": 2072016,
-      "addedAt": 1798593690731,
-      "triangles": 0,
-      "dimensions": [
-        1,
-        1,
-        1
-      ],
-      "boneNames": [],
-      "clipNames": [
-        "mixamo.com"
-      ]
-    },
-    {
       "id": "model_star_wars_-_c3po",
       "name": "C-3PO (Protocol Droid)",
       "category": "character",
@@ -251,47 +209,23 @@
       "clipNames": []
     },
     {
-      "id": "model_star_wars_at-st_rigged",
-      "name": "Imperial AT-ST Walker",
-      "category": "character",
+      "id": "model_star_wars_sandcrawler_opt",
+      "name": "Jawa Sandcrawler (Optimized)",
+      "category": "prop",
       "format": "glb",
       "source": "bundled",
-      "url": "./models/star_wars_at-st_rigged.glb",
-      "filename": "star_wars_at-st_rigged.glb",
-      "sizeBytes": 16892668,
-      "addedAt": 1798600319441,
-      "triangles": 77589,
+      "url": "./models/star_wars_sandcrawler_opt.glb",
+      "filename": "star_wars_sandcrawler_opt.glb",
+      "sizeBytes": 10711932,
+      "addedAt": 1798602999000,
+      "triangles": 130484,
       "dimensions": [
-        2.34,
-        5.1,
-        3.66
+        1.11,
+        1.59,
+        3.39
       ],
       "boneNames": [],
-      "clipNames": [
-        "ATST Armature|Stationary pose",
-        "ATST Armature|Walking action"
-      ]
-    },
-    {
-      "id": "model_twilek_standard_walk",
-      "name": "Twi'lek NPC",
-      "category": "character",
-      "format": "glb",
-      "source": "bundled",
-      "url": "./models/twilek_standard_walk.glb",
-      "filename": "twilek_standard_walk.glb",
-      "sizeBytes": 18630876,
-      "addedAt": 1798600364350,
-      "triangles": 52563,
-      "dimensions": [
-        2.02,
-        3.24,
-        0.94
-      ],
-      "boneNames": [],
-      "clipNames": [
-        "Unreal Take"
-      ]
+      "clipNames": []
     }
   ],
   "slots": {
@@ -448,6 +382,20 @@
       "scale": 1,
       "collidable": false,
       "groundSnapped": false,
+      "hidden": false
+    },
+    {
+      "id": "place_default_jundland_sandcrawler",
+      "assetId": "model_star_wars_sandcrawler_opt",
+      "zone": "jundland",
+      "label": "Jawa Sandcrawler",
+      "x": -360,
+      "y": 0,
+      "z": 40,
+      "yawDeg": 9,
+      "scale": 9,
+      "collidable": true,
+      "groundSnapped": true,
       "hidden": false
     }
   ]

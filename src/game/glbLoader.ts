@@ -3,12 +3,14 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { USDLoader } from 'three/addons/loaders/USDLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinnedObject } from 'three/addons/utils/SkeletonUtils.js';
 import {
   ACTIVE_CHARACTER_IDB_SLOT,
   DEFAULT_CANTINA_GLB_ASSET_ID,
   DEFAULT_PLAYER_GLB_ASSET_ID,
+  DEFAULT_SANDCRAWLER_ASSET_ID,
   DEFAULT_STORMTROOPER_GLB_ASSET_ID,
   getGlbAssetCompanionTextures,
   getGlbAssetUrl,
@@ -37,7 +39,7 @@ import { buildProceduralC3poRig, type C3poRigHandle } from './c3poRig';
 export interface ParsedModelBundle {
   scene: THREE.Group;
   animations: THREE.AnimationClip[];
-  format: 'glb' | 'fbx';
+  format: 'glb' | 'fbx' | 'usdz';
   loadedFromIndexedDb?: boolean;
 }
 
@@ -408,6 +410,8 @@ function buildFbxLoader(opts?: {
 
 const fbxLoader = buildFbxLoader();
 const fbxInspectLoader = buildFbxLoader({ suppressExternalTextures: true });
+const usdLoader = new USDLoader();
+usdLoader.setCrossOrigin('anonymous');
 const gltfCache = new Map<string, Promise<ParsedModelBundle | null>>();
 const retargetedClipCache = new Map<string, THREE.AnimationClip>();
 const activeSlotObjectUrls = new Map<string, string>();
@@ -428,7 +432,7 @@ export function revokeAllGlbObjectUrls(): void {
 }
 
 export interface GlbInspectResult {
-  format: 'glb' | 'fbx';
+  format: 'glb' | 'fbx' | 'usdz';
   triangles: number;
   dimensions: [number, number, number];
   boneNames: string[];
@@ -513,11 +517,27 @@ export interface GlbStaticInstance {
   dispose: () => void;
 }
 
-function detectModelFormat(buffer: ArrayBuffer, filenameHint?: string): 'glb' | 'fbx' {
+function detectModelFormat(buffer: ArrayBuffer, filenameHint?: string): 'glb' | 'fbx' | 'usdz' {
   if (buffer.byteLength >= 4) {
     const view = new DataView(buffer);
     if (view.getUint32(0, true) === 0x46546c67) {
       return 'glb';
+    }
+    // USDZ archive (ZIP PK\x03\x04)
+    const b0 = view.getUint8(0);
+    const b1 = view.getUint8(1);
+    const b2 = view.getUint8(2);
+    const b3 = view.getUint8(3);
+    if (b0 === 0x50 && b1 === 0x4b && b2 === 0x03 && b3 === 0x04) {
+      return 'usdz';
+    }
+  }
+  if (buffer.byteLength >= 8) {
+    const crateBytes = new Uint8Array(buffer, 0, 8);
+    let crateAscii = '';
+    for (let i = 0; i < 8; i++) crateAscii += String.fromCharCode(crateBytes[i]);
+    if (crateAscii === 'PXR-USDC') {
+      return 'usdz';
     }
   }
   if (buffer.byteLength >= 18) {
@@ -533,9 +553,15 @@ function detectModelFormat(buffer: ArrayBuffer, filenameHint?: string): 'glb' | 
     if (/^;\s*FBX\s+/m.test(textDec) || textDec.includes('FBXHeaderExtension')) {
       return 'fbx';
     }
+    if (/^#usda\s+\d/m.test(textDec)) {
+      return 'usdz';
+    }
   }
-  if (filenameHint && /\.fbx$/i.test(filenameHint)) {
+  if (filenameHint && /\.fbx(?:$|\?)/i.test(filenameHint)) {
     return 'fbx';
+  }
+  if (filenameHint && /\.(usdz|usd[ac]?)(?:$|\?)/i.test(filenameHint)) {
+    return 'usdz';
   }
   return 'glb';
 }
@@ -547,6 +573,34 @@ function parseArrayBuffer(
 ): Promise<ParsedModelBundle> {
   const safeCopy = buffer.slice(0);
   const fmt = detectModelFormat(safeCopy, filenameHint);
+  if (fmt === 'usdz') {
+    return new Promise((resolve, reject) => {
+      try {
+        if (opts?.suppressExternalTextures || typeof document === 'undefined') {
+          const group = usdLoader.parse(safeCopy, '');
+          resolve({
+            scene: group,
+            animations: [],
+            format: 'usdz',
+          });
+          return;
+        }
+        usdLoader.parse(
+          safeCopy,
+          '',
+          (group) =>
+            resolve({
+              scene: group,
+              animations: [],
+              format: 'usdz',
+            }),
+          (err) => reject(err)
+        );
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
   if (fmt === 'fbx') {
     return new Promise((resolve, reject) => {
       try {
@@ -634,6 +688,22 @@ async function tryLoadModelUrl(
   companionTextures?: string[]
 ): Promise<ParsedModelBundle> {
   const resolved = resolveModelUrl(url);
+  if (/\.(usdz|usd[ac]?)(?:$|\?)/i.test(resolved)) {
+    try {
+      const group = await usdLoader.loadAsync(resolved);
+      return {
+        scene: group,
+        animations: [],
+        format: 'usdz',
+      };
+    } catch (usdErr) {
+      try {
+        return await tryFetchAndParseModel(resolved);
+      } catch (fetchErr) {
+        throw fetchErr ?? usdErr;
+      }
+    }
+  }
   if (/\.fbx(?:$|\?)/i.test(resolved)) {
     const loaderToUse = buildFbxLoader({ companionTextures, modelUrl: resolved });
     try {
@@ -1049,7 +1119,10 @@ export async function inspectGlbArrayBuffer(
     }
   });
 
-  const meshBox = new THREE.Box3().setFromObject(bundle.scene);
+  const meshBox =
+    bundle.format === 'usdz'
+      ? computeExactVertexBox(bundle.scene)
+      : new THREE.Box3().setFromObject(bundle.scene);
   const box = !meshBox.isEmpty() ? meshBox : boneBox;
   const size = new THREE.Vector3(1, 1, 1);
   if (!box.isEmpty()) {
@@ -1069,6 +1142,28 @@ export async function inspectGlbArrayBuffer(
       .filter((c) => c.duration > 0.01 && c.tracks.length > 0)
       .map((c, idx) => c.name || `Clip ${idx + 1}`),
   };
+}
+
+function computeExactVertexBox(root: THREE.Object3D): THREE.Box3 {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  const v = new THREE.Vector3();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    const pos = mesh.geometry.attributes.position;
+    if (!pos || pos.count === 0) return;
+    const step = pos.count > 2000 ? Math.floor(pos.count / 2000) : 1;
+    for (let i = 0; i < pos.count; i += step) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      box.expandByPoint(v);
+    }
+    if (step > 1) {
+      v.fromBufferAttribute(pos, pos.count - 1).applyMatrix4(mesh.matrixWorld);
+      box.expandByPoint(v);
+    }
+  });
+  return box;
 }
 
 function stripEmbeddedCamerasAndLights(root: THREE.Object3D): void {
@@ -4652,9 +4747,33 @@ export async function createGlbStaticInstance(
   innerRoot.add(cloned);
   group.add(innerRoot);
 
-  // Compute unscaled ground offset so lowest vertex sits cleanly at y = 0
+  // Disable shadow-map casting on ultra-high-poly static props (e.g. 1.25M-tri Sandcrawler USDZ)
+  // so they aren't re-rasterized into the shadow map every frame.
+  let totalTris = 0;
+  cloned.traverse((obj) => {
+    const m = obj as THREE.Mesh;
+    if (!m.isMesh || !m.geometry) return;
+    totalTris += m.geometry.index
+      ? m.geometry.index.count / 3
+      : (m.geometry.attributes.position?.count ?? 0) / 3;
+  });
+  if (placement.assetId === DEFAULT_SANDCRAWLER_ASSET_ID || totalTris > 250000) {
+    cloned.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (m.isMesh) {
+        m.castShadow = false;
+        m.receiveShadow = true;
+      }
+    });
+  }
+
+  // Compute unscaled ground offset so lowest vertex sits cleanly at y = 0.
+  // USDZ assets with rotated sub-meshes (e.g. Sandcrawler interior ribs) inflate Box3.setFromObject.
   cloned.updateMatrixWorld(true);
-  const rawBox = new THREE.Box3().setFromObject(cloned);
+  const rawBox =
+    gltf.format === 'usdz'
+      ? computeExactVertexBox(cloned)
+      : new THREE.Box3().setFromObject(cloned);
   const minY = rawBox.isEmpty() ? 0 : rawBox.min.y;
   const center = new THREE.Vector3();
   if (!rawBox.isEmpty()) rawBox.getCenter(center);
@@ -4706,7 +4825,10 @@ export async function createGlbStaticInstance(
 
       if (p.collidable && !p.hidden) {
         group.updateMatrixWorld(true);
-        const worldBox = new THREE.Box3().setFromObject(cloned);
+        const worldBox =
+          gltf.format === 'usdz'
+            ? computeExactVertexBox(cloned)
+            : new THREE.Box3().setFromObject(cloned);
         if (!worldBox.isEmpty()) {
           // Slight inset so collision hugs solid walls cleanly without snagging thin roof eaves
           const padX = Math.min(0.35, (worldBox.max.x - worldBox.min.x) * 0.06);

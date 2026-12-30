@@ -23,6 +23,8 @@ export function isModelCompanionImageFile(name: string): boolean {
 }
 
 export function isZipArchiveFile(file: File, headBytes?: Uint8Array): boolean {
+  // USDZ packages are ZIP containers (PK\x03\x04) but must go directly to USDLoader, not zip extraction.
+  if (/\.(usdz|usd[ac]?)$/i.test(file.name)) return false;
   if (/\.zip$/i.test(file.name)) return true;
   if (headBytes && headBytes.length >= 4) {
     // Standard ZIP local file header (PK\x03\x04) or empty archive (PK\x05\x06)
@@ -76,7 +78,7 @@ export async function extractModelFilesFromZip(
           ) {
             return false;
           }
-          if (!/\.(fbx|glb)$/i.test(base) && !isModelCompanionImageFile(base)) {
+          if (!/\.(fbx|glb|usdz)$/i.test(base) && !isModelCompanionImageFile(base)) {
             skippedNonModelCount += 1;
             return false;
           }
@@ -92,7 +94,7 @@ export async function extractModelFilesFromZip(
   });
 
   const allKeys = Object.keys(rawFiles).sort((a, b) => a.localeCompare(b));
-  const modelKeys = allKeys.filter((k) => /\.(fbx|glb)$/i.test(k));
+  const modelKeys = allKeys.filter((k) => /\.(fbx|glb|usdz)$/i.test(k));
   const texKeys = allKeys.filter((k) => isModelCompanionImageFile(k));
 
   // Count basename occurrences so duplicate filenames in different subfolders keep parent folder context
@@ -113,7 +115,7 @@ export async function extractModelFilesFromZip(
     const hasDuplicateBase = (baseCounts.get(file.toLowerCase()) ?? 0) > 1;
     let chosenName = hasDuplicateBase ? fullSafe : file;
     if (usedNames.has(chosenName.toLowerCase())) {
-      const extMatch = chosenName.match(/\.(fbx|glb)$/i);
+      const extMatch = chosenName.match(/\.(fbx|glb|usdz)$/i);
       const ext = extMatch ? extMatch[0] : '.fbx';
       const stem = chosenName.slice(0, chosenName.length - ext.length);
       let idx = 2;

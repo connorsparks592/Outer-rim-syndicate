@@ -36,6 +36,8 @@ export const DEFAULT_JYN_ERSO_GLB_ASSET_ID = 'model_jyn_erso';
 export const DEFAULT_C3PO_GLB_ASSET_ID = 'model_star_wars_-_c3po';
 export const DEFAULT_TWILEK_GLB_ASSET_ID = 'model_twilek_standard_walk';
 export const DEFAULT_AT_ST_GLB_ASSET_ID = 'model_star_wars_at-st_rigged';
+export const DEFAULT_SANDCRAWLER_ASSET_ID = 'model_star_wars_sandcrawler_opt';
+export const DEFAULT_SANDCRAWLER_PLACEMENT_ID = 'place_default_jundland_sandcrawler';
 
 export const PERMANENT_DEFAULT_PLAYER_URL = './models/ue4_storm_trooper_rigged__game_ready.glb';
 
@@ -170,7 +172,7 @@ export interface GlbAssetMeta {
   id: string;
   name: string;
   category: GlbCategory;
-  format?: 'glb' | 'fbx';
+  format?: 'glb' | 'fbx' | 'usdz';
   source: 'upload' | 'bundled';
   url?: string;
   filename?: string;
@@ -576,6 +578,21 @@ export const DEFAULT_BUNDLED_MANIFEST: PermanentModelsPayload = {
       boneNames: [],
       clipNames: ['ATST Armature|Stationary pose', 'ATST Armature|Walking action'],
     },
+    {
+      id: DEFAULT_SANDCRAWLER_ASSET_ID,
+      name: 'Jawa Sandcrawler (Optimized)',
+      category: 'prop',
+      format: 'glb',
+      source: 'bundled',
+      url: './models/star_wars_sandcrawler_opt.glb',
+      filename: 'star_wars_sandcrawler_opt.glb',
+      sizeBytes: 10711932,
+      addedAt: 1798602999000,
+      triangles: 130484,
+      dimensions: [1.11, 1.59, 3.39],
+      boneNames: [],
+      clipNames: [],
+    },
   ],
   slots: {
     player: {
@@ -731,6 +748,20 @@ export const DEFAULT_BUNDLED_MANIFEST: PermanentModelsPayload = {
       scale: 1,
       collidable: false,
       groundSnapped: false,
+      hidden: false,
+    },
+    {
+      id: DEFAULT_SANDCRAWLER_PLACEMENT_ID,
+      assetId: DEFAULT_SANDCRAWLER_ASSET_ID,
+      zone: 'jundland',
+      label: 'Jawa Sandcrawler',
+      x: -360.0,
+      y: 0,
+      z: 40.0,
+      yawDeg: 9,
+      scale: 9.0,
+      collidable: true,
+      groundSnapped: true,
       hidden: false,
     },
   ],

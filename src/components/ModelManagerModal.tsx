@@ -141,6 +141,8 @@ export function ModelManagerModal({
   const [textureUploadSlot, setTextureUploadSlot] = useState<'auto' | 'none' | TextureSlotId>('auto');
   const [activeSlot, setActiveSlot] = useState<GlbCharacterSlot>('player');
   const [wireRole, setWireRole] = useState<GlbClipRole | 'auto'>('auto');
+  const [downloadingAssetId, setDownloadingAssetId] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const animQuickInputRef = useRef<HTMLInputElement | null>(null);
   const animWireInputRef = useRef<HTMLInputElement | null>(null);
@@ -203,6 +205,46 @@ export function ModelManagerModal({
     if (animWireInputRef.current) animWireInputRef.current.value = '';
   };
 
+  const handleDownloadAsset = async (asset: GlbAssetMeta) => {
+    const filename =
+      asset.filename ||
+      asset.url?.split('/').pop()?.split('?')[0] ||
+      `${asset.name.toLowerCase().replace(/[^a-z0-9_-]+/g, '_')}.${asset.format || 'glb'}`;
+    setDownloadError(null);
+    setDownloadingAssetId(asset.id);
+    try {
+      const apiUrl = `./api/models/download/${encodeURIComponent(filename)}`;
+      let res = await fetch(apiUrl, { cache: 'no-store' });
+      const apiCt = (res.headers.get('content-type') || '').toLowerCase();
+      if ((!res.ok || apiCt.includes('text/html')) && asset.url) {
+        res = await fetch(asset.url, { cache: 'no-store' });
+      }
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} downloading ${filename}`);
+      }
+      if (ct.includes('text/html')) {
+        throw new Error('Server returned HTML instead of the model binary.');
+      }
+      const blob = await res.blob();
+      if (blob.size < 16) {
+        throw new Error('Downloaded file was empty.');
+      }
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 15000);
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : `Failed to download ${filename}`);
+    } finally {
+      setDownloadingAssetId(null);
+    }
+  };
+
   return (
     <div
       className="absolute inset-0 z-40 flex items-center justify-center bg-black/65 p-2 sm:p-4 safe-modal-inset"
@@ -223,10 +265,10 @@ export function ModelManagerModal({
         <div className="shrink-0 flex items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-b border-amber-800/70 bg-[#0d0805]">
           <div className="min-w-0">
             <div className="text-sm font-bold tracking-wide text-amber-300">
-              Models &amp; Textures (.glb / .fbx / .png)
+              Models &amp; Textures (.glb / .fbx / .usdz / .png)
             </div>
             <div className="text-[10px] font-hud-mono text-amber-400/75 truncate">
-              Characters, props, FBX animations &amp; world surface textures · Zone: {currentZoneLabel}
+              Characters, static USDZ props, FBX animations &amp; world textures · Zone: {currentZoneLabel}
             </div>
           </div>
           <button
@@ -454,7 +496,7 @@ export function ModelManagerModal({
                 }`}
               >
                 <div className="text-xs font-bold text-amber-200 mb-2">
-                  Add .glb, .fbx, or .zip models &amp; animation packs permanently (public/models/)
+                  Add .glb, .fbx, .usdz, or .zip models &amp; animation packs permanently (public/models/)
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <select
@@ -481,7 +523,7 @@ export function ModelManagerModal({
                       onChange={(e) => handleFiles(e.target.files)}
                       className="sr-only"
                     />
-                    {uploading ? 'Importing Files...' : 'Choose .glb / .fbx / .zip'}
+                    {uploading ? 'Importing Files...' : 'Choose .glb / .fbx / .usdz / .zip'}
                   </label>
                   <label
                     className={`relative px-3 py-1.5 text-xs font-bold bg-cyan-800 hover:bg-cyan-700 border border-cyan-400/80 text-cyan-50 inline-flex items-center justify-center select-none ${
@@ -516,7 +558,7 @@ export function ModelManagerModal({
                     </span>
                   ) : (
                     <span>
-                      No upload limit · Supports .fbx &amp; .glb models (plus .zip archives with textures or Mixamo/UE4 animations).
+                      No upload limit · Supports .glb &amp; .fbx models, static .usdz props, and .zip packs.
                     </span>
                   )}
                 </div>
@@ -525,14 +567,27 @@ export function ModelManagerModal({
                 </div>
               </div>
 
+              {downloadError && (
+                <div className="px-2.5 py-1.5 text-[11px] bg-red-950/90 border border-red-500/70 text-red-100">
+                  {downloadError}
+                </div>
+              )}
+
               {uniqueAssets.length === 0 ? (
                 <div className="py-6 text-center text-xs text-amber-200/65 border border-amber-900/50 bg-[#140d09]">
-                  No custom models or animations added yet. Tap Choose .glb / .fbx above to get started.
+                  No custom models or animations added yet. Tap Choose .glb / .fbx / .usdz above to get started.
                 </div>
               ) : (
                 <div className="space-y-2">
                   {uniqueAssets.map((asset) => {
-                    const fmtLabel = (asset.format || (asset.filename?.toLowerCase().endsWith('.fbx') ? 'fbx' : 'glb')).toUpperCase();
+                    const fmtLabel = (
+                      asset.format ||
+                      (asset.filename?.toLowerCase().endsWith('.fbx')
+                        ? 'fbx'
+                        : asset.filename?.toLowerCase().endsWith('.usdz')
+                        ? 'usdz'
+                        : 'glb')
+                    ).toUpperCase();
                     return (
                       <div
                         key={asset.id}
@@ -589,6 +644,16 @@ export function ModelManagerModal({
                               className="px-2 py-1 text-[10px] font-bold bg-emerald-800/80 hover:bg-emerald-700 border border-emerald-400/70 text-emerald-50 cursor-pointer"
                             >
                               Place Here
+                            </button>
+                          )}
+                          {(asset.filename || asset.url) && (
+                            <button
+                              type="button"
+                              disabled={downloadingAssetId === asset.id}
+                              onClick={() => void handleDownloadAsset(asset)}
+                              className="px-2 py-1 text-[10px] font-bold bg-sky-900/90 hover:bg-sky-700 disabled:opacity-50 border border-sky-400/70 text-sky-50 cursor-pointer"
+                            >
+                              {downloadingAssetId === asset.id ? 'Downloading...' : 'Download'}
                             </button>
                           )}
                           <button

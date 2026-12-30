@@ -282,6 +282,8 @@ import {
   DEFAULT_CANTINA_GLB_ASSET_ID,
   DEFAULT_CANTINA_PLACEMENT_ID,
   DEFAULT_PLAYER_GLB_ASSET_ID,
+  DEFAULT_SANDCRAWLER_ASSET_ID,
+  DEFAULT_SANDCRAWLER_PLACEMENT_ID,
   deleteGlbAsset,
   encodeExternalClipRef,
   fetchPermanentModels,
@@ -4227,8 +4229,8 @@ export default function App() {
                 `${extracted.skippedTooLargeCount} oversized entry skipped in ${file.name}`
               );
             }
-          } else if (/\.(glb|fbx)$/i.test(file.name) || isGlbMagic || isFbxMagic) {
-            const normalizedName = /\.(glb|fbx)$/i.test(file.name)
+          } else if (/\.(glb|fbx|usdz)$/i.test(file.name) || isGlbMagic || isFbxMagic) {
+            const normalizedName = /\.(glb|fbx|usdz)$/i.test(file.name)
               ? file.name
               : `${file.name || 'model'}${isFbxMagic ? '.fbx' : '.glb'}`;
             items.push({ name: normalizedName, data: file, sizeBytes: file.size });
@@ -4241,7 +4243,7 @@ export default function App() {
 
         if (items.length === 0) {
           setGlbError(
-            notes[0] || 'Please choose .glb, .fbx, or a .zip archive containing .fbx/.glb files.'
+            notes[0] || 'Please choose .glb, .fbx, .usdz, or a .zip archive containing .fbx/.glb/.usdz files.'
           );
           setGlbUploadStatus(null);
           return;
@@ -4281,7 +4283,11 @@ export default function App() {
           try {
             const info = await inspectModelFile(item.data, item.name);
             const effectiveCategory: GlbCategory =
-              category === 'animation'
+              info.format === 'usdz'
+                ? category === 'building'
+                  ? 'building'
+                  : 'prop'
+                : category === 'animation'
                 ? 'animation'
                 : info.format === 'fbx' && info.triangles === 0 && info.clipNames.length > 0
                 ? 'animation'
@@ -4316,7 +4322,7 @@ export default function App() {
               }
               const rawBuffer =
                 item.data instanceof ArrayBuffer ? item.data : await item.data.arrayBuffer();
-              const cleanTitle = item.name.replace(/\.(glb|fbx)$/i, '');
+              const cleanTitle = item.name.replace(/\.(glb|fbx|usdz)$/i, '');
               const looksLikeProp = /crate|barrel|lamp|light|vaporator|table|chair|stool|stall|antenna|dish|droid|speeder|sign|debris|junk|prop|cargo|box|pipe|vent|tarp|banner|rock|boulder|pot|jar|canister/i.test(
                 item.name
               );
@@ -4575,7 +4581,7 @@ export default function App() {
 
             const res = await uploadPermanentGlbAsset(
               {
-                name: item.name.replace(/\.(glb|fbx)$/i, ''),
+                name: item.name.replace(/\.(glb|fbx|usdz)$/i, ''),
                 category: effectiveCategory,
                 format: info.format,
                 sizeBytes: item.sizeBytes,
@@ -6439,7 +6445,7 @@ export default function App() {
     cantinaCircles.push({ x: NPCS.hooded_hunter.pos[0], z: NPCS.hooded_hunter.pos[2], r: 0.65 });
     cantinaActorCircles.push({ x: NPCS.hooded_hunter.pos[0], z: NPCS.hooded_hunter.pos[2], r: 0.65 });
 
-    // Lively Cantina Patrons (FFXII human anatomy + dresses/tunics)
+    // Keep the Cantina cozy and smooth: Bartender + Hooded Hunter + R2-D2 + 1 quiet Twi'lek + 1 calm trooper patrol
     const cantinaPatronDefs: {
       variant: 'lady_teal' | 'lady_olive' | 'merchant_sand' | 'noble_teal';
       x: number;
@@ -6447,9 +6453,7 @@ export default function App() {
       yaw: number;
       patrol: number;
     }[] = [
-      { variant: 'lady_teal', x: 2.2, z: 1.2, yaw: -1.1, patrol: 0.85 },
-      { variant: 'merchant_sand', x: 3.2, z: 4.5, yaw: -0.9, patrol: 0.7 },
-      { variant: 'noble_teal', x: -5.2, z: -5.8, yaw: 0.4, patrol: 0.0 },
+      { variant: 'lady_teal', x: -5.2, z: -5.8, yaw: 0.55, patrol: 0.0 },
     ];
     cantinaPatronDefs.forEach((p, idx) => {
       const isTwilek = p.variant === 'lady_teal' || p.variant === 'lady_olive';
@@ -6474,35 +6478,7 @@ export default function App() {
         ...(isTwilek ? { role: 'twilek' as const } : {}),
       });
     });
-    // Dedicated strolling Sullustan NPC in the Cantina (open east floor aisle & main foyer, clear of booths & bar)
-    {
-      const sulCantina = buildCitizenNPC(tex, 'merchant_sand');
-      const wps: [number, number][] = [
-        [2.2, 6.0],
-        [2.8, 1.5],
-        [2.4, -4.6],
-        [-0.4, -6.2],
-        [2.2, -3.2],
-      ];
-      sulCantina.group.position.set(wps[0][0], 0, wps[0][1]);
-      cantinaGroup.add(sulCantina.group);
-      cantinaCitizens.push({
-        ...sulCantina,
-        homeX: wps[0][0],
-        homeZ: wps[0][1],
-        patrolRadius: 0,
-        angle: 0,
-        speed: 1.15,
-        hasParasol: false,
-        waypoints: wps,
-        wpIndex: 1,
-        pauseTimer: 0.6,
-        idlePhase: 0.9,
-        stridePhase: 0,
-        role: 'sullustan',
-      });
-    }
-    // Imperial Stormtrooper Inspection Patrol inside Chalmun's Cantina (open foyer & east aisle)
+    // Single Imperial Stormtrooper Inspection Patrol inside Chalmun's Cantina (open foyer & east aisle)
     {
       const cantinaTrooper = buildCitizenNPC(tex, 'noble_teal');
       const wps: [number, number][] = [
@@ -6520,42 +6496,14 @@ export default function App() {
         homeZ: wps[0][1],
         patrolRadius: 0,
         angle: 0,
-        speed: 1.38,
+        speed: 1.15,
         hasParasol: false,
         waypoints: wps,
         wpIndex: 1,
-        pauseTimer: 1.0,
+        pauseTimer: 1.8,
         idlePhase: 1.8,
         stridePhase: 0,
         role: 'guard',
-      });
-    }
-    // Roaming Female Rebel Scout (Jyn Erso) inside Chalmun's Cantina (open east aisle & foyer)
-    {
-      const jynCantina = buildCitizenNPC(tex, 'lady_olive');
-      const wps: [number, number][] = [
-        [2.4, 7.2],
-        [2.6, 2.2],
-        [2.2, -5.2],
-        [-2.2, -6.8],
-        [1.8, -4.2],
-      ];
-      jynCantina.group.position.set(wps[0][0], 0, wps[0][1]);
-      cantinaGroup.add(jynCantina.group);
-      cantinaCitizens.push({
-        ...jynCantina,
-        homeX: wps[0][0],
-        homeZ: wps[0][1],
-        patrolRadius: 0,
-        angle: 0,
-        speed: 1.24,
-        hasParasol: false,
-        waypoints: wps,
-        wpIndex: 1,
-        pauseTimer: 1.1,
-        idlePhase: 0.4,
-        stridePhase: 0,
-        role: 'female',
       });
     }
 
@@ -8022,6 +7970,16 @@ export default function App() {
         cantinaEntryLight.position.set(0, 3.35, -10.8);
         cantinaEntryLight.intensity = 13;
       }
+      // Hide boxy procedural Sandcrawler hull in Jundland Wastes once the custom USDZ Sandcrawler is active
+      const customSandcrawlerActive = placements.some((p) => {
+        if (p.hidden || p.zone !== 'jundland') return false;
+        if (p.assetId !== DEFAULT_SANDCRAWLER_ASSET_ID && p.id !== DEFAULT_SANDCRAWLER_PLACEMENT_ID) {
+          return false;
+        }
+        const inst = glbStaticInsts.get(p.id);
+        return Boolean(inst && inst.group.visible);
+      });
+      jundlandData.sandcrawlerHullGroup.visible = !customSandcrawlerActive;
     };
 
     const syncGlbPlacementsImpl = async (placements: GlbZonePlacement[]) => {

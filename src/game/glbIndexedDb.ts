@@ -6,7 +6,7 @@ export const ACTIVE_CHARACTER_IDB_SLOT = 'stormtrooper';
 export interface StoredGlbModelMeta {
   filename?: string;
   name?: string;
-  format?: 'glb' | 'fbx';
+  format?: 'glb' | 'fbx' | 'usdz';
   triangles?: number;
   dimensions?: [number, number, number];
   boneNames?: string[];

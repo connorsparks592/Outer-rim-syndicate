@@ -587,6 +587,7 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
   shipmentBeacon: THREE.Group;
   garagePads: JundlandGaragePadDef[];
   jawaShopTrigger: { x: number; y: number; z: number; radius: number };
+  sandcrawlerHullGroup: THREE.Group;
   sarlaccRig: SarlaccPitRig;
   carkoonStrongbox: CarkoonStrongboxRig;
   timeTrialRig: TimeTrialWorldRig;
@@ -1414,35 +1415,38 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
     shininess: 32,
   });
 
+  const sandcrawlerHullGroup = new THREE.Group();
+  crawlerGroup.add(sandcrawlerHullGroup);
+
   const hullMain = new THREE.Mesh(applyWorldBoxUVs(new THREE.BoxGeometry(9.2, 8.5, 22.0), 9.2, 8.5, 22.0, TILE_METERS.METAL), rustHullMat);
   hullMain.position.y = 7.0;
   hullMain.castShadow = true;
-  crawlerGroup.add(hullMain);
+  sandcrawlerHullGroup.add(hullMain);
 
   // Side armored hull ribs & roof intake deck housings for richer Sandcrawler silhouette
   [-6.5, 0, 6.5].forEach((rz) => {
     const ribBand = new THREE.Mesh(new THREE.BoxGeometry(9.65, 8.2, 1.1), treadMat);
     ribBand.position.set(0, 7.0, rz);
-    crawlerGroup.add(ribBand);
+    sandcrawlerHullGroup.add(ribBand);
   });
   [-2.6, 4.2].forEach((rz) => {
     const roofVent = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.15, 3.6), treadMat);
     roofVent.position.set(0, 11.65, rz);
-    crawlerGroup.add(roofVent);
+    sandcrawlerHullGroup.add(roofVent);
   });
 
   const prow = new THREE.Mesh(applyWorldBoxUVs(new THREE.BoxGeometry(8.8, 6.8, 7.5), 8.8, 6.8, 7.5, TILE_METERS.METAL), rustHullMat);
   prow.position.set(0, 6.2, -13.5);
   prow.rotation.x = -Math.PI * 0.08;
   prow.castShadow = true;
-  crawlerGroup.add(prow);
+  sandcrawlerHullGroup.add(prow);
 
   const eyeSlitGeo = new THREE.BoxGeometry(2.4, 0.42, 0.25);
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
   [-1.8, 1.8].forEach((ex) => {
     const eye = new THREE.Mesh(eyeSlitGeo, eyeMat);
     eye.position.set(ex, 8.6, -17.2);
-    crawlerGroup.add(eye);
+    sandcrawlerHullGroup.add(eye);
   });
   const eyeLight = new THREE.PointLight(0xfacc15, 6.0, 15, 1.8);
   eyeLight.position.set(0, 8.6, -18.0);
@@ -1463,7 +1467,7 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
       const treadPod = new THREE.Mesh(new THREE.BoxGeometry(1.8, 3.7, 7.2), treadMat);
       treadPod.position.set(tx, Math.min(0, podY) + 1.05, tz);
       treadPod.castShadow = true;
-      crawlerGroup.add(treadPod);
+      sandcrawlerHullGroup.add(treadPod);
     });
   });
 
@@ -1472,7 +1476,7 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
   ramp.position.set(0, 1.15 + rampTipY * 0.45, -17.8);
   ramp.rotation.x = Math.PI * 0.16;
   ramp.receiveShadow = true;
-  crawlerGroup.add(ramp);
+  sandcrawlerHullGroup.add(ramp);
 
   const termGroundY = crawlerLocalGroundY(2.8, -21.8);
   const jawaTerminal = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.35, 0.7), ironGateMat);
@@ -2812,6 +2816,7 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
     shipmentBeacon,
     garagePads,
     jawaShopTrigger,
+    sandcrawlerHullGroup,
     sarlaccRig,
     carkoonStrongbox,
     timeTrialRig,
