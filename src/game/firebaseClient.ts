@@ -145,8 +145,8 @@ function ensureFirebase(): { app: FirebaseApp; auth: Auth; db: Firestore } {
         dbInstance = initializeFirestore(
           appInstance,
           {
-            experimentalForceLongPolling: true,
-            experimentalLongPollingOptions: { timeoutSeconds: 20 },
+            experimentalAutoDetectLongPolling: true,
+            experimentalLongPollingOptions: { timeoutSeconds: 30 },
           },
           firebaseConfig.firestoreDatabaseId
         );
@@ -295,13 +295,13 @@ export async function testFirestoreConnection(): Promise<void> {
       window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
     });
   }
-  await new Promise((r) => setTimeout(r, 750));
+  await new Promise((r) => setTimeout(r, 2500));
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     connectionTested = false;
     return;
   }
 
-  const delays = [1500, 3000];
+  const delays = [2500, 5000];
   for (let attempt = 0; attempt <= delays.length; attempt++) {
     try {
       await attemptProbe();

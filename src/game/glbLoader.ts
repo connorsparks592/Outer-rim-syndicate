@@ -758,10 +758,15 @@ export async function loadCachedGltf(
       let bundle: ParsedModelBundle | null = null;
       let loadedFromIndexedDb = false;
 
-      if (isPlayerSlot) {
+      if (isPlayerSlot && assetId === INDEXEDDB_PLAYER_ASSET_ID) {
         try {
           const savedRecord = await loadSavedCharacterGlbRecord();
-          if (savedRecord && savedRecord.arrayBuffer.byteLength >= 12) {
+          const idbLabel = `${savedRecord?.meta.filename || ''} ${savedRecord?.meta.name || ''}`;
+          const isNonPlayerFile =
+            /twi'?lek|at[\s_-]*st|c[\s_-]*3po|c3po|sandcrawler|r2[\s_-]*d2|gonk|mouse|bantha|sullustan|jyn/i.test(
+              idbLabel
+            );
+          if (savedRecord && savedRecord.arrayBuffer.byteLength >= 12 && !isNonPlayerFile) {
             bundle = await loadBundleFromIndexedDbBuffer(
               ACTIVE_CHARACTER_IDB_SLOT,
               savedRecord.arrayBuffer,
@@ -3579,6 +3584,9 @@ export async function createGlbCharacterRigInstance(
   }
 
   const ONE_SHOT_ROLES = new Set<GlbClipRole>(['start_run', 'walk_to_stop', 'aim_to_down', 'death']);
+  let idleStillTime = 0;
+  let idleClipPlayingOnce = false;
+  let idleWaitStartElapsed = -1;
 
   function applyClipMap(clipMap: Partial<Record<GlbClipRole, string>>) {
     const seq = ++clipMapReqSeq;
@@ -3636,6 +3644,9 @@ export async function createGlbCharacterRigInstance(
         actions = {};
         activeRole = null;
         oneShotRole = null;
+        idleStillTime = 0;
+        idleClipPlayingOnce = false;
+        idleWaitStartElapsed = -1;
         return;
       }
       if (!mixer) {
@@ -3645,7 +3656,11 @@ export async function createGlbCharacterRigInstance(
       for (const [role, clip] of roleEntries) {
         const act = mixer.clipAction(clip);
         act.enabled = true;
-        if (ONE_SHOT_ROLES.has(role)) {
+        const isCooldownIdleClip =
+          role === 'idle' &&
+          (rigSlot === 'player' || rigSlot === 'npc_guard') &&
+          resolvedMap.idle !== resolvedMap.walk;
+        if (ONE_SHOT_ROLES.has(role) || isCooldownIdleClip) {
           act.setLoop(THREE.LoopOnce, 1);
           act.clampWhenFinished = true;
         } else {
@@ -3671,6 +3686,9 @@ export async function createGlbCharacterRigInstance(
       }
       activeRole = null;
       oneShotRole = null;
+      idleStillTime = 0;
+      idleClipPlayingOnce = false;
+      idleWaitStartElapsed = -1;
 
       const upperAimClip = buildUpperBodyClip(resolvedMap.aim, 'aim');
       const upperFireClip = buildUpperBodyClip(resolvedMap.fire, 'fire');
@@ -3894,8 +3912,6 @@ export async function createGlbCharacterRigInstance(
   applySlotTransform(slotCfg);
   applyClipMap(slotCfg.clipMap || {});
 
-  let idleStillTime = 0;
-
   function updateAnimation(
     dt: number,
     elapsed: number,
@@ -4017,26 +4033,29 @@ export async function createGlbCharacterRigInstance(
         if ((activeRole === 'aim' || activeRole === 'fire') && actions.aim_to_down) {
           oneShotRole = 'aim_to_down';
           desired = 'aim_to_down';
-        } else if (
-          (activeRole === 'walk' || activeRole === 'walk_left' || activeRole === 'walk_right' || activeRole === 'run') &&
-          actions.walk_to_stop
-        ) {
-          oneShotRole = 'walk_to_stop';
-          desired = 'walk_to_stop';
         } else {
           desired = 'idle';
         }
       }
 
+      const usesCooldownIdle =
+        (rigSlot === 'player' || rigSlot === 'npc_guard') &&
+        Boolean(actions.idle) &&
+        actions.idle!.getClip() !== actions.walk?.getClip();
+
       if (wantsMove || combatActive || aiming || crouching || talking || speed > 0.12 || (desired !== 'idle' && desired !== 'idle_2' && desired !== 'idle_3')) {
         idleStillTime = 0;
-      } else {
+        idleClipPlayingOnce = false;
+        idleWaitStartElapsed = -1;
+      } else if (!usesCooldownIdle) {
         idleStillTime += dt;
+        const hasDistinctIdle2 = Boolean(actions.idle_2 && actions.idle_2.getClip() !== actions.idle?.getClip());
+        const hasDistinctIdle3 = Boolean(actions.idle_3 && actions.idle_3.getClip() !== actions.idle?.getClip());
         if (activeRole === 'idle_2') {
           const act = actions.idle_2;
           if (act && (!act.isRunning() || act.time >= act.getClip().duration - 0.05)) {
             desired = 'idle';
-            idleStillTime = 0.5;
+            idleStillTime = 0;
           } else {
             desired = 'idle_2';
           }
@@ -4044,21 +4063,51 @@ export async function createGlbCharacterRigInstance(
           const act = actions.idle_3;
           if (act && (!act.isRunning() || act.time >= act.getClip().duration - 0.05)) {
             desired = 'idle';
-            idleStillTime = 0.5;
+            idleStillTime = 0;
           } else {
             desired = 'idle_3';
           }
         } else {
-          if (idleStillTime > 12.0 && actions.idle_3) {
-            desired = 'idle_3';
-            idleStillTime = 0;
-          } else if (idleStillTime > 5.0 && actions.idle_2) {
-            desired = 'idle_2';
+          if (idleStillTime >= 5.0 && (hasDistinctIdle2 || hasDistinctIdle3)) {
+            desired = hasDistinctIdle2 ? 'idle_2' : 'idle_3';
             idleStillTime = 0;
           } else {
             desired = 'idle';
           }
         }
+      } else {
+        // Cooldown idle (Stormtrooper player & guard): hold calm resting stance for 5.0 real seconds,
+        // play the idle animation once, then pause and wait another full 5.0 seconds before replaying.
+        if (activeRole === 'idle') {
+          const act = actions.idle;
+          if (idleClipPlayingOnce && act) {
+            const dur = act.getClip().duration;
+            if (!act.isRunning() || act.time >= Math.max(0.05, dur - 0.05)) {
+              idleClipPlayingOnce = false;
+              idleStillTime = 0;
+              idleWaitStartElapsed = elapsed;
+              act.time = dur;
+              act.paused = true;
+            }
+          } else {
+            if (idleWaitStartElapsed < 0 || elapsed < idleWaitStartElapsed) {
+              idleWaitStartElapsed = elapsed;
+              idleStillTime = 0;
+            }
+            idleStillTime += Math.min(Math.max(0, dt), 0.05);
+            const wallWaited = elapsed - idleWaitStartElapsed;
+            if (idleStillTime >= 5.0 && wallWaited >= 5.0 && act) {
+              idleClipPlayingOnce = true;
+              idleStillTime = 0;
+              idleWaitStartElapsed = -1;
+              act.reset().setEffectiveWeight(1).play();
+              act.paused = false;
+            } else if (act) {
+              act.paused = true;
+            }
+          }
+        }
+        desired = 'idle';
       }
 
       if (!actions[desired] && desired !== 'idle' && actions.idle) {
@@ -4076,6 +4125,14 @@ export async function createGlbCharacterRigInstance(
               ? 0.24
               : 0.15;
           targetAct.reset().setEffectiveWeight(1).fadeIn(fadeDur).play();
+          if (desired === 'idle' && usesCooldownIdle) {
+            idleClipPlayingOnce = false;
+            idleStillTime = 0;
+            idleWaitStartElapsed = elapsed;
+            targetAct.paused = true;
+          } else {
+            targetAct.paused = false;
+          }
           if (prevAct && prevAct !== targetAct) {
             prevAct.fadeOut(fadeDur);
           }
@@ -4129,6 +4186,8 @@ export async function createGlbCharacterRigInstance(
             ? 1.2
             : desired === 'fire'
             ? 1.35
+            : desired === 'idle' && usesCooldownIdle && !idleClipPlayingOnce
+            ? 0
             : 1.0;
         targetAct.setEffectiveTimeScale(speedScale);
         mixer.update(dt);

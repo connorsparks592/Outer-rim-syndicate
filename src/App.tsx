@@ -282,8 +282,6 @@ import {
   DEFAULT_CANTINA_GLB_ASSET_ID,
   DEFAULT_CANTINA_PLACEMENT_ID,
   DEFAULT_PLAYER_GLB_ASSET_ID,
-  DEFAULT_SANDCRAWLER_ASSET_ID,
-  DEFAULT_SANDCRAWLER_PLACEMENT_ID,
   deleteGlbAsset,
   encodeExternalClipRef,
   fetchPermanentModels,
@@ -4087,7 +4085,18 @@ export default function App() {
       let nextAssets = payload.assets;
       const nextSlots = { ...payload.slots };
 
-      if (savedIdbRecord && savedIdbRecord.arrayBuffer.byteLength >= 12) {
+      const isAccidentalNonPlayerOverride =
+        Boolean(savedIdbRecord) &&
+        /twi'?lek|at[\s_-]*st|c[\s_-]*3po|c3po|sandcrawler|r2[\s_-]*d2|gonk|mouse|bantha|sullustan|jyn/i.test(
+          `${savedIdbRecord?.meta.filename || ''} ${savedIdbRecord?.meta.name || ''}`
+        );
+
+      if (isAccidentalNonPlayerOverride) {
+        void clearSavedCharacterGlb();
+        revokeSlotObjectUrl(ACTIVE_CHARACTER_IDB_SLOT);
+        clearGlbCache(INDEXEDDB_PLAYER_ASSET_ID);
+        setCustomCharOverrideName(null);
+      } else if (savedIdbRecord && savedIdbRecord.arrayBuffer.byteLength >= 12) {
         const overrideName =
           savedIdbRecord.meta.name ||
           savedIdbRecord.meta.filename?.replace(/\.(glb|fbx)$/i, '') ||
@@ -4469,115 +4478,6 @@ export default function App() {
               }
             }
 
-            // When uploading a character .glb, persist its binary ArrayBuffer to IndexedDB (when available) and swap immediately
-            if (effectiveCategory === 'character' && info.format === 'glb') {
-              setGlbUploadStatus(`${prefix}Saving ${item.name} to IndexedDB...`);
-              const rawBuffer =
-                item.data instanceof ArrayBuffer ? item.data : await item.data.arrayBuffer();
-              const cleanTitle = item.name.replace(/\.(glb|fbx)$/i, '');
-              let savedToIdb = false;
-              try {
-                await storeGlbModel(ACTIVE_CHARACTER_IDB_SLOT, rawBuffer, {
-                  filename: item.name,
-                  name: cleanTitle,
-                  format: 'glb',
-                  triangles: info.triangles,
-                  dimensions: info.dimensions,
-                  boneNames: info.boneNames,
-                  clipNames: info.clipNames,
-                });
-                savedToIdb = true;
-              } catch (idbErr) {
-                console.warn('[GLB Upload] IndexedDB save unavailable, continuing with server upload:', idbErr);
-              }
-
-              if (savedToIdb) {
-                clearGlbCache(INDEXEDDB_PLAYER_ASSET_ID);
-                setCustomCharOverrideName(cleanTitle);
-
-                savedCharacterOverrideMeta = {
-                  id: INDEXEDDB_PLAYER_ASSET_ID,
-                  name: `${cleanTitle} (Saved in IndexedDB)`,
-                  category: 'character',
-                  format: 'glb',
-                  source: 'upload',
-                  filename: item.name,
-                  sizeBytes: rawBuffer.byteLength,
-                  addedAt: Date.now(),
-                  triangles: info.triangles,
-                  dimensions: info.dimensions,
-                  boneNames: info.boneNames,
-                  clipNames: info.clipNames,
-                };
-
-                const overridePlayerSlot: GlbSlotAssignment = {
-                  assetId: INDEXEDDB_PLAYER_ASSET_ID,
-                  scale: 1,
-                  yOffset: 0,
-                  yawOffsetDeg: 0,
-                  clipMap: {},
-                };
-                const curManifest = glbManifestRef.current;
-                const nextManifest: GlbManifest = {
-                  ...curManifest,
-                  slots: {
-                    ...curManifest.slots,
-                    player: overridePlayerSlot,
-                  },
-                };
-                glbManifestRef.current = nextManifest;
-                setGlbManifest(nextManifest);
-                engineBridgeRef.current.syncGlbPlayer?.(overridePlayerSlot, { forceReload: true });
-              }
-
-              // Also mirror to dev server disk library when running with Express backend
-              try {
-                const res = await uploadPermanentGlbAsset(
-                  {
-                    name: cleanTitle,
-                    category: effectiveCategory,
-                    format: info.format,
-                    sizeBytes: item.sizeBytes,
-                    triangles: info.triangles,
-                    dimensions: info.dimensions,
-                    boneNames: info.boneNames,
-                    clipNames: info.clipNames,
-                  },
-                  item.name,
-                  rawBuffer,
-                  (pct, loaded, total) => {
-                    const totalMb = (total / (1024 * 1024)).toFixed(1);
-                    const loadedMb = (loaded / (1024 * 1024)).toFixed(1);
-                    setGlbUploadStatus(
-                      total > 2 * 1024 * 1024
-                        ? `${prefix}Syncing ${item.name} to public/models/... ${pct}% (${loadedMb} / ${totalMb} MB)`
-                        : `${prefix}Syncing ${item.name} to public/models/... ${pct}%`
-                    );
-                  }
-                );
-                clearGlbCache(res.asset.id);
-                if (res.diskStatus) setGlbDiskStatus(res.diskStatus);
-                latestPayload = res.payload;
-                if (!savedToIdb) {
-                  uploadedAssets.push({ asset: res.asset, filename: item.name });
-                }
-              } catch (serverErr) {
-                const msg =
-                  serverErr instanceof Error ? serverErr.message : 'backend unavailable';
-                if (savedToIdb) {
-                  failedItems.push(
-                    `${item.name} saved locally on this device ONLY (could not write to public/models/: ${msg})`
-                  );
-                } else {
-                  failedItems.push(`${item.name} (${msg})`);
-                }
-              }
-
-              if (savedToIdb && savedCharacterOverrideMeta) {
-                uploadedAssets.push({ asset: savedCharacterOverrideMeta, filename: item.name });
-              }
-              continue;
-            }
 
             const res = await uploadPermanentGlbAsset(
               {
@@ -7970,22 +7870,7 @@ export default function App() {
         cantinaEntryLight.position.set(0, 3.35, -10.8);
         cantinaEntryLight.intensity = 13;
       }
-      // Hide boxy procedural Sandcrawler hull in Jundland Wastes once any custom Sandcrawler model is active
-      const customSandcrawlerActive = placements.some((p) => {
-        if (!isSandcrawlerReplacementPlacement(p)) return false;
-        const inst = glbStaticInsts.get(p.id);
-        return Boolean(inst && inst.group.visible);
-      });
-      jundlandData.sandcrawlerHullGroup.visible = !customSandcrawlerActive;
     };
-
-    const isSandcrawlerReplacementPlacement = (p: GlbZonePlacement): boolean =>
-      !p.hidden &&
-      p.zone === 'jundland' &&
-      (p.assetId === DEFAULT_SANDCRAWLER_ASSET_ID ||
-        p.id === DEFAULT_SANDCRAWLER_PLACEMENT_ID ||
-        /sandcrawler/i.test(p.assetId || '') ||
-        /sandcrawler/i.test(p.label || ''));
 
     const syncGlbPlacementsImpl = async (placements: GlbZonePlacement[]) => {
       if (engineDisposed) return;
@@ -8002,13 +7887,10 @@ export default function App() {
         if (!wantedIds.has(id)) glbPlacementsFailed.delete(id);
       }
 
-      // Immediately hide old procedural shells if enabled replacement GLB placements are queued
+      // Immediately hide old procedural Cantina shell if an enabled replacement GLB placement is queued
       if (placements.some((p) => isCantinaShellReplacementPlacement(p) && !glbPlacementsFailed.has(p.id))) {
         hasCustomCantinaGlb = true;
         cantinaShellGroup.visible = false;
-      }
-      if (placements.some((p) => isSandcrawlerReplacementPlacement(p) && !glbPlacementsFailed.has(p.id))) {
-        jundlandData.sandcrawlerHullGroup.visible = false;
       }
 
       let addedBuilding = false;
@@ -8070,8 +7952,6 @@ export default function App() {
             if (isCantinaShell) {
               addedBuilding = true;
               console.info(`[CantinaGLB] Loaded ${p.label} into zone "${latest.zone}"`);
-            }
-            if (isCantinaShell || isSandcrawlerReplacementPlacement(latest)) {
               refreshCantinaShellMode(glbManifestRef.current.placements);
             }
             return created;

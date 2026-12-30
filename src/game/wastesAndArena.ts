@@ -587,7 +587,6 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
   shipmentBeacon: THREE.Group;
   garagePads: JundlandGaragePadDef[];
   jawaShopTrigger: { x: number; y: number; z: number; radius: number };
-  sandcrawlerHullGroup: THREE.Group;
   sarlaccRig: SarlaccPitRig;
   carkoonStrongbox: CarkoonStrongboxRig;
   timeTrialRig: TimeTrialWorldRig;
@@ -1398,56 +1397,13 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
     portalPos: { ...JABBA_PALACE_DOOR_POS },
   };
 
-  // B. MASSIVE PARKED JAWA SANDCRAWLER (Western Dune Sea at (-360, 40))
+  // B. JAWA SANDCRAWLER DEPOT (Western Dune Sea at (-360, 40); hull comes from star_wars_sandcrawler_opt.glb)
   const crawlerGroup = new THREE.Group();
   const crawlerY = getJundlandHeight(SANDCRAWLER_POS.x, SANDCRAWLER_POS.z);
   crawlerGroup.position.set(SANDCRAWLER_POS.x, crawlerY, SANDCRAWLER_POS.z);
   crawlerGroup.rotation.y = Math.PI * 0.05;
 
-  const rustHullMat = new THREE.MeshPhongMaterial({
-    map: tex.metalPlating,
-    color: 0xc87d56,
-    shininess: 24,
-  });
-  const treadMat = new THREE.MeshPhongMaterial({
-    map: tex.metalPlating,
-    color: 0x747a84,
-    shininess: 32,
-  });
-
-  const sandcrawlerHullGroup = new THREE.Group();
-  crawlerGroup.add(sandcrawlerHullGroup);
-
-  const hullMain = new THREE.Mesh(applyWorldBoxUVs(new THREE.BoxGeometry(9.2, 8.5, 22.0), 9.2, 8.5, 22.0, TILE_METERS.METAL), rustHullMat);
-  hullMain.position.y = 7.0;
-  hullMain.castShadow = true;
-  sandcrawlerHullGroup.add(hullMain);
-
-  // Side armored hull ribs & roof intake deck housings for richer Sandcrawler silhouette
-  [-6.5, 0, 6.5].forEach((rz) => {
-    const ribBand = new THREE.Mesh(new THREE.BoxGeometry(9.65, 8.2, 1.1), treadMat);
-    ribBand.position.set(0, 7.0, rz);
-    sandcrawlerHullGroup.add(ribBand);
-  });
-  [-2.6, 4.2].forEach((rz) => {
-    const roofVent = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.15, 3.6), treadMat);
-    roofVent.position.set(0, 11.65, rz);
-    sandcrawlerHullGroup.add(roofVent);
-  });
-
-  const prow = new THREE.Mesh(applyWorldBoxUVs(new THREE.BoxGeometry(8.8, 6.8, 7.5), 8.8, 6.8, 7.5, TILE_METERS.METAL), rustHullMat);
-  prow.position.set(0, 6.2, -13.5);
-  prow.rotation.x = -Math.PI * 0.08;
-  prow.castShadow = true;
-  sandcrawlerHullGroup.add(prow);
-
-  const eyeSlitGeo = new THREE.BoxGeometry(2.4, 0.42, 0.25);
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-  [-1.8, 1.8].forEach((ex) => {
-    const eye = new THREE.Mesh(eyeSlitGeo, eyeMat);
-    eye.position.set(ex, 8.6, -17.2);
-    sandcrawlerHullGroup.add(eye);
-  });
   const eyeLight = new THREE.PointLight(0xfacc15, 6.0, 15, 1.8);
   eyeLight.position.set(0, 8.6, -18.0);
   crawlerGroup.add(eyeLight);
@@ -1460,23 +1416,6 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
       SANDCRAWLER_POS.x + lx * crCos + lz * crSin,
       SANDCRAWLER_POS.z - lx * crSin + lz * crCos
     ) - crawlerY;
-
-  [-4.8, 4.8].forEach((tx) => {
-    [-6.5, 6.5].forEach((tz) => {
-      const podY = crawlerLocalGroundY(tx, tz);
-      const treadPod = new THREE.Mesh(new THREE.BoxGeometry(1.8, 3.7, 7.2), treadMat);
-      treadPod.position.set(tx, Math.min(0, podY) + 1.05, tz);
-      treadPod.castShadow = true;
-      sandcrawlerHullGroup.add(treadPod);
-    });
-  });
-
-  const rampTipY = crawlerLocalGroundY(0, -21.2);
-  const ramp = new THREE.Mesh(applyWorldBoxUVs(new THREE.BoxGeometry(4.8, 0.28, 8.8), 4.8, 0.28, 8.8, TILE_METERS.METAL), treadMat);
-  ramp.position.set(0, 1.15 + rampTipY * 0.45, -17.8);
-  ramp.rotation.x = Math.PI * 0.16;
-  ramp.receiveShadow = true;
-  sandcrawlerHullGroup.add(ramp);
 
   const termGroundY = crawlerLocalGroundY(2.8, -21.8);
   const jawaTerminal = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.35, 0.7), ironGateMat);
@@ -2816,7 +2755,6 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
     shipmentBeacon,
     garagePads,
     jawaShopTrigger,
-    sandcrawlerHullGroup,
     sarlaccRig,
     carkoonStrongbox,
     timeTrialRig,
