@@ -439,9 +439,10 @@ export function createDynamicSkyDome(): DynamicSkyRig {
   const group = new THREE.Group();
   group.frustumCulled = false;
 
-  const skyGeo = new THREE.SphereGeometry(1250, 40, 24);
+  const skyGeo = new THREE.SphereGeometry(500, 48, 32);
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,
+    depthTest: false,
     depthWrite: false,
     fog: false,
     uniforms: {
@@ -449,6 +450,7 @@ export function createDynamicSkyDome(): DynamicSkyRig {
       uMidColor: { value: new THREE.Color(0x78c7f2) },
       uHorizonColor: { value: new THREE.Color(0xfcdab0) },
       uGroundColor: { value: new THREE.Color(0xe07b34) },
+      uFogColor: { value: new THREE.Color(0xf2b574) },
       uSun1Dir: { value: new THREE.Vector3(-0.3, 0.7, -0.6).normalize() },
       uSun2Dir: { value: new THREE.Vector3(-0.18, 0.58, -0.7).normalize() },
       uSunColor: { value: new THREE.Color(0xfff5dc) },
@@ -459,7 +461,8 @@ export function createDynamicSkyDome(): DynamicSkyRig {
       varying vec3 vWorldDir;
       void main() {
         vWorldDir = normalize(position);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec4 clipPos = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_Position = vec4(clipPos.xy, clipPos.w * 0.99999, clipPos.w);
       }
     `,
     fragmentShader: `
@@ -467,6 +470,7 @@ export function createDynamicSkyDome(): DynamicSkyRig {
       uniform vec3 uMidColor;
       uniform vec3 uHorizonColor;
       uniform vec3 uGroundColor;
+      uniform vec3 uFogColor;
       uniform vec3 uSun1Dir;
       uniform vec3 uSun2Dir;
       uniform vec3 uSunColor;
@@ -510,50 +514,58 @@ export function createDynamicSkyDome(): DynamicSkyRig {
           col = mix(uHorizonColor, uMidColor, midBlend);
           col = mix(col, uZenithColor, zenBlend);
         } else {
-          col = mix(uHorizonColor, uGroundColor, smoothstep(0.0, -0.35, h));
+          col = mix(uHorizonColor, uGroundColor, smoothstep(0.0, 0.35, -h));
         }
 
-        // High-altitude drifting desert wisps
+        // High-altitude drifting desert wisps (strictly valid GLSL ES smoothstep bounds)
         if (h > 0.03) {
           vec2 cuv = dir.xz / (h + 0.18) * 1.45 + vec2(uTime * 0.008, uTime * 0.003);
           float cloud = fbm(cuv);
-          float mask = smoothstep(0.54, 0.84, cloud) * smoothstep(0.03, 0.22, h) * smoothstep(0.95, 0.45, h);
-          vec3 cloudCol = mix(vec3(1.0, 0.97, 0.92), uHorizonColor * 1.15, 0.35);
-          cloudCol = mix(cloudCol, vec3(0.24, 0.30, 0.44), uNightFactor * 0.85);
+          float fadeTop = 1.0 - smoothstep(0.45, 0.95, h);
+          float mask = smoothstep(0.54, 0.84, cloud) * smoothstep(0.03, 0.22, h) * fadeTop;
+          vec3 cloudCol = mix(vec3(1.0, 0.94, 0.86), uHorizonColor * 1.15, 0.35);
+          cloudCol = mix(cloudCol, vec3(0.05, 0.08, 0.16), uNightFactor * 0.85);
           col = mix(col, cloudCol, mask * (0.34 - uNightFactor * 0.16));
         }
 
-        // Tatooine Binary Sun 1 (Tatoo I — crisp bright golden-white)
+        // Tatooine Binary Sun 1 (Tatoo I — guard pow() against 0.0 on mobile GPUs)
         float vis1 = smoothstep(-0.08, 0.06, uSun1Dir.y);
         float s1 = max(dot(dir, uSun1Dir), 0.0);
         float disc1 = smoothstep(0.9982, 0.9992, s1);
-        float glow1 = pow(s1, 14.0) * 0.38 + pow(s1, 220.0) * 0.72;
-        col += (mix(vec3(1.0, 0.92, 0.72), uSunColor, 0.5) * glow1 + vec3(1.0, 0.98, 0.92) * disc1 * 2.2) * vis1 * (1.0 - uNightFactor * 0.85);
+        float glow1 = s1 > 0.001 ? (pow(s1, 14.0) * 0.34 + pow(s1, 220.0) * 0.68) : 0.0;
+        col += (mix(vec3(1.0, 0.84, 0.50), uSunColor, 0.5) * glow1 + vec3(1.0, 0.96, 0.86) * disc1 * 2.2) * vis1 * (1.0 - uNightFactor * 0.85);
 
         // Tatooine Binary Sun 2 (Tatoo II — slightly smaller warm amber-orange companion)
         float vis2 = smoothstep(-0.08, 0.06, uSun2Dir.y);
         float s2 = max(dot(dir, uSun2Dir), 0.0);
         float disc2 = smoothstep(0.9989, 0.9995, s2);
-        float glow2 = pow(s2, 18.0) * 0.28 + pow(s2, 260.0) * 0.58;
-        col += (vec3(1.0, 0.62, 0.30) * glow2 + vec3(1.0, 0.78, 0.50) * disc2 * 2.0) * vis2 * (1.0 - uNightFactor * 0.85);
+        float glow2 = s2 > 0.001 ? (pow(s2, 18.0) * 0.25 + pow(s2, 260.0) * 0.54) : 0.0;
+        col += (vec3(1.0, 0.36, 0.08) * glow2 + vec3(1.0, 0.58, 0.22) * disc2 * 2.0) * vis2 * (1.0 - uNightFactor * 0.85);
 
-        // Atmospheric sand haze suspended along the lower desert horizon (zero fill-rate bloat!)
+        // Atmospheric sand haze suspended along the lower desert horizon (guard atan at zenith)
         float dustBand = exp(-max(h, 0.0) * 5.2) * (1.0 - uNightFactor * 0.65);
-        float dustDrift = 0.88 + 0.12 * sin(atan(dir.z, dir.x) * 3.0 + uTime * 0.18);
-        vec3 sandHazeCol = mix(uHorizonColor, vec3(0.94, 0.56, 0.28), 0.42);
-        col = mix(col, sandHazeCol, dustBand * 0.46 * dustDrift);
+        float azim = (abs(dir.x) + abs(dir.z)) > 0.0001 ? atan(dir.z, dir.x) : 0.0;
+        float dustDrift = 0.88 + 0.12 * sin(azim * 3.0 + uTime * 0.18);
+        vec3 sandHazeCol = mix(uHorizonColor, vec3(0.84, 0.28, 0.07), 0.38);
+        col = mix(col, sandHazeCol, dustBand * 0.42 * dustDrift);
+
+        // Seamless horizon blend into scene.fog so distant mesas fade smoothly into the sky
+        float fogBand = exp(-abs(h) * 14.0);
+        col = mix(col, uFogColor, fogBand * (0.45 + uNightFactor * 0.28));
 
         // Subtle atmospheric horizon scatter band during dusk & dawn
-        float horizonGlow = exp(-abs(h) * 6.0) * (0.22 + (1.0 - uNightFactor) * 0.12);
-        col += uHorizonColor * horizonGlow * 0.2;
+        float horizonGlow = exp(-abs(h) * 6.0) * (0.16 + (1.0 - uNightFactor) * 0.10);
+        col += uHorizonColor * horizonGlow * 0.18;
 
         gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
   const skyMesh = new THREE.Mesh(skyGeo, material);
   skyMesh.frustumCulled = false;
-  skyMesh.renderOrder = -10;
+  skyMesh.renderOrder = -1000;
   group.add(skyMesh);
 
   // Starfield for crisp Tatooine nights (twinkles gently after sunset)
@@ -606,11 +618,12 @@ export function createDynamicSkyDome(): DynamicSkyRig {
     stars,
     starMat,
     update(state: DayNightState, camPos: THREE.Vector3, elapsed: number) {
-      group.position.set(camPos.x, Math.min(camPos.y * 0.2, 12), camPos.z);
+      group.position.copy(camPos);
       material.uniforms.uZenithColor.value.copy(state.zenithColor);
       material.uniforms.uMidColor.value.copy(state.midColor);
       material.uniforms.uHorizonColor.value.copy(state.horizonColor);
       material.uniforms.uGroundColor.value.copy(state.groundColor);
+      material.uniforms.uFogColor.value.copy(state.fogColor);
       material.uniforms.uSun1Dir.value.copy(state.sun1Dir);
       material.uniforms.uSun2Dir.value.copy(state.sun2Dir);
       material.uniforms.uSunColor.value.copy(state.sunColor);

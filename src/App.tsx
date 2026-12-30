@@ -329,6 +329,7 @@ import {
   loadMosEisleyPackDecor,
   revokeAllGlbObjectUrls,
   revokeSlotObjectUrl,
+  setGlbIosMode,
   setGlbMaxTextureDim,
   setGlbTextureAnisotropy,
   type GlbBlasterInstance,
@@ -5192,6 +5193,10 @@ export default function App() {
     const isTouchDeviceBoot =
       typeof navigator !== 'undefined' &&
       (navigator.maxTouchPoints > 0 || Boolean(window.matchMedia?.('(pointer: coarse)')?.matches));
+    const isIosBoot =
+      typeof navigator !== 'undefined' &&
+      (/iPad|iPhone|iPod|CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent || '') ||
+        (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1));
 
     const isSoftwareGl = (() => {
       try {
@@ -5208,12 +5213,12 @@ export default function App() {
       }
     })();
 
-    // Crisp Native 60fps Renderer (fast Lambert/Phong + dynamic sand haze, zero PBR bloat)
+    // Crisp Native 60fps Renderer (disable heavy MSAA on iOS Retina to avoid WebKit Jetsam kills)
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl,
-        powerPreference: 'high-performance',
+        antialias: !isSoftwareGl && !isIosBoot,
+        powerPreference: isIosBoot ? 'default' : 'high-performance',
         stencil: false,
         preserveDrawingBuffer: false,
         failIfMajorPerformanceCaveat: false,
@@ -5228,18 +5233,21 @@ export default function App() {
     const onWebGlContextLost = (e: Event) => {
       e.preventDefault();
       contextLost = true;
+      showToast('Recovering graphics...', 2.2);
     };
     const initW = Math.max(1, container.clientWidth || window.innerWidth || 1280);
     const initH = Math.max(1, container.clientHeight || window.innerHeight || 720);
     const initPerfTier = selectInitialPerfTier({
       isSoftwareGl,
       isTouchDevice: isTouchDeviceBoot,
+      isIos: isIosBoot,
       hardwareConcurrency: navigator.hardwareConcurrency,
     });
     const perfGovernor = createPerfGovernor(initPerfTier);
     let perfCfg = getPerfConfig(perfGovernor.tier);
     const applyRendererPixelRatio = (cap: number) => {
-      const targetPr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, Math.max(1.0, cap));
+      const effectiveCap = isIosBoot ? Math.min(1.25, Math.max(1.0, cap)) : Math.max(1.0, cap);
+      const targetPr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, effectiveCap);
       if (Math.abs(renderer.getPixelRatio() - targetPr) > 0.01) {
         renderer.setPixelRatio(targetPr);
         const w = Math.max(1, container.clientWidth || window.innerWidth || 1280);
@@ -5264,9 +5272,14 @@ export default function App() {
     renderer.domElement.addEventListener('webglcontextlost', onWebGlContextLost, false);
     renderer.domElement.addEventListener('webglcontextrestored', onWebGlContextRestored, false);
 
-    // Lock initial drawing buffer resolution to adaptive perf-tier DPR cap
+    // Lock initial drawing buffer resolution to adaptive perf-tier DPR cap (1.25 max on iOS)
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, Math.max(1.0, perfCfg.pixelRatioCap))
+      isSoftwareGl
+        ? 1
+        : Math.min(
+            window.devicePixelRatio || 1,
+            isIosBoot ? Math.min(1.25, Math.max(1.0, perfCfg.pixelRatioCap)) : Math.max(1.0, perfCfg.pixelRatioCap)
+          )
     );
     renderer.setSize(initW, initH, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -5285,18 +5298,23 @@ export default function App() {
     container.appendChild(renderer.domElement);
 
     // Lean Secondary Offscreen Broadcast RenderTarget (PiP feed for Arena Jumbotrons & Seat Monitors)
-    const broadcastRt = new THREE.WebGLRenderTarget(isSoftwareGl ? 192 : 320, isSoftwareGl ? 144 : 240, {
-      minFilter: THREE.LinearFilter,
-      magFilter: THREE.LinearFilter,
-      format: THREE.RGBAFormat,
-      generateMipmaps: false,
-      depthBuffer: true,
-    });
+    const broadcastRt = new THREE.WebGLRenderTarget(
+      isSoftwareGl || isIosBoot ? 192 : 320,
+      isSoftwareGl || isIosBoot ? 144 : 240,
+      {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        format: THREE.RGBAFormat,
+        generateMipmaps: false,
+        depthBuffer: true,
+      }
+    );
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    const effectiveAniso = isSoftwareGl ? 2 : isTouchDeviceBoot ? Math.min(4, maxAniso) : Math.min(8, maxAniso);
+    const effectiveAniso = isSoftwareGl || isIosBoot ? 2 : isTouchDeviceBoot ? Math.min(4, maxAniso) : Math.min(8, maxAniso);
     setCharacterTextureAnisotropy(effectiveAniso);
     setGlbTextureAnisotropy(effectiveAniso);
-    setGlbMaxTextureDim(isSoftwareGl ? 512 : isTouchDeviceBoot ? 768 : 1024);
+    setGlbMaxTextureDim(isSoftwareGl || isIosBoot ? 512 : isTouchDeviceBoot ? 768 : 1024);
+    setGlbIosMode(isIosBoot);
     const tex = createProceduralTextures(effectiveAniso);
     const textureDefaults = snapshotTextureDefaults(tex);
     if (Object.keys(textureManifestRef.current.slots).length > 0) {
@@ -7896,6 +7914,11 @@ export default function App() {
       let addedBuilding = false;
       for (const p of placements) {
         if (engineDisposed) return;
+        // On iOS Safari (iPhone Air), defer off-zone GLB placements until the player enters that zone
+        // so WebKit never holds both the 23MB Cantina and 24MB Sandcrawler in RAM/VRAM simultaneously.
+        if (isIosBoot && p.zone !== game.zone) {
+          continue;
+        }
         const gh = getGroundHeight(p.zone as ZoneId, p.x, p.z, p.y);
         const existing = glbStaticInsts.get(p.id);
         if (existing) {
@@ -7945,6 +7968,15 @@ export default function App() {
               prev.dispose();
             }
             const latest = glbManifestRef.current.placements.find((mp) => mp.id === p.id) ?? p;
+            if (
+              isIosBoot &&
+              latest.zone !== game.zone &&
+              (created.totalTris >= 100000 || created.assetId === DEFAULT_CANTINA_GLB_ASSET_ID)
+            ) {
+              created.dispose({ releaseGpu: true });
+              clearGlbCache(p.assetId);
+              return null;
+            }
             const latestGh = getGroundHeight(latest.zone as ZoneId, latest.x, latest.z, latest.y);
             created.applyPlacement(latest, latestGh);
             zoneGroupMap[latest.zone as ZoneId]?.add(created.group);
@@ -9862,6 +9894,29 @@ export default function App() {
       if (renderer.shadowMap.enabled) {
         renderer.shadowMap.needsUpdate = true;
       }
+      // On iOS (iPhone Air), release heavy off-zone GLB placements (e.g. Sandcrawler / Cantina shell)
+      // and lazily hydrate only the newly entered zone's placements to stay well under WebKit's Jetsam cap.
+      if (isIosBoot) {
+        for (const [id, inst] of Array.from(glbStaticInsts.entries())) {
+          if (
+            inst.zone !== zoneId &&
+            (inst.totalTris >= 100000 || inst.assetId === DEFAULT_CANTINA_GLB_ASSET_ID)
+          ) {
+            zoneGroupMap[inst.zone as ZoneId]?.remove(inst.group);
+            inst.dispose({ releaseGpu: true });
+            glbStaticInsts.delete(id);
+            glbPlacementsFailed.delete(id);
+            clearGlbCache(inst.assetId);
+          }
+        }
+        if (glbManifestRef.current.placements.some((p) => p.zone === zoneId && !glbStaticInsts.has(p.id))) {
+          window.setTimeout(() => {
+            if (!engineDisposed && game.zone === zoneId) {
+              void syncGlbPlacementsImpl(glbManifestRef.current.placements);
+            }
+          }, 40);
+        }
+      }
     }
 
     applyZoneEnvironment('cantina');
@@ -9914,136 +9969,142 @@ export default function App() {
         setFadeOpacity(1);
 
         window.setTimeout(() => {
-          // Clear active projectiles
-          for (const b of boltPool) {
-            b.active = false;
-            b.mesh.visible = false;
-            if (b.light) {
-              b.light.intensity = 0;
-              b.light = null;
+          try {
+            // Clear active projectiles
+            for (const b of boltPool) {
+              b.active = false;
+              b.mesh.visible = false;
+              if (b.light) {
+                b.light.intensity = 0;
+                b.light = null;
+              }
             }
-          }
-          applyZoneEnvironment(targetZone);
-          if (targetZone === 'mos_espa' && !game.discoveredMosEspa) {
-            game.discoveredMosEspa = true;
-            audio.playQuestFanfare();
-          }
+            applyZoneEnvironment(targetZone);
+            if (targetZone === 'mos_espa' && !game.discoveredMosEspa) {
+              game.discoveredMosEspa = true;
+              audio.playQuestFanfare();
+            }
 
-          game.portalCooldown = 2.5;
+            game.portalCooldown = 2.5;
 
-          if (opts?.spawnPos) {
-            game.px = opts.spawnPos[0];
-            game.pz = opts.spawnPos[2];
-            game.py = getGroundHeight(targetZone, opts.spawnPos[0], opts.spawnPos[2], opts.spawnPos[1]);
-            game.playerYaw = opts.spawnYaw ?? Math.PI;
-            game.camYaw = cameraYawForBodyYaw(game.playerYaw);
-            game.fpvPitch = 0;
-            if (targetZone === 'spaceport' || targetZone === 'jundland') {
+            if (opts?.spawnPos) {
+              game.px = opts.spawnPos[0];
+              game.pz = opts.spawnPos[2];
+              game.py = getGroundHeight(targetZone, opts.spawnPos[0], opts.spawnPos[2], opts.spawnPos[1]);
+              game.playerYaw = opts.spawnYaw ?? Math.PI;
+              game.camYaw = cameraYawForBodyYaw(game.playerYaw);
+              game.fpvPitch = 0;
+              if (targetZone === 'spaceport' || targetZone === 'jundland') {
+                game.camPitch = 0.04;
+              }
+            } else if (targetZone === 'spaceport') {
+              game.px = 0;
+              game.pz = 2.8;
+              game.py = getGroundHeight('spaceport', 0, 2.8);
+              game.playerYaw = Math.PI;
+              game.camYaw = cameraYawForBodyYaw(game.playerYaw);
               game.camPitch = 0.04;
+              game.fpvPitch = 0;
+            } else if (targetZone === 'casino') {
+              game.px = 0;
+              game.pz = -24.0;
+              game.py = 0;
+              game.playerYaw = 0;
+              game.camYaw = cameraYawForBodyYaw(game.playerYaw);
+              game.fpvPitch = 0;
+            } else if (targetZone === 'cantina') {
+              const cantinaSpawn = hasCustomCantinaGlb
+                ? CANTINA_GLB_ENTRY_SPAWN
+                : CANTINA_FALLBACK_ENTRY_SPAWN;
+              game.px = cantinaSpawn[0];
+              game.pz = cantinaSpawn[2];
+              game.py = 0;
+              game.playerYaw = 0;
+              game.camYaw = cameraYawForBodyYaw(game.playerYaw);
+              game.fpvPitch = 0;
+            } else if (targetZone === 'jundland') {
+              game.px = ZONES.jundland.spawnPos[0];
+              game.pz = ZONES.jundland.spawnPos[2];
+              game.py = getGroundHeight('jundland', game.px, game.pz);
+              game.playerYaw = ZONES.jundland.spawnYaw;
+              game.camYaw = cameraYawForBodyYaw(game.playerYaw);
+              game.fpvPitch = 0;
+              if (!game.vehicleParked) {
+                game.vehicleParked = true;
+                game.vehicleState.kind = game.vehicleKind;
+                game.vehicleState.x = -10.5;
+                game.vehicleState.z = 34.5;
+                game.vehicleState.y =
+                  getJundlandHeight(-10.5, 34.5) + VEHICLE_SPECS[game.vehicleKind].hoverHeight * 0.65;
+                game.vehicleState.yaw = 0;
+              }
+            } else if (targetZone === 'mos_espa') {
+              game.px = ZONES.mos_espa.spawnPos[0];
+              game.pz = ZONES.mos_espa.spawnPos[2];
+              game.py = getGroundHeight('mos_espa', game.px, game.pz);
+              game.playerYaw = ZONES.mos_espa.spawnYaw;
+              game.camYaw = cameraYawForBodyYaw(game.playerYaw);
+              game.fpvPitch = 0;
+            } else if (targetZone === 'jabbas_palace') {
+              game.px = ZONES.jabbas_palace.spawnPos[0];
+              game.pz = ZONES.jabbas_palace.spawnPos[2];
+              game.py = getGroundHeight('jabbas_palace', game.px, game.pz, 0);
+              game.playerYaw = ZONES.jabbas_palace.spawnYaw;
+              game.camYaw = cameraYawForBodyYaw(game.playerYaw);
+              game.camPitch = 0.08;
+              game.fpvPitch = 0;
+            } else if (targetZone === 'player_house') {
+              game.px = ZONES.player_house.spawnPos[0];
+              game.pz = ZONES.player_house.spawnPos[2];
+              game.py = 0;
+              game.playerYaw = ZONES.player_house.spawnYaw;
+              game.camYaw = cameraYawForBodyYaw(game.playerYaw);
+              game.camPitch = 0.08;
+              game.fpvPitch = 0;
+              rebuildHouseItems();
+            } else if (
+              targetZone === 'wattos_shop' ||
+              targetZone === 'mos_espa_cantina' ||
+              targetZone === 'mos_espa_armory'
+            ) {
+              game.px = ZONES[targetZone].spawnPos[0];
+              game.pz = ZONES[targetZone].spawnPos[2];
+              game.py = 0;
+              game.playerYaw = ZONES[targetZone].spawnYaw;
+              game.camYaw = cameraYawForBodyYaw(game.playerYaw);
+              game.camPitch = 0.08;
+              game.fpvPitch = 0;
+            } else {
+              const cantinaSpawn = hasCustomCantinaGlb
+                ? CANTINA_GLB_ENTRY_SPAWN
+                : CANTINA_FALLBACK_ENTRY_SPAWN;
+              game.px = cantinaSpawn[0];
+              game.pz = cantinaSpawn[2];
+              game.py = 0;
+              game.playerYaw = 0;
+              game.camYaw = cameraYawForBodyYaw(game.playerYaw);
+              game.fpvPitch = 0;
             }
-          } else if (targetZone === 'spaceport') {
-            game.px = 0;
-            game.pz = 2.8;
-            game.py = getGroundHeight('spaceport', 0, 2.8);
-            game.playerYaw = Math.PI;
-            game.camYaw = cameraYawForBodyYaw(game.playerYaw);
-            game.camPitch = 0.04;
-            game.fpvPitch = 0;
-          } else if (targetZone === 'casino') {
-            game.px = 0;
-            game.pz = -24.0;
-            game.py = 0;
-            game.playerYaw = 0;
-            game.camYaw = cameraYawForBodyYaw(game.playerYaw);
-            game.fpvPitch = 0;
-          } else if (targetZone === 'cantina') {
-            const cantinaSpawn = hasCustomCantinaGlb
-              ? CANTINA_GLB_ENTRY_SPAWN
-              : CANTINA_FALLBACK_ENTRY_SPAWN;
-            game.px = cantinaSpawn[0];
-            game.pz = cantinaSpawn[2];
-            game.py = 0;
-            game.playerYaw = 0;
-            game.camYaw = cameraYawForBodyYaw(game.playerYaw);
-            game.fpvPitch = 0;
-          } else if (targetZone === 'jundland') {
-            game.px = ZONES.jundland.spawnPos[0];
-            game.pz = ZONES.jundland.spawnPos[2];
-            game.py = getGroundHeight('jundland', game.px, game.pz);
-            game.playerYaw = ZONES.jundland.spawnYaw;
-            game.camYaw = cameraYawForBodyYaw(game.playerYaw);
-            game.fpvPitch = 0;
-            if (!game.vehicleParked) {
-              game.vehicleParked = true;
-              game.vehicleState.kind = game.vehicleKind;
-              game.vehicleState.x = -10.5;
-              game.vehicleState.z = 34.5;
-              game.vehicleState.y =
-                getJundlandHeight(-10.5, 34.5) + VEHICLE_SPECS[game.vehicleKind].hoverHeight * 0.65;
-              game.vehicleState.yaw = 0;
-            }
-          } else if (targetZone === 'mos_espa') {
-            game.px = ZONES.mos_espa.spawnPos[0];
-            game.pz = ZONES.mos_espa.spawnPos[2];
-            game.py = getGroundHeight('mos_espa', game.px, game.pz);
-            game.playerYaw = ZONES.mos_espa.spawnYaw;
-            game.camYaw = cameraYawForBodyYaw(game.playerYaw);
-            game.fpvPitch = 0;
-          } else if (targetZone === 'jabbas_palace') {
-            game.px = ZONES.jabbas_palace.spawnPos[0];
-            game.pz = ZONES.jabbas_palace.spawnPos[2];
-            game.py = getGroundHeight('jabbas_palace', game.px, game.pz, 0);
-            game.playerYaw = ZONES.jabbas_palace.spawnYaw;
-            game.camYaw = cameraYawForBodyYaw(game.playerYaw);
-            game.camPitch = 0.08;
-            game.fpvPitch = 0;
-          } else if (targetZone === 'player_house') {
-            game.px = ZONES.player_house.spawnPos[0];
-            game.pz = ZONES.player_house.spawnPos[2];
-            game.py = 0;
-            game.playerYaw = ZONES.player_house.spawnYaw;
-            game.camYaw = cameraYawForBodyYaw(game.playerYaw);
-            game.camPitch = 0.08;
-            game.fpvPitch = 0;
-            rebuildHouseItems();
-          } else if (
-            targetZone === 'wattos_shop' ||
-            targetZone === 'mos_espa_cantina' ||
-            targetZone === 'mos_espa_armory'
-          ) {
-            game.px = ZONES[targetZone].spawnPos[0];
-            game.pz = ZONES[targetZone].spawnPos[2];
-            game.py = 0;
-            game.playerYaw = ZONES[targetZone].spawnYaw;
-            game.camYaw = cameraYawForBodyYaw(game.playerYaw);
-            game.camPitch = 0.08;
-            game.fpvPitch = 0;
-          } else {
-            const cantinaSpawn = hasCustomCantinaGlb
-              ? CANTINA_GLB_ENTRY_SPAWN
-              : CANTINA_FALLBACK_ENTRY_SPAWN;
-            game.px = cantinaSpawn[0];
-            game.pz = cantinaSpawn[2];
-            game.py = 0;
-            game.playerYaw = 0;
-            game.camYaw = cameraYawForBodyYaw(game.playerYaw);
-            game.fpvPitch = 0;
-          }
-          [game.px, game.pz] = resolveCollisions(targetZone, game.px, game.pz);
-          game.snapCamera = true;
-          setMosEspaShopOpenId(null);
-          game.vy = 0;
-          game.grounded = true;
-          game.fallStartY = game.py;
-          game.airTime = 0;
-          game.palacePitRancorDrop = false;
+            [game.px, game.pz] = resolveCollisions(targetZone, game.px, game.pz);
+            game.snapCamera = true;
+            setMosEspaShopOpenId(null);
+            game.vy = 0;
+            game.grounded = true;
+            game.fallStartY = game.py;
+            game.airTime = 0;
+            game.palacePitRancorDrop = false;
 
-          showToast(opts?.toastMsg ?? `Entered ${ZONES[targetZone].name}`, 2.5);
-          setFadeOpacity(0);
-          window.setTimeout(() => {
-            game.transitioning = false;
-            game.rideAnimTimer = 0;
-          }, 320);
+            showToast(opts?.toastMsg ?? `Entered ${ZONES[targetZone].name}`, 2.5);
+          } catch (err) {
+            console.error('[ZoneTransition] Error entering zone:', targetZone, err);
+            showToast(`Recovered entering ${ZONES[targetZone].name}`, 2.4);
+          } finally {
+            setFadeOpacity(0);
+            window.setTimeout(() => {
+              game.transitioning = false;
+              game.rideAnimTimer = 0;
+            }, 320);
+          }
         }, 340);
       }, startDelay);
     }
@@ -12855,18 +12916,36 @@ export default function App() {
     };
 
     // Hydrate saved GLB player/NPC rigs & placed props/buildings after scene setup
+    // On iOS Safari (iPhone Air), stagger role loads sequentially to avoid peak RAM/Jetsam kills.
     {
       const savedManifest = glbManifestRef.current;
-      if (savedManifest.slots.player) {
-        void syncGlbPlayerImpl(savedManifest.slots.player);
-      }
-      (Object.keys(savedManifest.slots) as GlbCharacterSlot[]).forEach((slot) => {
-        if (slot !== 'player' && savedManifest.slots[slot]) {
+      const npcSlots = (Object.keys(savedManifest.slots) as GlbCharacterSlot[]).filter(
+        (slot) => slot !== 'player' && Boolean(savedManifest.slots[slot])
+      );
+      if (isIosBoot) {
+        void (async () => {
+          if (savedManifest.slots.player) {
+            await syncGlbPlayerImpl(savedManifest.slots.player);
+          }
+          if (savedManifest.placements.length > 0 && !engineDisposed) {
+            await syncGlbPlacementsImpl(savedManifest.placements);
+          }
+          for (const slot of npcSlots) {
+            if (engineDisposed) return;
+            await syncGlbNpcRoleImpl(slot, savedManifest.slots[slot] ?? null);
+            await new Promise<void>((r) => window.setTimeout(r, 40));
+          }
+        })();
+      } else {
+        if (savedManifest.slots.player) {
+          void syncGlbPlayerImpl(savedManifest.slots.player);
+        }
+        for (const slot of npcSlots) {
           void syncGlbNpcRoleImpl(slot, savedManifest.slots[slot] ?? null);
         }
-      });
-      if (savedManifest.placements.length > 0) {
-        void syncGlbPlacementsImpl(savedManifest.placements);
+        if (savedManifest.placements.length > 0) {
+          void syncGlbPlacementsImpl(savedManifest.placements);
+        }
       }
     }
 
@@ -21891,7 +21970,7 @@ export default function App() {
         }
       }
     };
-    if (!isSoftwareGl) {
+    if (!isSoftwareGl && !isIosBoot) {
       try {
         renderer.compile(scene, camera);
       } catch {

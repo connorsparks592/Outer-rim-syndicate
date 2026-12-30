@@ -62,9 +62,10 @@ export interface PerfGovernor {
 export function selectInitialPerfTier(opts: {
   isSoftwareGl?: boolean;
   isTouchDevice?: boolean;
+  isIos?: boolean;
   hardwareConcurrency?: number;
 }): PerfTier {
-  if (opts.isSoftwareGl) return 'performance';
+  if (opts.isSoftwareGl || opts.isIos) return 'performance';
   const cores = opts.hardwareConcurrency ?? 8;
   if (opts.isTouchDevice) {
     return cores <= 4 ? 'performance' : 'balanced';

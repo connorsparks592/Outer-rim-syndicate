@@ -53,6 +53,24 @@ export function setGlbMaxTextureDim(maxDim: number): void {
   glbMaxTextureDim = Math.max(256, Math.min(2048, Math.round(maxDim || 1024)));
 }
 
+let glbIosMode = false;
+let glbTexDecodeChain: Promise<unknown> = Promise.resolve();
+export function setGlbIosMode(enabled: boolean): void {
+  glbIosMode = Boolean(enabled);
+}
+
+function releaseDecodedImage(source: ImageBitmap | HTMLImageElement, isImageBitmap: boolean): void {
+  if (isImageBitmap && typeof (source as ImageBitmap).close === 'function') {
+    (source as ImageBitmap).close();
+  } else if (!isImageBitmap && typeof HTMLImageElement !== 'undefined' && source instanceof HTMLImageElement) {
+    try {
+      source.src = '';
+    } catch {
+      // ignore
+    }
+  }
+}
+
 function createTextureWithMaxDim(
   source: ImageBitmap | HTMLImageElement,
   isImageBitmap: boolean
@@ -74,11 +92,9 @@ function createTextureWithMaxDim(
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
+      ctx.imageSmoothingQuality = glbIosMode ? 'medium' : 'high';
       ctx.drawImage(source, 0, 0, tw, th);
-      if (isImageBitmap && typeof (source as ImageBitmap).close === 'function') {
-        (source as ImageBitmap).close();
-      }
+      releaseDecodedImage(source, isImageBitmap);
       const tex = new THREE.Texture(canvas);
       tex.needsUpdate = true;
       return tex;
@@ -146,18 +162,16 @@ async function decodeImageBlobToTexture(blob: Blob): Promise<THREE.Texture> {
       }
     }
   }
+  const objUrl = URL.createObjectURL(blob);
   try {
+    const img = await loadImageElement(objUrl);
+    return createTextureWithMaxDim(img, false);
+  } catch {
     const dataUrl = await blobToDataUrl(blob);
     const img = await loadImageElement(dataUrl);
     return createTextureWithMaxDim(img, false);
-  } catch {
-    const objUrl = URL.createObjectURL(blob);
-    try {
-      const img = await loadImageElement(objUrl);
-      return createTextureWithMaxDim(img, false);
-    } finally {
-      URL.revokeObjectURL(objUrl);
-    }
+  } finally {
+    URL.revokeObjectURL(objUrl);
   }
 }
 
@@ -222,7 +236,14 @@ loader.register((parser) => {
         const bufferViewIndex = sourceDef.bufferView;
         sourcePromise = parser.getDependency('bufferView', bufferViewIndex).then(async (bufferView) => {
           const blob = new Blob([bufferView], { type: sourceDef.mimeType || 'image/png' });
-          const tex = await decodeImageBlobToTexture(blob);
+          let tex: THREE.Texture;
+          if (glbIosMode) {
+            const job = glbTexDecodeChain.then(() => decodeImageBlobToTexture(blob));
+            glbTexDecodeChain = job.catch(() => {});
+            tex = await job;
+          } else {
+            tex = await decodeImageBlobToTexture(blob);
+          }
           if (sourceDef.extras && typeof sourceDef.extras === 'object') {
             Object.assign(tex.userData, sourceDef.extras);
           }
@@ -506,7 +527,9 @@ export interface GlbWorldBoxCollider {
 
 export interface GlbStaticInstance {
   placementId: string;
+  assetId: string;
   zone: string;
+  totalTris: number;
   group: THREE.Group;
   innerRoot: THREE.Group;
   mixer: THREE.AnimationMixer | null;
@@ -514,7 +537,7 @@ export interface GlbStaticInstance {
   interiorWallBoxes: GlbWorldBoxCollider[];
   applyPlacement: (p: GlbZonePlacement, groundHeight: number) => void;
   update: (dt: number) => void;
-  dispose: () => void;
+  dispose: (opts?: { releaseGpu?: boolean }) => void;
 }
 
 function detectModelFormat(buffer: ArrayBuffer, filenameHint?: string): 'glb' | 'fbx' | 'usdz' {
@@ -4834,12 +4857,37 @@ export async function createGlbStaticInstance(
   });
   const needsExactVertexBox = gltf.format === 'usdz' || usesNormalizedPositions(cloned);
   if (placement.assetId === DEFAULT_SANDCRAWLER_ASSET_ID || totalTris > 250000) {
+    const tmpLocalPt = new THREE.Vector3();
     cloned.traverse((obj) => {
       const m = obj as THREE.Mesh;
-      if (m.isMesh) {
-        m.castShadow = false;
-        m.receiveShadow = true;
-        if (needsExactVertexBox) m.frustumCulled = false;
+      if (!m.isMesh) return;
+      m.castShadow = false;
+      m.receiveShadow = true;
+      if (needsExactVertexBox && m.geometry) {
+        const pos = m.geometry.attributes.position;
+        if (pos && pos.count > 0) {
+          const localBox = new THREE.Box3();
+          const step = pos.count > 1000 ? Math.floor(pos.count / 1000) : 1;
+          for (let i = 0; i < pos.count; i += step) {
+            tmpLocalPt.fromBufferAttribute(pos, i);
+            localBox.expandByPoint(tmpLocalPt);
+          }
+          if (step > 1) {
+            tmpLocalPt.fromBufferAttribute(pos, pos.count - 1);
+            localBox.expandByPoint(tmpLocalPt);
+          }
+          if (!localBox.isEmpty()) {
+            const pad = Math.max(0.01, localBox.getSize(tmpLocalPt).length() * 0.04);
+            localBox.expandByScalar(pad);
+            m.geometry.boundingBox = localBox;
+            m.geometry.boundingSphere = localBox.getBoundingSphere(new THREE.Sphere());
+            m.frustumCulled = true;
+          } else {
+            m.frustumCulled = false;
+          }
+        } else {
+          m.frustumCulled = false;
+        }
       }
     });
   }
@@ -4862,7 +4910,9 @@ export async function createGlbStaticInstance(
 
   const inst: GlbStaticInstance = {
     placementId: placement.id,
+    assetId: placement.assetId,
     zone: placement.zone,
+    totalTris: Math.round(totalTris),
     group,
     innerRoot,
     mixer,
@@ -4924,16 +4974,61 @@ export async function createGlbStaticInstance(
     update(dt: number) {
       if (mixer && group.visible) mixer.update(dt);
     },
-    dispose() {
+    dispose(opts?: { releaseGpu?: boolean }) {
       mixer?.stopAllAction();
+      const releaseGpu = Boolean(opts?.releaseGpu);
       const disposedMats = new Set<THREE.Material>();
+      const disposedGeos = new Set<THREE.BufferGeometry>();
+      const disposedTexs = new Set<THREE.Texture>();
+      const texKeys = [
+        'map',
+        'normalMap',
+        'emissiveMap',
+        'roughnessMap',
+        'metalnessMap',
+        'alphaMap',
+        'aoMap',
+        'bumpMap',
+      ] as const;
       cloned.traverse((obj) => {
         const m = obj as THREE.Mesh;
-        if (m.isMesh && m.material) {
+        if (!m.isMesh) return;
+        if (releaseGpu && m.geometry && !disposedGeos.has(m.geometry)) {
+          disposedGeos.add(m.geometry);
+          m.geometry.dispose();
+        }
+        if (m.material) {
           const mats = Array.isArray(m.material) ? m.material : [m.material];
           mats.forEach((mat) => {
             if (mat && !disposedMats.has(mat)) {
               disposedMats.add(mat);
+              if (releaseGpu) {
+                const matRec = mat as unknown as Record<string, unknown>;
+                for (const tk of texKeys) {
+                  const t = matRec[tk];
+                  if (t && t instanceof THREE.Texture && !disposedTexs.has(t)) {
+                    disposedTexs.add(t);
+                    const img = t.image as HTMLCanvasElement | HTMLImageElement | ImageBitmap | undefined;
+                    t.dispose();
+                    if (typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement) {
+                      img.width = 0;
+                      img.height = 0;
+                    } else if (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap) {
+                      try {
+                        img.close();
+                      } catch {
+                        // ignore
+                      }
+                    } else if (typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement) {
+                      try {
+                        img.src = '';
+                      } catch {
+                        // ignore
+                      }
+                    }
+                  }
+                }
+              }
               mat.dispose?.();
             }
           });
