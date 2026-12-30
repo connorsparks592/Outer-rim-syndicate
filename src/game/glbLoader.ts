@@ -668,7 +668,7 @@ async function tryFetchAndParseModel(
   url: string,
   companionTextures?: string[]
 ): Promise<ParsedModelBundle> {
-  const res = await fetch(url, { cache: 'default' });
+  const res = await fetch(url, { cache: 'no-cache' });
   if (!res.ok) {
     throw new Error(`HTTP ${res.status} fetching ${url}`);
   }
@@ -1120,7 +1120,7 @@ export async function inspectGlbArrayBuffer(
   });
 
   const meshBox =
-    bundle.format === 'usdz'
+    bundle.format === 'usdz' || usesNormalizedPositions(bundle.scene)
       ? computeExactVertexBox(bundle.scene)
       : new THREE.Box3().setFromObject(bundle.scene);
   const box = !meshBox.isEmpty() ? meshBox : boneBox;
@@ -1142,6 +1142,22 @@ export async function inspectGlbArrayBuffer(
       .filter((c) => c.duration > 0.01 && c.tracks.length > 0)
       .map((c, idx) => c.name || `Clip ${idx + 1}`),
   };
+}
+
+function usesNormalizedPositions(root: THREE.Object3D): boolean {
+  let found = false;
+  root.traverse((obj) => {
+    if (found) return;
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    const pos = mesh.geometry.attributes.position as
+      | (THREE.BufferAttribute & { isInterleavedBufferAttribute?: boolean })
+      | undefined;
+    if (pos && (pos.normalized || pos.isInterleavedBufferAttribute)) {
+      found = true;
+    }
+  });
+  return found;
 }
 
 function computeExactVertexBox(root: THREE.Object3D): THREE.Box3 {
@@ -4757,23 +4773,24 @@ export async function createGlbStaticInstance(
       ? m.geometry.index.count / 3
       : (m.geometry.attributes.position?.count ?? 0) / 3;
   });
+  const needsExactVertexBox = gltf.format === 'usdz' || usesNormalizedPositions(cloned);
   if (placement.assetId === DEFAULT_SANDCRAWLER_ASSET_ID || totalTris > 250000) {
     cloned.traverse((obj) => {
       const m = obj as THREE.Mesh;
       if (m.isMesh) {
         m.castShadow = false;
         m.receiveShadow = true;
+        if (needsExactVertexBox) m.frustumCulled = false;
       }
     });
   }
 
   // Compute unscaled ground offset so lowest vertex sits cleanly at y = 0.
-  // USDZ assets with rotated sub-meshes (e.g. Sandcrawler interior ribs) inflate Box3.setFromObject.
+  // USDZ rotated sub-meshes and KHR_mesh_quantization interleaved attributes break Box3.setFromObject.
   cloned.updateMatrixWorld(true);
-  const rawBox =
-    gltf.format === 'usdz'
-      ? computeExactVertexBox(cloned)
-      : new THREE.Box3().setFromObject(cloned);
+  const rawBox = needsExactVertexBox
+    ? computeExactVertexBox(cloned)
+    : new THREE.Box3().setFromObject(cloned);
   const minY = rawBox.isEmpty() ? 0 : rawBox.min.y;
   const center = new THREE.Vector3();
   if (!rawBox.isEmpty()) rawBox.getCenter(center);
@@ -4825,10 +4842,9 @@ export async function createGlbStaticInstance(
 
       if (p.collidable && !p.hidden) {
         group.updateMatrixWorld(true);
-        const worldBox =
-          gltf.format === 'usdz'
-            ? computeExactVertexBox(cloned)
-            : new THREE.Box3().setFromObject(cloned);
+        const worldBox = needsExactVertexBox
+          ? computeExactVertexBox(cloned)
+          : new THREE.Box3().setFromObject(cloned);
         if (!worldBox.isEmpty()) {
           // Slight inset so collision hugs solid walls cleanly without snagging thin roof eaves
           const padX = Math.min(0.35, (worldBox.max.x - worldBox.min.x) * 0.06);

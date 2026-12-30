@@ -216,13 +216,32 @@
       "source": "bundled",
       "url": "./models/star_wars_sandcrawler_opt.glb",
       "filename": "star_wars_sandcrawler_opt.glb",
-      "sizeBytes": 10711932,
+      "sizeBytes": 24036576,
       "addedAt": 1798602999000,
-      "triangles": 130484,
+      "triangles": 1091401,
       "dimensions": [
         1.11,
         1.59,
         3.39
+      ],
+      "boneNames": [],
+      "clipNames": []
+    },
+    {
+      "id": "model_star_wars_sandcrawler_incl",
+      "name": "star wars sandcrawler incl",
+      "category": "prop",
+      "format": "usdz",
+      "source": "bundled",
+      "url": "./models/star_wars_sandcrawler_incl.usdz",
+      "filename": "star_wars_sandcrawler_incl.usdz",
+      "sizeBytes": 41634792,
+      "addedAt": 1798603576678,
+      "triangles": 0,
+      "dimensions": [
+        1,
+        1,
+        1
       ],
       "boneNames": [],
       "clipNames": []

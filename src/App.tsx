@@ -7970,17 +7970,22 @@ export default function App() {
         cantinaEntryLight.position.set(0, 3.35, -10.8);
         cantinaEntryLight.intensity = 13;
       }
-      // Hide boxy procedural Sandcrawler hull in Jundland Wastes once the custom USDZ Sandcrawler is active
+      // Hide boxy procedural Sandcrawler hull in Jundland Wastes once any custom Sandcrawler model is active
       const customSandcrawlerActive = placements.some((p) => {
-        if (p.hidden || p.zone !== 'jundland') return false;
-        if (p.assetId !== DEFAULT_SANDCRAWLER_ASSET_ID && p.id !== DEFAULT_SANDCRAWLER_PLACEMENT_ID) {
-          return false;
-        }
+        if (!isSandcrawlerReplacementPlacement(p)) return false;
         const inst = glbStaticInsts.get(p.id);
         return Boolean(inst && inst.group.visible);
       });
       jundlandData.sandcrawlerHullGroup.visible = !customSandcrawlerActive;
     };
+
+    const isSandcrawlerReplacementPlacement = (p: GlbZonePlacement): boolean =>
+      !p.hidden &&
+      p.zone === 'jundland' &&
+      (p.assetId === DEFAULT_SANDCRAWLER_ASSET_ID ||
+        p.id === DEFAULT_SANDCRAWLER_PLACEMENT_ID ||
+        /sandcrawler/i.test(p.assetId || '') ||
+        /sandcrawler/i.test(p.label || ''));
 
     const syncGlbPlacementsImpl = async (placements: GlbZonePlacement[]) => {
       if (engineDisposed) return;
@@ -7997,10 +8002,13 @@ export default function App() {
         if (!wantedIds.has(id)) glbPlacementsFailed.delete(id);
       }
 
-      // Immediately hide old procedural shell if an enabled Cantina GLB placement is queued
+      // Immediately hide old procedural shells if enabled replacement GLB placements are queued
       if (placements.some((p) => isCantinaShellReplacementPlacement(p) && !glbPlacementsFailed.has(p.id))) {
         hasCustomCantinaGlb = true;
         cantinaShellGroup.visible = false;
+      }
+      if (placements.some((p) => isSandcrawlerReplacementPlacement(p) && !glbPlacementsFailed.has(p.id))) {
+        jundlandData.sandcrawlerHullGroup.visible = false;
       }
 
       let addedBuilding = false;
@@ -8062,6 +8070,9 @@ export default function App() {
             if (isCantinaShell) {
               addedBuilding = true;
               console.info(`[CantinaGLB] Loaded ${p.label} into zone "${latest.zone}"`);
+            }
+            if (isCantinaShell || isSandcrawlerReplacementPlacement(latest)) {
+              refreshCantinaShellMode(glbManifestRef.current.placements);
             }
             return created;
           } catch (err) {
