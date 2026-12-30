@@ -10,12 +10,15 @@ import {
 } from './glbIndexedDb';
 import { zipSync } from 'fflate';
 import {
+  DEFAULT_AT_ST_GLB_ASSET_ID,
   DEFAULT_BUNDLED_MANIFEST,
+  DEFAULT_C3PO_GLB_ASSET_ID,
   DEFAULT_CANTINA_GLB_ASSET_ID,
   DEFAULT_CANTINA_PLACEMENT_ID,
   DEFAULT_JYN_ERSO_GLB_ASSET_ID,
   DEFAULT_PLAYER_GLB_ASSET_ID,
   DEFAULT_STORMTROOPER_GLB_ASSET_ID,
+  DEFAULT_TWILEK_GLB_ASSET_ID,
   GLB_CHARACTER_SLOT_LABELS,
   isCantinaShellReplacementPlacement,
   loadGlbManifest,
@@ -209,9 +212,34 @@ test('Permanent Stormtrooper & Cantina defaults are present in bundled manifest'
   );
   assert.equal(GLB_CHARACTER_SLOT_LABELS.r2d2, 'R2-D2 / Astromech');
   assert.equal(GLB_CHARACTER_SLOT_LABELS.npc_female, 'Female NPCs (Jyn Erso)');
+  assert.equal(GLB_CHARACTER_SLOT_LABELS.npc_twilek, "Twi'lek NPCs");
+  assert.equal(GLB_CHARACTER_SLOT_LABELS.at_st, 'Imperial AT-ST Walkers');
+  assert.equal(GLB_CHARACTER_SLOT_LABELS.npc_droid, 'Protocol / C-3PO Droids');
   assert.equal(DEFAULT_BUNDLED_MANIFEST.slots.player?.assetId, DEFAULT_STORMTROOPER_GLB_ASSET_ID);
   assert.equal(DEFAULT_BUNDLED_MANIFEST.slots.npc_guard?.assetId, DEFAULT_STORMTROOPER_GLB_ASSET_ID);
   assert.equal(DEFAULT_BUNDLED_MANIFEST.slots.npc_female?.assetId, DEFAULT_JYN_ERSO_GLB_ASSET_ID);
+  assert.equal(DEFAULT_BUNDLED_MANIFEST.slots.npc_droid?.assetId, DEFAULT_C3PO_GLB_ASSET_ID);
+  assert.equal(DEFAULT_BUNDLED_MANIFEST.slots.npc_twilek?.assetId, DEFAULT_TWILEK_GLB_ASSET_ID);
+  assert.equal(DEFAULT_BUNDLED_MANIFEST.slots.at_st?.assetId, DEFAULT_AT_ST_GLB_ASSET_ID);
+  assert.ok(fs.existsSync(path.resolve(process.cwd(), 'public/models/star_wars_-_c3po.glb')));
+  assert.ok(fs.existsSync(path.resolve(process.cwd(), 'public/models/twilek_standard_walk.glb')));
+  assert.ok(fs.existsSync(path.resolve(process.cwd(), 'public/models/star_wars_at-st_rigged.glb')));
+
+  // Verify Twi'lek transparent cornea material stays transparent instead of turning solid black
+  const twilekEyeGroup = new THREE.Group();
+  const corneaMat = new THREE.MeshStandardMaterial({
+    name: 'M_Cornee_Twilek',
+    color: new THREE.Color(0.012, 0.011, 0.011),
+    transparent: true,
+    opacity: 0,
+  });
+  const corneaMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), corneaMat);
+  twilekEyeGroup.add(corneaMesh);
+  normalizeGlbMaterials(twilekEyeGroup, { convertStandardToPhong: true });
+  const outMat = corneaMesh.material as unknown as THREE.MeshPhongMaterial;
+  assert.equal(outMat.transparent, true);
+  assert.ok(outMat.opacity < 0.2, `Expected transparent cornea opacity, got ${outMat.opacity}`);
+  assert.equal(outMat.depthWrite, false);
 });
 
 test('extractModelFilesFromZip extracts .fbx models alongside companion texture images', async () => {

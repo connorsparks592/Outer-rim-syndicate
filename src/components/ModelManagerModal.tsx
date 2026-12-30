@@ -84,8 +84,10 @@ const CLIP_ROLES: Array<{ key: GlbClipRole; label: string }> = [
 const ALL_SLOTS: GlbCharacterSlot[] = [
   'player',
   'r2d2',
+  'at_st',
   'npc_sullustan',
   'npc_female',
+  'npc_twilek',
   'npc_bounty_hunter',
   'npc_merchant',
   'npc_dockworker',

@@ -13,7 +13,7 @@ import {
   buildVaporator,
 } from './architecture';
 import { buildAlienNPC, buildStarWarsDroid } from './aliensAndDroids';
-import { buildCitizenNPC } from './actors';
+import { buildCitizenNPC, buildTwilekCitizenNPC, type TwilekPaletteVariant } from './actors';
 
 type CitizenVariant = 'lady_teal' | 'lady_olive' | 'merchant_sand' | 'noble_teal';
 import {
@@ -825,8 +825,14 @@ export function populateMosEspaCityDistrict(opts: MosEspaCityDistrictBuildOpts):
     { variant: 'noble_teal', x: -38.0, z: 75.5, yaw: -0.5, patrol: 1.4, inLobby: false },
   ];
 
+  const twilekPalettes: TwilekPaletteVariant[] = ['rutian_blue', 'amber_dancer', 'lethan_crimson', 'teal_spacer'];
+  let twilekIdx = 0;
+
   citizenSpecs.forEach((p, idx) => {
-    const c = buildCitizenNPC(tex, p.variant);
+    const isTwilek = p.variant === 'lady_teal' || p.variant === 'lady_olive';
+    const c = isTwilek
+      ? buildTwilekCitizenNPC(tex, twilekPalettes[twilekIdx++ % twilekPalettes.length])
+      : buildCitizenNPC(tex, p.variant);
     c.group.position.set(p.x, 0, p.z);
     c.group.rotation.y = p.yaw;
     if (p.inLobby) lobbyInteriorGroup.add(c.group);
@@ -837,8 +843,9 @@ export function populateMosEspaCityDistrict(opts: MosEspaCityDistrictBuildOpts):
       homeZ: p.z,
       patrolRadius: p.patrol,
       angle: idx * 1.4,
-      speed: p.patrol > 0 ? 0.5 : 0,
-      hasParasol: p.variant === 'lady_olive',
+      speed: p.patrol > 0 ? (isTwilek ? 0.95 : 0.5) : 0,
+      hasParasol: false,
+      ...(isTwilek ? { role: 'twilek' as const } : {}),
     });
   });
 }
@@ -1342,7 +1349,7 @@ export function buildMosEspaCantinaInterior(tex: TextureLibrary): MosEspaCantina
   }
 
   // Barkeep Sela Venn standing behind the bar
-  const barkeep = buildCitizenNPC(tex, 'lady_teal');
+  const barkeep = buildTwilekCitizenNPC(tex, 'teal_spacer');
   barkeep.group.position.set(
     MOS_ESPA_CANTINA_BOUNDS.barkeepNpcPos[0],
     0,

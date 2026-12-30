@@ -55,9 +55,11 @@ import {
   buildMechanicModel,
   buildRaiderModel,
   buildCitizenNPC,
+  buildTwilekCitizenNPC,
   validateCharacterRig,
   type JointedActorRig,
   type CitizenActor,
+  type TwilekPaletteVariant,
 } from './game/actors';
 import {
   CLASS_ORDER,
@@ -102,6 +104,7 @@ import {
   type AmbientVoiceKind,
 } from './game/aliensAndDroids';
 import { createBanthaCaravanController } from './game/banthaCaravans';
+import { createAtStPatrolController } from './game/atStPatrols';
 import {
   computeInitialTriangleFormation,
   resolvePatrolColliders,
@@ -4818,6 +4821,8 @@ export default function App() {
           'npc_spacer',
           'npc_guard',
           'npc_droid',
+          'npc_twilek',
+          'at_st',
         ] as GlbCharacterSlot[]).forEach((slot) => {
           engineBridgeRef.current.syncGlbNpcRole?.(slot, glbManifestRef.current.slots[slot] ?? null);
         });
@@ -6447,7 +6452,10 @@ export default function App() {
       { variant: 'noble_teal', x: -5.2, z: -5.8, yaw: 0.4, patrol: 0.0 },
     ];
     cantinaPatronDefs.forEach((p, idx) => {
-      const c = buildCitizenNPC(tex, p.variant);
+      const isTwilek = p.variant === 'lady_teal' || p.variant === 'lady_olive';
+      const c = isTwilek
+        ? buildTwilekCitizenNPC(tex, 'amber_dancer')
+        : buildCitizenNPC(tex, p.variant);
       c.group.position.set(p.x, 0, p.z);
       c.group.rotation.y = p.yaw;
       cantinaGroup.add(c.group);
@@ -6461,8 +6469,9 @@ export default function App() {
         homeZ: p.z,
         patrolRadius: p.patrol,
         angle: idx * 2.1,
-        speed: p.patrol > 0 ? 0.45 : 0,
+        speed: p.patrol > 0 ? (isTwilek ? 0.82 : 0.45) : 0,
         hasParasol: false,
+        ...(isTwilek ? { role: 'twilek' as const } : {}),
       });
     });
     // Dedicated strolling Sullustan NPC in the Cantina (open east floor aisle & main foyer, clear of booths & bar)
@@ -6937,7 +6946,7 @@ export default function App() {
       spaceCircles.push({ x: s.x, z: s.z, r: 1.5, maxY: 3.2 });
     });
 
-    // Bustling Mos Eisley Citizens & Merchants
+    // Spread-out Cantina Courtyard & Plaza residents: talking pair + landmark admirers
     const plazaCitizenDefs: {
       variant: 'lady_teal' | 'lady_olive' | 'merchant_sand' | 'noble_teal';
       x: number;
@@ -6945,17 +6954,25 @@ export default function App() {
       z: number;
       yaw: number;
       patrol: number;
+      activity?: 'talking' | 'admiring';
     }[] = [
-      { variant: 'lady_teal', x: -3.2, y: 0, z: 4.8, yaw: 2.2, patrol: 1.5 },
-      { variant: 'lady_olive', x: -4.8, y: 0, z: 6.2, yaw: 2.5, patrol: 0.0 },
-      { variant: 'merchant_sand', x: 5.5, y: 0, z: -2.2, yaw: -1.2, patrol: 1.3 },
-      { variant: 'noble_teal', x: -3.6, y: 0, z: -11.4, yaw: 0.7, patrol: 1.3 },
-      { variant: 'merchant_sand', x: 7.4, y: 0, z: -14.2, yaw: -0.5, patrol: 1.4 },
-      { variant: 'lady_teal', x: -7.5, y: 0, z: -18.5, yaw: 1.1, patrol: 1.2 },
-      { variant: 'noble_teal', x: -19.6, y: 3.8, z: 0.5, yaw: Math.PI * 0.5, patrol: 0.0 },
+      // Talking pair on west side of Cantina courtyard
+      { variant: 'lady_teal', x: -5.2, y: 0, z: 5.4, yaw: Math.PI * 0.5, patrol: 0.0, activity: 'talking' },
+      { variant: 'lady_olive', x: -3.5, y: 0, z: 5.4, yaw: -Math.PI * 0.5, patrol: 0.0, activity: 'talking' },
+      // Admiring Cantina Dome
+      { variant: 'merchant_sand', x: 5.8, y: 0, z: -2.8, yaw: -0.9, patrol: 0.0, activity: 'admiring' },
+      // Admiring North Gate Arch
+      { variant: 'noble_teal', x: -4.2, y: 0, z: -13.2, yaw: Math.PI, patrol: 0.0, activity: 'admiring' },
+      // Admiring upper plaza skyline from terrace
+      { variant: 'noble_teal', x: -19.6, y: 3.8, z: 0.5, yaw: Math.PI * 0.5, patrol: 0.0, activity: 'admiring' },
     ];
+    const plazaTwilekPalettes: TwilekPaletteVariant[] = ['rutian_blue', 'lethan_crimson', 'teal_spacer'];
+    let plazaTwilekIdx = 0;
     plazaCitizenDefs.forEach((p, idx) => {
-      const c = buildCitizenNPC(tex, p.variant);
+      const isTwilek = p.variant === 'lady_teal' || p.variant === 'lady_olive';
+      const c = isTwilek
+        ? buildTwilekCitizenNPC(tex, plazaTwilekPalettes[plazaTwilekIdx++ % plazaTwilekPalettes.length])
+        : buildCitizenNPC(tex, p.variant);
       c.group.position.set(p.x, p.y, p.z);
       c.group.rotation.y = p.yaw;
       spaceportGroup.add(c.group);
@@ -6965,8 +6982,11 @@ export default function App() {
         homeZ: p.z,
         patrolRadius: p.patrol,
         angle: idx * 1.4,
-        speed: p.patrol > 0 ? 0.55 : 0,
-        hasParasol: p.variant === 'lady_olive',
+        speed: p.patrol > 0 ? (isTwilek ? 0.95 : 0.55) : 0,
+        hasParasol: false,
+        idlePhase: idx * 1.8,
+        ...(isTwilek ? { role: 'twilek' as const } : {}),
+        ...(p.activity ? { activity: p.activity } : {}),
       });
     });
     // Dedicated walking Sullustan NPCs patrolling Mos Eisley Plaza, Docking Approach & South Promenade
@@ -6979,15 +6999,6 @@ export default function App() {
           [6.4, 4.8],
           [7.2, -9.8],
           [-6.6, -10.8],
-        ],
-      },
-      {
-        speed: 1.32,
-        waypoints: [
-          [7.8, -10.2],
-          [10.8, -9.8],
-          [9.4, -17.6],
-          [3.6, -15.4],
         ],
       },
       {
@@ -7719,10 +7730,15 @@ export default function App() {
       THREE.Object3D,
       { zone: ZoneId; assetId: string; inst: GlbCharacterInstance }
     >();
+    const customProtocolDroidRigs = new Map<
+      THREE.Object3D,
+      { zone: ZoneId; assetId: string; inst: GlbCharacterInstance }
+    >();
     let r2d2WorldReqSeq = 0;
     let r2d2CompanionReqSeq = 0;
     let mouseDroidWorldReqSeq = 0;
     let gonkDroidWorldReqSeq = 0;
+    let protocolDroidWorldReqSeq = 0;
     const glbNpcReqSeq: Partial<Record<GlbCharacterSlot, number>> = {};
     const glbStaticInsts = new Map<string, GlbStaticInstance>();
     const glbPlacementsPending = new Map<string, Promise<GlbStaticInstance | null>>();
@@ -7782,6 +7798,8 @@ export default function App() {
           return 'npc_sullustan';
         case 'female':
           return 'npc_female';
+        case 'twilek':
+          return 'npc_twilek';
         case 'bounty_hunter':
           return 'npc_bounty_hunter';
         case 'merchant':
@@ -7867,7 +7885,10 @@ export default function App() {
     let syncR2d2DroidsImpl: (cfg: GlbSlotAssignment | null) => Promise<void> = async () => {};
     let syncMouseDroidsImpl: (cfg: GlbSlotAssignment | null) => Promise<void> = async () => {};
     let syncGonkDroidsImpl: (cfg: GlbSlotAssignment | null) => Promise<void> = async () => {};
+    let syncProtocolDroidsImpl: (cfg: GlbSlotAssignment | null) => Promise<void> = async () => {};
     let syncBanthasImpl: (cfg: GlbSlotAssignment | null) => Promise<void> = async () => {};
+    let syncAtStPatrolsImpl: (cfg: GlbSlotAssignment | null) => Promise<void> = async () => {};
+    let syncAtStTroopersImpl: (cfg: GlbSlotAssignment | null) => Promise<void> = async () => {};
 
     const syncGlbNpcRoleImpl = async (slot: GlbCharacterSlot, cfg: GlbSlotAssignment | null) => {
       if (slot === 'r2d2') {
@@ -7882,9 +7903,20 @@ export default function App() {
         await syncGonkDroidsImpl(cfg);
         return;
       }
+      if (slot === 'npc_droid') {
+        await syncProtocolDroidsImpl(cfg);
+        return;
+      }
       if (slot === 'bantha') {
         await syncBanthasImpl(cfg);
         return;
+      }
+      if (slot === 'at_st') {
+        await syncAtStPatrolsImpl(cfg);
+        return;
+      }
+      if (slot === 'npc_guard') {
+        void syncAtStTroopersImpl(cfg);
       }
       const reqId = (glbNpcReqSeq[slot] ?? 0) + 1;
       glbNpcReqSeq[slot] = reqId;
@@ -7912,7 +7944,9 @@ export default function App() {
           continue;
         }
         const targetNpcHeight =
-          slot === 'npc_sullustan' || slot === 'npc_female'
+          slot === 'npc_twilek'
+            ? 1.86
+            : slot === 'npc_sullustan' || slot === 'npc_female'
             ? 1.68
             : slot === 'npc_guard'
             ? 1.78
@@ -8839,6 +8873,8 @@ export default function App() {
 
     // Single-file Bantha caravans roaming the Jundland Wastes
     const banthaCaravans = createBanthaCaravanController(jundlandGroup);
+    // Imperial AT-ST walkers & Stormtrooper escort patrols across the Jundland Wastes
+    const atStPatrols = createAtStPatrolController(jundlandGroup, tex);
 
     const jundlandExclude = new Set<THREE.Object3D>([
       jundlandData.shipmentBeacon,
@@ -8854,6 +8890,7 @@ export default function App() {
       localLandspeederRig.group,
       localSwoopRig.group,
       banthaCaravans.rootGroup,
+      atStPatrols.rootGroup,
     ]);
     jundlandData.vaporatorVanes.forEach((v) => jundlandExclude.add(v));
     jundlandData.crates.forEach((c) => jundlandExclude.add(c.mesh));
@@ -10688,8 +10725,72 @@ export default function App() {
       }
     };
 
+    syncProtocolDroidsImpl = async (cfg: GlbSlotAssignment | null) => {
+      const reqId = ++protocolDroidWorldReqSeq;
+      const worldTargets: Array<{ zone: ZoneId; root: THREE.Object3D }> = [];
+      (Object.keys(zoneDroids) as ZoneId[]).forEach((z) => {
+        for (const d of zoneDroids[z]) {
+          if (d.kind === 'protocol_gold' || d.kind === 'protocol_silver') {
+            worldTargets.push({ zone: z, root: d.group });
+          }
+        }
+      });
+
+      if (!cfg) {
+        for (const { root } of worldTargets) {
+          const prev = customProtocolDroidRigs.get(root);
+          if (prev) {
+            root.remove(prev.inst.group);
+            prev.inst.dispose();
+            customProtocolDroidRigs.delete(root);
+          }
+          setActorNativeMeshesVisible(root, true);
+        }
+        return;
+      }
+
+      for (const { zone, root } of worldTargets) {
+        const prev = customProtocolDroidRigs.get(root);
+        if (prev && prev.assetId === cfg.assetId) {
+          prev.inst.applySlotTransform(cfg);
+          prev.inst.applyClipMap(cfg.clipMap || {});
+          setActorNativeMeshesVisible(root, false, prev.inst.group);
+          continue;
+        }
+        const inst = await createGlbCharacterRigInstance(cfg.assetId, cfg, tex.blobShadow, 1.76, {
+          slot: 'npc_droid',
+        });
+        if (engineDisposed || protocolDroidWorldReqSeq !== reqId) {
+          inst?.dispose();
+          return;
+        }
+        if (!inst) {
+          setActorNativeMeshesVisible(root, true, prev?.inst.group);
+          continue;
+        }
+        if (prev) {
+          root.remove(prev.inst.group);
+          prev.inst.dispose();
+        }
+        if (zone === 'spaceport') {
+          stripCityShadows(inst.group);
+        }
+        setActorNativeMeshesVisible(root, false, inst.group);
+        root.add(inst.group);
+        customProtocolDroidRigs.set(root, { zone, assetId: cfg.assetId, inst });
+      }
+    };
+
     syncBanthasImpl = async (cfg: GlbSlotAssignment | null) => {
       await banthaCaravans.syncModel(cfg, tex.blobShadow);
+    };
+
+    syncAtStPatrolsImpl = async (cfg: GlbSlotAssignment | null) => {
+      await atStPatrols.syncAtStModel(cfg, tex.blobShadow);
+    };
+
+    syncAtStTroopersImpl = async (cfg: GlbSlotAssignment | null) => {
+      await atStPatrols.syncTrooperModel(cfg, tex.blobShadow);
     };
 
     const syncRemoteCompanion = (entry: RemoteActorEntry, cfg: CompanionDroidConfig | null | undefined) => {
@@ -15880,6 +15981,28 @@ export default function App() {
             if (c.coatTail) {
               c.coatTail.rotation.x = 0.14 + Math.sin(ph * 2 - 0.5) * 0.06;
             }
+          } else if (c.activity === 'talking') {
+            const ph = elapsed * 1.4 + (c.idlePhase ?? 0);
+            c.head.rotation.y = Math.sin(ph * 0.65) * 0.18;
+            c.head.rotation.x = Math.sin(ph * 1.25) * 0.08;
+            c.leftArm.rotation.x = -0.35 + Math.sin(ph * 1.45) * 0.18;
+            c.rightArm.rotation.x = -0.28 + Math.cos(ph * 1.3) * 0.2;
+            if (c.leftForearm) c.leftForearm.rotation.x = -0.58 + Math.sin(ph * 1.6) * 0.18;
+            if (c.rightForearm) c.rightForearm.rotation.x = -0.52 + Math.cos(ph * 1.5) * 0.18;
+            if (c.torso) {
+              c.torso.position.y = 0.88 + Math.sin(elapsed * 2.0 + (c.idlePhase ?? 0)) * 0.01;
+              c.torso.rotation.x = 0.04;
+            }
+          } else if (c.activity === 'admiring') {
+            const ph = elapsed * 0.55 + (c.idlePhase ?? 0);
+            c.head.rotation.y = Math.sin(ph) * 0.34;
+            c.head.rotation.x = -0.18 + Math.sin(ph * 0.7) * 0.04;
+            c.leftArm.rotation.x = -0.08;
+            if (!c.hasParasol) c.rightArm.rotation.x = -0.08;
+            if (c.torso) {
+              c.torso.position.y = 0.88 + Math.sin(elapsed * 1.8 + (c.idlePhase ?? 0)) * 0.008;
+              c.torso.rotation.x = -0.03;
+            }
           } else {
             c.head.rotation.y = Math.sin(elapsed * idleRate + c.homeX) * 0.26;
             if (c.torso) c.torso.position.y = 0.88 + Math.sin(elapsed * 2.1 + c.homeX) * 0.012;
@@ -15889,6 +16012,39 @@ export default function App() {
         for (const c of spaceCitizens) {
           if (squadMemberSet.has(c)) continue;
           animateOutdoorCitizen(c, 0.44, 0.7);
+        }
+
+        // Lightweight pairwise soft separation so walking NPCs smoothly step around
+        // each other and never clip through stopped conversation pairs or admirers.
+        const MIN_NPC_SEP = 1.2;
+        const MIN_NPC_SEP_SQ = MIN_NPC_SEP * MIN_NPC_SEP;
+        for (let i = 0; i < spaceCitizens.length; i++) {
+          const a = spaceCitizens[i];
+          if (!a.group.visible || squadMemberSet.has(a)) continue;
+          const aIsMover = (a.waypoints && a.waypoints.length >= 2) || (a.speed > 0 && a.patrolRadius > 0);
+          if (!aIsMover || (a.pauseTimer ?? 0) > 0) continue;
+          let ax = a.group.position.x;
+          let az = a.group.position.z;
+          let nudged = false;
+          for (let j = 0; j < spaceCitizens.length; j++) {
+            if (i === j) continue;
+            const b = spaceCitizens[j];
+            if (!b.group.visible) continue;
+            const dx = ax - b.group.position.x;
+            const dz = az - b.group.position.z;
+            const dSq = dx * dx + dz * dz;
+            if (dSq > 1e-5 && dSq < MIN_NPC_SEP_SQ) {
+              const d = Math.sqrt(dSq);
+              const push = (MIN_NPC_SEP - d) * 0.45;
+              ax += (dx / d) * push;
+              az += (dz / d) * push;
+              nudged = true;
+            }
+          }
+          if (nudged) {
+            a.group.position.x = Math.max(spacePatrolBounds.minX, Math.min(spacePatrolBounds.maxX, ax));
+            a.group.position.z = Math.max(spacePatrolBounds.minZ, Math.min(spacePatrolBounds.maxZ, az));
+          }
         }
 
         // Cohesive 3-Trooper Triangle-Formation Patrol Squads across Mos Eisley
@@ -17041,7 +17197,13 @@ export default function App() {
             d.blinkMat.color.setHex(on ? (d.kind === 'astromech_red' ? 0xfbbf24 : 0xef4444) : 0x3b0d0d);
           }
         } else if (d.kind === 'protocol_gold' || d.kind === 'protocol_silver') {
-          if (d.head) d.head.rotation.y = Math.sin(elapsed * 0.65 + d.phase) * 0.42;
+          const customProto = customProtocolDroidRigs.get(d.group);
+          if (customProto) {
+            customProto.inst.group.rotation.y = 0;
+            customProto.inst.updateAnimation(dt, elapsed + d.phase, 0, false, false, false);
+          } else if (d.head) {
+            d.head.rotation.y = Math.sin(elapsed * 0.65 + d.phase) * 0.42;
+          }
         } else if (d.kind === 'hover_probe') {
           if (d.head) {
             d.head.position.y = d.baseY + Math.sin(elapsed * 2.2 + d.phase) * 0.22;
@@ -17131,6 +17293,7 @@ export default function App() {
       }
       if (game.zone === 'jundland' && !game.paused) {
         banthaCaravans.update(dt, elapsed, game.px, game.pz);
+        atStPatrols.update(dt, elapsed, game.px, game.pz);
       }
       for (const a of zoneAliens[game.zone]) {
         if (game.zone === 'spaceport') {
@@ -17517,6 +17680,7 @@ export default function App() {
             checkVehicleColliders
           );
           banthaCaravans.resolvePlayerCollision(vs, 1.35);
+          atStPatrols.resolvePlayerCollision(vs, 1.35);
           if (game.hasBoostUpgrade && vs.isBoosting && vs.boostEnergy < prevBoost) {
             vs.boostEnergy = Math.min(1, vs.boostEnergy + (prevBoost - vs.boostEnergy) * 0.2);
           }
@@ -17710,10 +17874,12 @@ export default function App() {
           }
 
           if (game.zone === 'jundland') {
-            const banthaPush = { x: game.px, z: game.pz };
-            if (banthaCaravans.resolvePlayerCollision(banthaPush, 0.5)) {
-              game.px = banthaPush.x;
-              game.pz = banthaPush.z;
+            const wastesPush = { x: game.px, z: game.pz };
+            const hitBantha = banthaCaravans.resolvePlayerCollision(wastesPush, 0.5);
+            const hitAtSt = atStPatrols.resolvePlayerCollision(wastesPush, 0.5);
+            if (hitBantha || hitAtSt) {
+              game.px = wastesPush.x;
+              game.pz = wastesPush.z;
             }
           }
 
@@ -18199,7 +18365,8 @@ export default function App() {
               entry.slot === 'npc_guard' &&
               isPaused &&
               Math.sin(elapsed * 0.85 + (citizen.idlePhase ?? 0)) > 0.35;
-            entry.inst.updateAnimation(animDt, elapsed, animSpeed, false, patrolAiming, false);
+            const isTalkingNpc = citizen.activity === 'talking' && animSpeed < 0.08;
+            entry.inst.updateAnimation(animDt, elapsed, animSpeed, false, patrolAiming, isTalkingNpc);
           });
         }
         if (glbStaticInsts.size > 0) {
@@ -21992,7 +22159,13 @@ export default function App() {
         entry.inst.dispose();
       });
       customGonkDroidRigs.clear();
+      customProtocolDroidRigs.forEach((entry, root) => {
+        root.remove(entry.inst.group);
+        entry.inst.dispose();
+      });
+      customProtocolDroidRigs.clear();
       banthaCaravans.dispose();
+      atStPatrols.dispose();
       if (localCompanionRig?.customGlbInst) {
         localCompanionRig.group.remove(localCompanionRig.customGlbInst.group);
         localCompanionRig.customGlbInst.dispose();

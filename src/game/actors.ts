@@ -71,7 +71,8 @@ export interface CitizenActor {
   progressAnchorX?: number;
   progressAnchorZ?: number;
   lastMovedSpeed?: number;
-  role?: 'sullustan' | 'female' | 'merchant' | 'dockworker' | 'spacer' | 'bounty_hunter' | 'guard' | 'droid';
+  role?: 'sullustan' | 'female' | 'twilek' | 'merchant' | 'dockworker' | 'spacer' | 'bounty_hunter' | 'guard' | 'droid';
+  activity?: 'talking' | 'admiring';
 }
 
 export function makeBlobShadow(tex: THREE.CanvasTexture, radius = 0.56): THREE.Mesh {
@@ -333,6 +334,87 @@ export function buildCitizenNPC(
     };
   };
   const r = createStarWarsCharacter(pickCfg(), tex);
+  return {
+    group: r.group,
+    head: r.head,
+    leftArm: r.leftArm,
+    rightArm: r.rightArm,
+    leftForearm: r.leftForearm,
+    rightForearm: r.rightForearm,
+    leftLeg: r.leftLeg,
+    rightLeg: r.rightLeg,
+    leftShin: r.leftShin,
+    rightShin: r.rightShin,
+    torso: r.torso,
+    coatTail: r.coatTail,
+  };
+}
+
+export type TwilekPaletteVariant = 'rutian_blue' | 'lethan_crimson' | 'teal_spacer' | 'amber_dancer';
+
+/**
+ * Articulated Star Wars Twi'lek Citizen NPC (replaces procedural female human models
+ * while keeping Jyn Erso .glb female NPCs on the separate `npc_female` slot).
+ */
+export function buildTwilekCitizenNPC(
+  tex: TextureLibrary,
+  palette: TwilekPaletteVariant = 'rutian_blue'
+): ReturnType<typeof buildCitizenNPC> {
+  const palettes: Record<
+    TwilekPaletteVariant,
+    { skin: number; primary: number; secondary: number; accent: number; cloth: number; eye: number }
+  > = {
+    rutian_blue: {
+      skin: 0x3b96b4,
+      primary: 0x2a3d4f,
+      secondary: 0x4b382a,
+      accent: 0xd8b164,
+      cloth: 0x1e5c6b,
+      eye: 0x1b3b4b,
+    },
+    lethan_crimson: {
+      skin: 0xb84646,
+      primary: 0x3c2c2c,
+      secondary: 0x261f1e,
+      accent: 0xe2b25c,
+      cloth: 0x5c2626,
+      eye: 0x592020,
+    },
+    teal_spacer: {
+      skin: 0x329486,
+      primary: 0x564637,
+      secondary: 0x3b2e24,
+      accent: 0xd4a450,
+      cloth: 0x3f5e4e,
+      eye: 0x1f4d46,
+    },
+    amber_dancer: {
+      skin: 0xc98a3c,
+      primary: 0x3b3348,
+      secondary: 0x4f392c,
+      accent: 0xe8c166,
+      cloth: 0x563961,
+      eye: 0x5c3c18,
+    },
+  };
+  const pal = palettes[palette];
+  const r = createStarWarsCharacter(
+    {
+      archetype: 'citizen_lady',
+      primaryColor: pal.primary,
+      secondaryColor: pal.secondary,
+      accentColor: pal.accent,
+      clothColor: pal.cloth,
+      skinTone: pal.skin,
+      hairColor: pal.secondary,
+      eyeColor: pal.eye,
+      feminine: true,
+      isTwilek: true,
+      hasScarf: true,
+      scale: 0.96,
+    },
+    tex
+  );
   return {
     group: r.group,
     head: r.head,

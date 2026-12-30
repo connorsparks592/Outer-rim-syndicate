@@ -63,6 +63,7 @@ export interface StarWarsCharacterConfig {
   scar?: boolean;
   weathered?: boolean;
   feminine?: boolean;
+  isTwilek?: boolean;
   scale?: number;
   weapon?: WeaponAttachment;
   shoulderDecal?: boolean;
@@ -1214,34 +1215,83 @@ export function createStarWarsCharacter(
       head.add(ear);
     }
 
-    const hairMat = new THREE.MeshPhongMaterial({
-      color: hairHex,
-      specular: 0x1f1a16,
-      shininess: 16,
-      side: THREE.FrontSide,
-    });
-    const cap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.118, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.58),
-      hairMat
-    );
-    cap.position.set(0, 0.016, -0.012);
-    cap.rotation.x = -0.25;
-    head.add(cap);
-
-    if (isLady) {
-      const bun = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 8), hairMat);
-      bun.position.set(0, 0.048, -0.112);
-      head.add(bun);
-      const circlet = new THREE.Mesh(new THREE.TorusGeometry(0.112, 0.011, 6, 16), trimMetalMat);
-      circlet.rotation.x = Math.PI / 2 - 0.34;
-      circlet.position.set(0, 0.06, -0.005);
+    if (cfg.isTwilek) {
+      // Sculpted Star Wars Twi'lek brow headband + twin tapering curved lekku head-tails
+      const headband = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.114, 0.118, 0.044, 16, 1, true),
+        leatherMat
+      );
+      headband.position.set(0, 0.052, -0.008);
+      headband.rotation.x = -0.24;
+      head.add(headband);
+      const circlet = new THREE.Mesh(new THREE.TorusGeometry(0.116, 0.011, 6, 16), trimMetalMat);
+      circlet.rotation.x = Math.PI / 2 - 0.24;
+      circlet.position.set(0, 0.056, -0.006);
       head.add(circlet);
+
+      for (const side of [-1, 1]) {
+        const lekkuRoot = new THREE.Group();
+        lekkuRoot.position.set(side * 0.052, 0.042, -0.052);
+        head.add(lekkuRoot);
+
+        // Upper cranial bulb
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.056, 10, 8), skinMat);
+        bulb.scale.set(0.95, 1.05, 1.25);
+        lekkuRoot.add(bulb);
+
+        // Segmented curved tapering lekku tail draping smoothly over the back/shoulders
+        const segs: Array<{ x: number; y: number; z: number; rx: number; rz: number; rTop: number; rBot: number; h: number }> = [
+          { x: side * 0.02, y: -0.06, z: -0.055, rx: 0.48, rz: -side * 0.18, rTop: 0.048, rBot: 0.042, h: 0.13 },
+          { x: side * 0.042, y: -0.17, z: -0.092, rx: 0.16, rz: -side * 0.12, rTop: 0.042, rBot: 0.034, h: 0.14 },
+          { x: side * 0.054, y: -0.29, z: -0.106, rx: -0.04, rz: -side * 0.06, rTop: 0.034, rBot: 0.024, h: 0.14 },
+          { x: side * 0.058, y: -0.40, z: -0.098, rx: -0.18, rz: 0, rTop: 0.024, rBot: 0.011, h: 0.12 },
+        ];
+        for (const s of segs) {
+          const segMesh = new THREE.Mesh(new THREE.CylinderGeometry(s.rTop, s.rBot, s.h, 10), skinMat);
+          segMesh.position.set(s.x, s.y, s.z);
+          segMesh.rotation.set(s.rx, 0, s.rz);
+          lekkuRoot.add(segMesh);
+        }
+        // Decorative leather & brass lekku bands
+        const band1 = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.008, 6, 12), leatherMat);
+        band1.rotation.x = Math.PI / 2 + 0.32;
+        band1.position.set(side * 0.032, -0.115, -0.078);
+        lekkuRoot.add(band1);
+        const band2 = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.007, 6, 12), trimMetalMat);
+        band2.rotation.x = Math.PI / 2 + 0.08;
+        band2.position.set(side * 0.048, -0.23, -0.102);
+        lekkuRoot.add(band2);
+      }
     } else {
-      for (let i = -2; i <= 2; i++) {
-        const lock = buildHairLock(0.13, 0.046, 0.022, 0.018, 0.02, hairMat);
-        lock.position.set(i * 0.036, 0.095, 0.01);
-        lock.rotation.set(0.32, -i * 0.14, -i * 0.18);
-        head.add(lock);
+      const hairMat = new THREE.MeshPhongMaterial({
+        color: hairHex,
+        specular: 0x1f1a16,
+        shininess: 16,
+        side: THREE.FrontSide,
+      });
+      const cap = new THREE.Mesh(
+        new THREE.SphereGeometry(0.118, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.58),
+        hairMat
+      );
+      cap.position.set(0, 0.016, -0.012);
+      cap.rotation.x = -0.25;
+      head.add(cap);
+
+      if (isLady) {
+        const bun = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 8), hairMat);
+        bun.position.set(0, 0.048, -0.112);
+        head.add(bun);
+        const circlet = new THREE.Mesh(new THREE.TorusGeometry(0.112, 0.011, 6, 16), trimMetalMat);
+        circlet.rotation.x = Math.PI / 2 - 0.34;
+        circlet.position.set(0, 0.06, -0.005);
+        head.add(circlet);
+      } else {
+        for (let i = -2; i <= 2; i++) {
+          const lock = buildHairLock(0.13, 0.046, 0.022, 0.018, 0.02, hairMat);
+          lock.position.set(i * 0.036, 0.095, 0.01);
+          lock.rotation.set(0.32, -i * 0.14, -i * 0.18);
+          head.add(lock);
+        }
       }
     }
 

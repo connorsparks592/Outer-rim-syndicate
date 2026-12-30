@@ -486,7 +486,13 @@ async function startServer() {
         file === 'star_wars_battlefront_3_x2.glb' || /battlefront.*x2/i.test(baseName);
       const isDefaultJynErso =
         file === 'jyn_erso.glb' || /jyn[\s_-]*erso/i.test(baseName);
-      const isCharName = /trooper|character|rigged|player|npc|pnj|droid|r2[\s_-]*d2|astromech|bantha|sullustan|battlefront|jyn/i.test(baseName);
+      const isDefaultC3po =
+        file === 'star_wars_-_c3po.glb' || /c[\s_-]*3po|protocol[\s_-]*droid/i.test(baseName);
+      const isDefaultTwilek =
+        /twi['\s_-]*lek/i.test(baseName);
+      const isDefaultAtSt =
+        /at[\s_-]*st|chicken[\s_-]*walker/i.test(baseName);
+      const isCharName = /trooper|character|rigged|player|npc|pnj|droid|r2[\s_-]*d2|c[\s_-]*3po|astromech|bantha|sullustan|battlefront|jyn|twi['\s_-]*lek|at[\s_-]*st|walker/i.test(baseName);
       const isPropName = /blaster|weapon|speeder|crate|barrel|prop|lamp/i.test(baseName);
       const isBuildingName = /cantina|palace|building|bldg|house|compound|interior|arena|spaceport/i.test(baseName);
       const assetId = isDefaultTrooper
@@ -507,6 +513,12 @@ async function startServer() {
         ? 'model_star_wars_battlefront_3_x2'
         : isDefaultJynErso
         ? 'model_jyn_erso'
+        : isDefaultC3po
+        ? 'model_star_wars_-_c3po'
+        : isDefaultTwilek
+        ? 'model_twilek_standard_walk'
+        : isDefaultAtSt
+        ? 'model_star_wars_at-st_rigged'
         : `model_${baseName}`;
       const discoveredTextures = collectCompanionTexturesForAsset(file, assetId);
       assets.push({
@@ -529,6 +541,12 @@ async function startServer() {
           ? 'Battlefront 3 X2 (Player)'
           : isDefaultJynErso
           ? 'Jyn Erso (Female NPC)'
+          : isDefaultC3po
+          ? 'C-3PO (Protocol Droid)'
+          : isDefaultTwilek
+          ? "Twi'lek NPC"
+          : isDefaultAtSt
+          ? 'Imperial AT-ST Walker'
           : baseName.replace(/[_-]+/g, ' '),
         category: isDefaultTrooper
           ? 'character'
@@ -536,7 +554,7 @@ async function startServer() {
           ? 'prop'
           : isFbx
           ? 'animation'
-          : isDefaultR2d2 || isDefaultMouseDroid || isDefaultGonkDroid || isDefaultBantha || isDefaultSullustan || isDefaultBattlefrontX2 || isDefaultJynErso || isCharName
+          : isDefaultR2d2 || isDefaultMouseDroid || isDefaultGonkDroid || isDefaultBantha || isDefaultSullustan || isDefaultBattlefrontX2 || isDefaultJynErso || isDefaultC3po || isDefaultTwilek || isDefaultAtSt || isCharName
           ? 'character'
           : isPropName
           ? 'prop'
@@ -568,6 +586,12 @@ async function startServer() {
           ? 5148
           : isDefaultJynErso
           ? 6860
+          : isDefaultC3po
+          ? 8920
+          : isDefaultTwilek
+          ? 52563
+          : isDefaultAtSt
+          ? 77589
           : 0,
         dimensions: isDefaultTrooper
           ? [1.25, 1.82, 0.41]
@@ -587,6 +611,12 @@ async function startServer() {
           ? [4.48, 7.36, 2.11]
           : isDefaultJynErso
           ? [0.8, 2.11, 0.53]
+          : isDefaultC3po
+          ? [1.25, 1.84, 0.37]
+          : isDefaultTwilek
+          ? [2.02, 3.24, 0.94]
+          : isDefaultAtSt
+          ? [2.34, 5.1, 3.66]
           : [1, 1, 1],
         boneNames: [],
         clipNames: isDefaultTrooper
@@ -599,6 +629,10 @@ async function startServer() {
           ? ['Sullustran_Walk']
           : isDefaultJynErso
           ? ['Take 001']
+          : isDefaultTwilek
+          ? ['Unreal Take']
+          : isDefaultAtSt
+          ? ['ATST Armature|Stationary pose', 'ATST Armature|Walking action']
           : isFbx
           ? ['mixamo.com']
           : [],
@@ -690,6 +724,38 @@ async function startServer() {
             idle: 'Sullustran_Walk',
             walk: 'Sullustran_Walk',
             run: 'Sullustran_Walk',
+          },
+        };
+      } else if (isDefaultC3po && !nextSlots.npc_droid) {
+        nextSlots.npc_droid = {
+          assetId,
+          scale: 1,
+          yOffset: 0,
+          yawOffsetDeg: 0,
+          clipMap: {},
+        };
+      } else if (isDefaultTwilek && !nextSlots.npc_twilek) {
+        nextSlots.npc_twilek = {
+          assetId,
+          scale: 1,
+          yOffset: 0,
+          yawOffsetDeg: 0,
+          clipMap: {
+            idle: 'Unreal Take',
+            walk: 'Unreal Take',
+            run: 'Unreal Take',
+          },
+        };
+      } else if (isDefaultAtSt && !nextSlots.at_st) {
+        nextSlots.at_st = {
+          assetId,
+          scale: 1,
+          yOffset: 0,
+          yawOffsetDeg: 0,
+          clipMap: {
+            idle: 'ATST Armature|Stationary pose',
+            walk: 'ATST Armature|Walking action',
+            run: 'ATST Armature|Walking action',
           },
         };
       }

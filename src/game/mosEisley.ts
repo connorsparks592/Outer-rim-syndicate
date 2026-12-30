@@ -29,7 +29,13 @@ import {
   buildStreetCanopy,
   buildVaporator,
 } from './architecture';
-import { buildCitizenNPC, createStarWarsCharacter, type CitizenActor } from './actors';
+import {
+  buildCitizenNPC,
+  buildTwilekCitizenNPC,
+  createStarWarsCharacter,
+  type CitizenActor,
+  type TwilekPaletteVariant,
+} from './actors';
 import {
   buildMosEisleyDetails,
   type MosEisleyDetailHandles,
@@ -2184,29 +2190,47 @@ export function buildMosEisleyExpansion(
     spaceCircles.push({ x: vx, z: vz, r: 1.3 });
   });
 
-  // Bustling Mos Eisley Citizens across main avenues, café tables, Spice Souk & Fountain Square
-  [
-    { variant: 'lady_teal' as const, x: -2.0, z: 46.0, yaw: 0.0, patrol: 1.4 },
-    { variant: 'merchant_sand' as const, x: 2.0, z: 54.0, yaw: Math.PI, patrol: 1.5 },
-    { variant: 'noble_teal' as const, x: 46.0, z: 8.0, yaw: 0.2, patrol: 1.4 },
-    { variant: 'lady_olive' as const, x: -46.0, z: 22.0, yaw: 2.1, patrol: 1.1 },
-    { variant: 'merchant_sand' as const, x: -6.5, z: 62.0, yaw: 0.4, patrol: 1.6 },
-    { variant: 'lady_teal' as const, x: 6.5, z: 70.0, yaw: -1.1, patrol: 1.6 },
-    { variant: 'noble_teal' as const, x: -24.0, z: 66.0, yaw: 1.5, patrol: 1.8 },
-    { variant: 'lady_olive' as const, x: 24.0, z: 66.0, yaw: -1.4, patrol: 1.8 },
-    { variant: 'merchant_sand' as const, x: 46.0, z: 66.0, yaw: 0.0, patrol: 1.8 },
-    { variant: 'lady_teal' as const, x: -46.0, z: 66.0, yaw: 0.9, patrol: 1.8 },
-    { variant: 'noble_teal' as const, x: 0.0, z: 92.0, yaw: 1.57, patrol: 2.0 },
-    // Extra lived-in café & dockside residents
-    { variant: 'merchant_sand' as const, x: -11.4, z: 58.0, yaw: 1.4, patrol: 0.0 },
-    { variant: 'lady_teal' as const, x: 11.4, z: 58.0, yaw: -1.4, patrol: 0.0 },
-    { variant: 'noble_teal' as const, x: 19.2, z: 28.4, yaw: -1.5, patrol: 0.0 },
-    { variant: 'lady_olive' as const, x: -24.5, z: 57.5, yaw: 0.2, patrol: 0.9 },
-    { variant: 'merchant_sand' as const, x: 34.0, z: 62.2, yaw: 3.1, patrol: 0.8 },
-    { variant: 'lady_teal' as const, x: 60.0, z: 2.5, yaw: 1.5, patrol: 0.7 },
-    { variant: 'noble_teal' as const, x: -12.6, z: 26.0, yaw: 0.0, patrol: 1.2 },
-  ].forEach((p, idx) => {
-    const c = buildCitizenNPC(tex, p.variant);
+  // Spread-out Mos Eisley residents: talking pairs, structure admirers, and a few relaxed district strollers
+  // Kept leaner (13 instead of 18) for cleaner sightlines and steady framerate.
+  const twilekPalettes: TwilekPaletteVariant[] = [
+    'rutian_blue',
+    'lethan_crimson',
+    'teal_spacer',
+    'amber_dancer',
+  ];
+  let twilekIdx = 0;
+  const citizenDefs: Array<{
+    variant: 'lady_teal' | 'lady_olive' | 'merchant_sand' | 'noble_teal';
+    x: number;
+    z: number;
+    yaw: number;
+    patrol: number;
+    activity?: 'talking' | 'admiring';
+  }> = [
+    // Talking pair 1: Spice Souk West
+    { variant: 'merchant_sand', x: -26.4, z: 58.0, yaw: Math.PI * 0.5, patrol: 0.0, activity: 'talking' },
+    { variant: 'lady_olive', x: -24.7, z: 58.0, yaw: -Math.PI * 0.5, patrol: 0.0, activity: 'talking' },
+    // Talking pair 2: Fountain Square East
+    { variant: 'noble_teal', x: 11.8, z: 58.0, yaw: Math.PI * 0.5, patrol: 0.0, activity: 'talking' },
+    { variant: 'lady_teal', x: 13.5, z: 58.0, yaw: -Math.PI * 0.5, patrol: 0.0, activity: 'talking' },
+    // Talking pair 3: East Starport / Bay 94 Gate
+    { variant: 'merchant_sand', x: 47.0, z: 12.2, yaw: Math.PI * 0.5, patrol: 0.0, activity: 'talking' },
+    { variant: 'noble_teal', x: 48.7, z: 12.2, yaw: -Math.PI * 0.5, patrol: 0.0, activity: 'talking' },
+    // Admirers gazing at Mos Eisley landmarks
+    { variant: 'lady_teal', x: 59.2, z: 2.0, yaw: 1.5, patrol: 0.0, activity: 'admiring' }, // YT-1300 in Bay 94
+    { variant: 'merchant_sand', x: -3.2, z: 52.8, yaw: 0.35, patrol: 0.0, activity: 'admiring' }, // Fountain centerpiece
+    { variant: 'noble_teal', x: -45.5, z: 22.8, yaw: 2.1, patrol: 0.0, activity: 'admiring' }, // West Market arch
+    { variant: 'lady_olive', x: 3.8, z: 90.5, yaw: 2.8, patrol: 0.0, activity: 'admiring' }, // South Rim skyline
+    // 3 relaxed strollers spaced across separate quarters
+    { variant: 'lady_teal', x: 24.0, z: 68.5, yaw: -1.4, patrol: 1.8 },
+    { variant: 'merchant_sand', x: 38.0, z: 58.0, yaw: 3.1, patrol: 1.6 },
+    { variant: 'noble_teal', x: -45.5, z: 68.0, yaw: 0.9, patrol: 1.8 },
+  ];
+  citizenDefs.forEach((p, idx) => {
+    const isTwilek = p.variant === 'lady_teal' || p.variant === 'lady_olive';
+    const c = isTwilek
+      ? buildTwilekCitizenNPC(tex, twilekPalettes[twilekIdx++ % twilekPalettes.length])
+      : buildCitizenNPC(tex, p.variant);
     c.group.position.set(p.x, 0, p.z);
     c.group.rotation.y = p.yaw;
     spaceportGroup.add(c.group);
@@ -2216,8 +2240,11 @@ export function buildMosEisleyExpansion(
       homeZ: p.z,
       patrolRadius: p.patrol,
       angle: idx * 1.9,
-      speed: p.patrol > 0 ? 0.5 : 0,
-      hasParasol: p.variant === 'lady_olive',
+      speed: p.patrol > 0 ? (isTwilek ? 0.95 : 0.5) : 0,
+      hasParasol: false,
+      idlePhase: idx * 1.65,
+      ...(isTwilek ? { role: 'twilek' as const } : {}),
+      ...(p.activity ? { activity: p.activity } : {}),
     });
   });
 

@@ -33,6 +33,9 @@ export const DEFAULT_BANTHA_GLB_ASSET_ID = 'model_star_wars_bantha_walk';
 export const DEFAULT_R2D2_GLB_ASSET_ID = 'model_r2d2_astromech';
 export const DEFAULT_SULLUSTAN_GLB_ASSET_ID = 'model_sullustan_star_wars_pnj';
 export const DEFAULT_JYN_ERSO_GLB_ASSET_ID = 'model_jyn_erso';
+export const DEFAULT_C3PO_GLB_ASSET_ID = 'model_star_wars_-_c3po';
+export const DEFAULT_TWILEK_GLB_ASSET_ID = 'model_twilek_standard_walk';
+export const DEFAULT_AT_ST_GLB_ASSET_ID = 'model_star_wars_at-st_rigged';
 
 export const PERMANENT_DEFAULT_PLAYER_URL = './models/ue4_storm_trooper_rigged__game_ready.glb';
 
@@ -134,8 +137,10 @@ export type GlbCharacterSlot =
   | 'mouse_droid'
   | 'gonk_droid'
   | 'bantha'
+  | 'at_st'
   | 'npc_sullustan'
   | 'npc_female'
+  | 'npc_twilek'
   | 'npc_bounty_hunter'
   | 'npc_merchant'
   | 'npc_dockworker'
@@ -149,14 +154,16 @@ export const GLB_CHARACTER_SLOT_LABELS: Record<GlbCharacterSlot, string> = {
   mouse_droid: 'MSE-6 Mouse Droids',
   gonk_droid: 'GNK Power (Gonk) Droids',
   bantha: 'Bantha (Jundland Caravans)',
+  at_st: 'Imperial AT-ST Walkers',
   npc_sullustan: 'Sullustan NPCs',
   npc_female: 'Female NPCs (Jyn Erso)',
+  npc_twilek: "Twi'lek NPCs",
   npc_bounty_hunter: 'Bounty Hunter NPCs',
   npc_merchant: 'Merchant NPCs',
   npc_dockworker: 'Dockworker NPCs',
   npc_spacer: 'Spacer / Crowd NPCs',
   npc_guard: 'Guard / Trooper NPCs',
-  npc_droid: 'Protocol / Utility Droids',
+  npc_droid: 'Protocol / C-3PO Droids',
 };
 
 export interface GlbAssetMeta {
@@ -524,6 +531,51 @@ export const DEFAULT_BUNDLED_MANIFEST: PermanentModelsPayload = {
       boneNames: [],
       clipNames: ['Take 001'],
     },
+    {
+      id: DEFAULT_C3PO_GLB_ASSET_ID,
+      name: 'C-3PO (Protocol Droid)',
+      category: 'character',
+      format: 'glb',
+      source: 'bundled',
+      url: './models/star_wars_-_c3po.glb',
+      filename: 'star_wars_-_c3po.glb',
+      sizeBytes: 1468284,
+      addedAt: 1798599354769,
+      triangles: 8920,
+      dimensions: [1.25, 1.84, 0.37],
+      boneNames: [],
+      clipNames: [],
+    },
+    {
+      id: DEFAULT_TWILEK_GLB_ASSET_ID,
+      name: "Twi'lek NPC",
+      category: 'character',
+      format: 'glb',
+      source: 'bundled',
+      url: './models/twilek_standard_walk.glb',
+      filename: 'twilek_standard_walk.glb',
+      sizeBytes: 18630876,
+      addedAt: 1798600400001,
+      triangles: 52563,
+      dimensions: [2.02, 3.24, 0.94],
+      boneNames: [],
+      clipNames: ['Unreal Take'],
+    },
+    {
+      id: DEFAULT_AT_ST_GLB_ASSET_ID,
+      name: 'Imperial AT-ST Walker',
+      category: 'character',
+      format: 'glb',
+      source: 'bundled',
+      url: './models/star_wars_at-st_rigged.glb',
+      filename: 'star_wars_at-st_rigged.glb',
+      sizeBytes: 16892668,
+      addedAt: 1798600400000,
+      triangles: 77589,
+      dimensions: [2.34, 5.1, 3.66],
+      boneNames: [],
+      clipNames: ['ATST Armature|Stationary pose', 'ATST Armature|Walking action'],
+    },
   ],
   slots: {
     player: {
@@ -634,6 +686,35 @@ export const DEFAULT_BUNDLED_MANIFEST: PermanentModelsPayload = {
         start_run: 'Rifle Start Run',
         walk_to_stop: 'Rifle Walk To Stop',
         aim_to_down: 'Rifle Aim To Down',
+      },
+    },
+    npc_droid: {
+      assetId: DEFAULT_C3PO_GLB_ASSET_ID,
+      scale: 1,
+      yOffset: 0,
+      yawOffsetDeg: 0,
+      clipMap: {},
+    },
+    npc_twilek: {
+      assetId: DEFAULT_TWILEK_GLB_ASSET_ID,
+      scale: 1,
+      yOffset: 0,
+      yawOffsetDeg: 0,
+      clipMap: {
+        idle: 'Unreal Take',
+        walk: 'Unreal Take',
+        run: 'Unreal Take',
+      },
+    },
+    at_st: {
+      assetId: DEFAULT_AT_ST_GLB_ASSET_ID,
+      scale: 1,
+      yOffset: 0,
+      yawOffsetDeg: 0,
+      clipMap: {
+        idle: 'ATST Armature|Stationary pose',
+        walk: 'ATST Armature|Walking action',
+        run: 'ATST Armature|Walking action',
       },
     },
   },
@@ -1024,6 +1105,9 @@ export function loadGlbManifest(): GlbManifest {
   const sullustanSlot = DEFAULT_BUNDLED_MANIFEST.slots.npc_sullustan;
   const femaleSlot = DEFAULT_BUNDLED_MANIFEST.slots.npc_female;
   const guardSlot = DEFAULT_BUNDLED_MANIFEST.slots.npc_guard;
+  const droidSlot = DEFAULT_BUNDLED_MANIFEST.slots.npc_droid;
+  const twilekSlot = DEFAULT_BUNDLED_MANIFEST.slots.npc_twilek;
+  const atStSlot = DEFAULT_BUNDLED_MANIFEST.slots.at_st;
   const slots: Partial<Record<GlbCharacterSlot, GlbSlotAssignment>> = {};
   if (playerSlot) slots.player = { ...playerSlot, clipMap: { ...playerSlot.clipMap } };
   if (r2d2Slot) slots.r2d2 = { ...r2d2Slot, clipMap: { ...r2d2Slot.clipMap } };
@@ -1033,6 +1117,9 @@ export function loadGlbManifest(): GlbManifest {
   if (sullustanSlot) slots.npc_sullustan = { ...sullustanSlot, clipMap: { ...sullustanSlot.clipMap } };
   if (femaleSlot) slots.npc_female = { ...femaleSlot, clipMap: { ...femaleSlot.clipMap } };
   if (guardSlot) slots.npc_guard = { ...guardSlot, clipMap: { ...guardSlot.clipMap } };
+  if (droidSlot) slots.npc_droid = { ...droidSlot, clipMap: { ...droidSlot.clipMap } };
+  if (twilekSlot) slots.npc_twilek = { ...twilekSlot, clipMap: { ...twilekSlot.clipMap } };
+  if (atStSlot) slots.at_st = { ...atStSlot, clipMap: { ...atStSlot.clipMap } };
   return {
     slots,
     placements: DEFAULT_BUNDLED_MANIFEST.placements.map((p) => ({ ...p })),

@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import type { TextureLibrary } from './textures';
 import { bakeVerticalAO } from './vertexAO';
-import { buildCitizenNPC, type CitizenActor } from './actors';
+import {
+  buildCitizenNPC,
+  buildTwilekCitizenNPC,
+  type CitizenActor,
+  type TwilekPaletteVariant,
+} from './actors';
 import type { BoxCollider, CircleCollider } from './wastesAndArena';
 import {
   TILE_METERS,
@@ -2270,7 +2275,11 @@ export function buildCasinoInteriorGroup(tex: TextureLibrary): CasinoBuildResult
     floorCircles[def.floor].push({ x: def.x, z: def.z, r: 2.35 * scale });
 
     // Dealer NPC behind table
-    const dealer = buildCitizenNPC(tex, def.floor === 2 ? 'noble_teal' : idx % 2 === 0 ? 'noble_teal' : 'lady_teal');
+    const isTwilekDealer = def.floor !== 2 && idx % 2 !== 0;
+    const dealerPalettes: TwilekPaletteVariant[] = ['lethan_crimson', 'rutian_blue', 'amber_dancer', 'teal_spacer'];
+    const dealer = isTwilekDealer
+      ? buildTwilekCitizenNPC(tex, dealerPalettes[idx % dealerPalettes.length])
+      : buildCitizenNPC(tex, 'noble_teal');
     const dz = def.z + 2.25 * scale;
     dealer.group.position.set(def.x, def.y, dz);
     dealer.group.rotation.y = Math.PI;
@@ -2283,6 +2292,7 @@ export function buildCasinoInteriorGroup(tex: TextureLibrary): CasinoBuildResult
       angle: idx,
       speed: 0,
       hasParasol: false,
+      ...(isTwilekDealer ? { role: 'twilek' as const } : {}),
     });
     citizenBaseY.push(def.y);
   });
@@ -2607,8 +2617,13 @@ export function buildCasinoInteriorGroup(tex: TextureLibrary): CasinoBuildResult
     { variant: 'lady_teal', x: 0, y: CASINO_LEVEL_3_Y, z: -26.5, yaw: 0, patrol: 2.4 },
     { variant: 'noble_teal', x: 10.5, y: CASINO_LEVEL_3_Y, z: -24.5, yaw: -0.6, patrol: 1.6 },
   ];
+  const casinoTwilekPalettes: TwilekPaletteVariant[] = ['amber_dancer', 'lethan_crimson', 'rutian_blue', 'teal_spacer'];
+  let casinoTwilekIdx = 0;
   patronSpecs.forEach((p, idx) => {
-    const c = buildCitizenNPC(tex, p.variant);
+    const isTwilek = p.variant === 'lady_teal' || p.variant === 'lady_olive';
+    const c = isTwilek
+      ? buildTwilekCitizenNPC(tex, casinoTwilekPalettes[casinoTwilekIdx++ % casinoTwilekPalettes.length])
+      : buildCitizenNPC(tex, p.variant);
     c.group.position.set(p.x, p.y, p.z);
     c.group.rotation.y = p.yaw;
     group.add(c.group);
@@ -2618,8 +2633,9 @@ export function buildCasinoInteriorGroup(tex: TextureLibrary): CasinoBuildResult
       homeZ: p.z,
       patrolRadius: p.patrol,
       angle: idx * 2.1,
-      speed: 0.45,
+      speed: isTwilek ? 0.85 : 0.45,
       hasParasol: false,
+      ...(isTwilek ? { role: 'twilek' as const } : {}),
     });
     citizenBaseY.push(p.y);
   });

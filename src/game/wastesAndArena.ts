@@ -29,7 +29,13 @@ import {
   buildVaporator,
 } from './architecture';
 import { populateMosEspaCityDistrict } from './mosEspaCity';
-import { buildCitizenNPC, buildRaiderModel, type CitizenActor, type JointedActorRig } from './actors';
+import {
+  buildCitizenNPC,
+  buildRaiderModel,
+  buildTwilekCitizenNPC,
+  type CitizenActor,
+  type JointedActorRig,
+} from './actors';
 import { buildStarWarsAircraft } from './starWarsAircraft';
 import { buildSpeederGaragePad } from './vehicles';
 import { buildTimeTrialTrackVisuals, TIME_TRIAL_PYLON_POS, type TimeTrialWorldRig } from './timeTrial';
@@ -3885,7 +3891,10 @@ export function buildMosEspaArenaGroup(tex: TextureLibrary): {
     kiosk.add(signFace);
 
     // Vendor NPC standing cleanly behind the front counter (z = -0.32, facing +Z toward players!)
-    const npc = buildCitizenNPC(tex, opts.npcVariant);
+    const npc =
+      opts.npcVariant === 'lady_teal'
+        ? buildTwilekCitizenNPC(tex, 'rutian_blue')
+        : buildCitizenNPC(tex, opts.npcVariant);
     npc.group.position.set(-0.22, 0, -0.32);
     npc.group.rotation.y = 0;
     kiosk.add(npc.group);

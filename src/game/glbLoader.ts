@@ -32,6 +32,7 @@ import {
 } from './glbStore';
 import { createAllBakedStormtrooperClips } from './bakedStormtrooperAnims';
 import { mergeOccupancyGridToBoxes } from './collisionPhysics';
+import { buildProceduralC3poRig, type C3poRigHandle } from './c3poRig';
 
 export interface ParsedModelBundle {
   scene: THREE.Group;
@@ -1702,9 +1703,15 @@ export function normalizeGlbMaterials(
         const srcStd = m as THREE.MeshStandardMaterial;
         const srcPhys = m as THREE.MeshPhysicalMaterial;
         const isTransmissiveGlass = Boolean(srcPhys.isMeshPhysicalMaterial && srcPhys.transmission > 0);
+        const isCorneaMat = /corne[ea]?/i.test(matLowerName);
         let safeOpacity = typeof m.opacity === 'number' ? m.opacity : 1;
         let safeTransparent = Boolean(m.transparent);
-        if (isTransmissiveGlass) {
+        if (isCorneaMat) {
+          // Keep outer eye cornea layer transparent (e.g. Twi'lek M_Cornee_Twilek alpha=0)
+          // so the textured iris/sclera underneath never gets covered by a solid black sphere.
+          safeTransparent = true;
+          safeOpacity = Math.min(safeOpacity > 0.02 ? safeOpacity : 0.06, 0.14);
+        } else if (isTransmissiveGlass) {
           safeTransparent = true;
           safeOpacity = Math.min(safeOpacity > 0 ? safeOpacity : 0.55, 0.55);
         } else if (safeOpacity <= 0.02) {
@@ -1888,12 +1895,18 @@ export function normalizeGlbMaterials(
             }
           }
 
-          if (!isTransmissiveGlass && std.transparent && std.opacity < 0.98) {
+          if (isCorneaMat) {
+            std.depthWrite = false;
+            std.alphaTest = 0;
+          } else if (!isTransmissiveGlass && std.transparent && std.opacity < 0.98) {
             std.alphaTest = Math.max(std.alphaTest || 0, 0.05);
           }
         }
         const cloneStd = clone as THREE.MeshStandardMaterial;
-        if (cloneStd.transparent && cloneStd.opacity < 0.98 && cloneStd.depthWrite !== false) {
+        if (isCorneaMat) {
+          cloneStd.depthWrite = false;
+          cloneStd.alphaTest = 0;
+        } else if (cloneStd.transparent && cloneStd.opacity < 0.98 && cloneStd.depthWrite !== false) {
           cloneStd.alphaTest = Math.max(cloneStd.alphaTest || 0, 0.05);
         }
         if (
@@ -3052,9 +3065,51 @@ export async function createGlbCharacterRigInstance(
   innerRoot.add(cloned);
   group.add(innerRoot);
 
+  // If a protocol droid GLB (such as star_wars_-_c3po.glb) arrives unrigged with no bones/clips,
+  // build an articulated 13-bone SkinnedMesh hierarchy directly over its meshes for movie-accurate motion.
+  let hasEmbeddedBones = false;
+  cloned.traverse((obj) => {
+    if ((obj as THREE.SkinnedMesh).isSkinnedMesh || (obj as THREE.Bone).isBone) {
+      hasEmbeddedBones = true;
+    }
+  });
+  const proceduralC3po: C3poRigHandle | null =
+    opts?.slot === 'npc_droid' && !hasEmbeddedBones && gltf.animations.length === 0
+      ? buildProceduralC3poRig(cloned)
+      : null;
+
   // Measure unscaled bounds to normalize feet to y = 0 and scale to targetBaseHeight
+  const rigSlot = opts?.slot;
+  const isBanthaSlot = rigSlot === 'bantha';
+  const isAtStSlot = rigSlot === 'at_st';
+  const isNonHumanoidRig = isBanthaSlot || isAtStSlot;
+
   cloned.updateMatrixWorld(true);
-  const rawBox = new THREE.Box3().setFromObject(cloned);
+  const rawBox = new THREE.Box3();
+  if (isAtStSlot) {
+    // Sketchfab AT-ST armature uses a -90 deg X root rotation & 100x scale so raw unskinned
+    // buffer bounds swap Y/Z; sample actual skinned vertex positions in world space instead.
+    const vTmp = new THREE.Vector3();
+    cloned.traverse((obj) => {
+      const sk = obj as THREE.SkinnedMesh;
+      if (sk.isSkinnedMesh && sk.geometry?.attributes?.position) {
+        sk.skeleton?.update();
+        const pos = sk.geometry.attributes.position;
+        const step = Math.max(1, Math.floor(pos.count / 1800));
+        for (let i = 0; i < pos.count; i += step) {
+          vTmp.fromBufferAttribute(pos, i);
+          if (typeof sk.applyBoneTransform === 'function') {
+            sk.applyBoneTransform(i, vTmp);
+          }
+          vTmp.applyMatrix4(sk.matrixWorld);
+          rawBox.expandByPoint(vTmp);
+        }
+      }
+    });
+  }
+  if (rawBox.isEmpty()) {
+    rawBox.setFromObject(cloned);
+  }
   const rawSize = new THREE.Vector3();
   const rawCenter = new THREE.Vector3();
   let normScale = 1;
@@ -3073,10 +3128,10 @@ export async function createGlbCharacterRigInstance(
     centerShiftZ = -rawCenter.z * normScale;
   }
 
-  const rigSlot = opts?.slot;
-  const isBanthaSlot = rigSlot === 'bantha';
   const blobShadowRadius = isBanthaSlot
     ? 1.0
+    : isAtStSlot
+    ? 3.2
     : THREE.MathUtils.clamp(targetBaseHeight * 0.3, 0.24, 0.56);
   const blobShadow = createBlobShadow(blobShadowTex, blobShadowRadius);
   group.add(blobShadow);
@@ -3292,7 +3347,7 @@ export async function createGlbCharacterRigInstance(
   // when the slot doesn't specify a custom yawOffsetDeg, so NPCs always face straight down their path.
   const measuredHeadingSkewRad = Math.atan2(charForward.x, charForward.z);
   const autoHeadingCorrectionRad =
-    !isBanthaSlot &&
+    !isNonHumanoidRig &&
     Math.abs(measuredHeadingSkewRad) > THREE.MathUtils.degToRad(2.0) &&
     Math.abs(measuredHeadingSkewRad) < THREE.MathUtils.degToRad(25.0)
       ? -measuredHeadingSkewRad
@@ -3649,12 +3704,12 @@ export async function createGlbCharacterRigInstance(
       if (!clip && role === 'idle' && primaryFallbackClip) {
         clip = primaryFallbackClip;
       }
-      if (!clip && (isDroidSlot || isBanthaSlot) && (role === 'walk' || role === 'run') && primaryFallbackClip) {
+      if (!clip && (isDroidSlot || isNonHumanoidRig) && (role === 'walk' || role === 'run') && primaryFallbackClip) {
         clip = primaryFallbackClip;
       }
       if (clip) {
         syncResolved[role] =
-          isBanthaSlot
+          isNonHumanoidRig
             ? clip
             : isDroidSlot || !bones.hips
             ? sanitizeDroidInPlaceClip(clip)
@@ -3667,7 +3722,7 @@ export async function createGlbCharacterRigInstance(
     // cleanly between idle and locomotion with natural arm swing, knee action, and zero foot-sliding.
     const canSynthesizeLocomotion =
       !isDroidSlot &&
-      !isBanthaSlot &&
+      !isNonHumanoidRig &&
       Boolean(
         retargetBones.hips &&
           retargetBones.leftLeg &&
@@ -3747,6 +3802,10 @@ export async function createGlbCharacterRigInstance(
       moveLocalZ?: number;
     }
   ) {
+    if (proceduralC3po) {
+      proceduralC3po.update(elapsed, speed);
+      return;
+    }
     const crouching = Boolean(opts?.crouching);
     const downed = Boolean(opts?.downed);
     const airborne = Boolean(opts?.airborne);
@@ -3919,12 +3978,18 @@ export async function createGlbCharacterRigInstance(
           ? speed > 0.12
             ? THREE.MathUtils.clamp(speed / 1.9, 0.55, 1.3)
             : 0.08
+          : isAtStSlot
+          ? speed > 0.12
+            ? THREE.MathUtils.clamp(speed / 2.2, 0.7, 1.45)
+            : 0.08
           : rigSlot === 'r2d2'
           ? speed > 0.12
             ? 1.25
             : 0.72
           : desired === 'idle' && isWalkOnlySharedIdle && rigSlot !== 'npc_droid'
-          ? 0.04
+          ? rigSlot === 'npc_twilek'
+            ? 0.12
+            : 0.04
           : isSyntheticWalk
           ? THREE.MathUtils.clamp(speed / 1.12, 0.58, 1.85)
           : isSyntheticRun
@@ -3932,6 +3997,8 @@ export async function createGlbCharacterRigInstance(
           : desired === 'walk' || desired === 'walk_left' || desired === 'walk_right'
             ? rigSlot === 'npc_guard'
               ? THREE.MathUtils.clamp(speed / 1.23, 0.85, 1.95)
+              : rigSlot === 'npc_twilek'
+              ? THREE.MathUtils.clamp(speed / 0.95, 1.05, 2.05)
               : THREE.MathUtils.clamp(
                   speed / (isWalkOnlySharedIdle ? 1.55 : rigSlot?.startsWith('npc_') ? 1.5 : 2.2),
                   0.65,
@@ -4021,7 +4088,7 @@ export async function createGlbCharacterRigInstance(
         }
 
         // When holding Idle without a dedicated Walk/Run clip, blend procedural leg stride underneath
-        if (!isBanthaSlot && !isWalkOnlySharedIdle && desired === 'idle' && moveBlend > 0.01) {
+        if (!isNonHumanoidRig && !isWalkOnlySharedIdle && desired === 'idle' && moveBlend > 0.01) {
           const blendLeg = (bone: THREE.Object3D | undefined, pitch: number) => {
             if (!bone) return;
             const frame = boneFrames.get(bone);
@@ -4239,6 +4306,7 @@ export async function createGlbCharacterRigInstance(
   }
 
   function dispose() {
+    proceduralC3po?.dispose();
     mixer?.stopAllAction();
     upperMixer?.stopAllAction();
     blobShadow.geometry.dispose();

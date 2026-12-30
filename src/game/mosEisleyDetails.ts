@@ -9,7 +9,13 @@ import {
   applyWorldCylinderUVs,
 } from './uvTiling';
 import { buildExteriorBlastDoor, buildSpeederModel } from './architecture';
-import { buildCitizenNPC, createStarWarsCharacter, type CitizenActor } from './actors';
+import {
+  buildCitizenNPC,
+  buildTwilekCitizenNPC,
+  createStarWarsCharacter,
+  type CitizenActor,
+  type TwilekPaletteVariant,
+} from './actors';
 import { buildStarWarsAircraft, type StarWarsAircraftKind } from './starWarsAircraft';
 import type { BoxCollider, CircleCollider } from './wastesAndArena';
 import {
@@ -1556,26 +1562,30 @@ export function buildMosEisleyDetails(
     speed: number;
     waypoints: [number, number][];
   }[] = [
-    // Merchants & spacers winding through Bazaar & Spice Souk
+    // Merchants & Twi'lek winding through wide Bazaar & Spice Souk loops
     { kind: 'citizen', variant: 'merchant_sand', role: 'merchant', speed: 1.45, waypoints: [[-22, 35], [-40, 35], [-40, 66], [-20, 66]] },
-    { kind: 'citizen', variant: 'lady_teal', role: 'merchant', speed: 1.32, waypoints: [[22, 35], [40, 35], [40, 66], [22, 66]] },
-    { kind: 'citizen', variant: 'lady_olive', role: 'spacer', speed: 1.25, waypoints: [[-4, 42], [-4, 56], [4, 56], [4, 42]] },
+    { kind: 'citizen', variant: 'lady_teal', role: 'twilek', speed: 1.9, waypoints: [[22, 35], [40, 35], [40, 66], [22, 66]] },
     { kind: 'spacer', role: 'spacer', speed: 1.55, waypoints: [[-12.6, 12], [-12.6, 28], [0, 32], [12.6, 28], [12.6, 16]] },
-    // Dockworkers looping between Bay 94, East Starport Rd & Bay 95
+    // Dockworkers separated between Bay 94 and Bay 95
     { kind: 'dockworker', role: 'dockworker', speed: 1.5, waypoints: [[46, -4], [46, 16], [53, 12], [53, -3]] },
     { kind: 'dockworker', role: 'dockworker', speed: 1.42, waypoints: [[46, 56], [46, 72], [58, 68], [58, 62]] },
-    { kind: 'dockworker', role: 'dockworker', speed: 1.35, waypoints: [[19, 36], [21, 50], [9, 50], [9, 36]] },
-    // Bounty hunters lurking through open Smuggler's Alleys & switchbacks (clear of buildings!)
+    // Bounty hunters spread across outer Smuggler's Alleys
     { kind: 'bounty_hunter', role: 'bounty_hunter', speed: 1.65, waypoints: [[-64, -3], [-64, 4], [-73, 4], [-73, -3]] },
-    { kind: 'bounty_hunter', role: 'bounty_hunter', speed: 1.6, waypoints: [[-60, 40], [-74, 40], [-74, 42], [-60, 42]] },
     { kind: 'bounty_hunter', role: 'bounty_hunter', speed: 1.52, waypoints: [[-64, 62], [-74, 62], [-74, 70], [-64, 70]] },
     { kind: 'bounty_hunter', role: 'bounty_hunter', speed: 1.48, waypoints: [[63, 87], [76, 87], [76, 90], [63, 90]] },
   ];
 
+  const twilekPalettes: TwilekPaletteVariant[] = ['rutian_blue', 'lethan_crimson', 'teal_spacer', 'amber_dancer'];
+  let twilekCount = 0;
+
   patrolRoutes.forEach((rt, idx) => {
     let actorBase: Omit<CitizenActor, 'homeX' | 'homeZ' | 'patrolRadius' | 'angle' | 'speed' | 'hasParasol'>;
     if (rt.kind === 'citizen') {
-      actorBase = buildCitizenNPC(tex, rt.variant ?? 'merchant_sand');
+      if (rt.variant === 'lady_teal' || rt.variant === 'lady_olive') {
+        actorBase = buildTwilekCitizenNPC(tex, twilekPalettes[twilekCount++ % twilekPalettes.length]);
+      } else {
+        actorBase = buildCitizenNPC(tex, rt.variant ?? 'merchant_sand');
+      }
     } else if (rt.kind === 'bounty_hunter') {
       const rig = createStarWarsCharacter(
         {
@@ -1635,7 +1645,7 @@ export function buildMosEisleyDetails(
       patrolRadius: 0,
       angle: idx * 1.4,
       speed: rt.speed,
-      hasParasol: rt.variant === 'lady_olive',
+      hasParasol: false,
       waypoints: rt.waypoints,
       wpIndex: 1 % rt.waypoints.length,
       pauseTimer: (idx % 3) * 0.65,
