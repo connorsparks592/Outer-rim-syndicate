@@ -138,19 +138,64 @@ export interface ComputedClassStats {
  */
 export function computeClassStats(
   classId: ClassId,
-  opts?: { hasVestBonus?: boolean; capacitorBonus?: number }
+  opts?: {
+    hasVestBonus?: boolean;
+    capacitorBonus?: number;
+    hasWattoPlate?: boolean;
+    hasBeskarPauldrons?: boolean;
+    hasTactCapacitor?: boolean;
+    hasHeavyBlasterKit?: boolean;
+    hasHuttSignet?: boolean;
+    hasPalaceKey?: boolean;
+    hasGuildRangefinder?: boolean;
+    hasSyndicateBand?: boolean;
+    hasSpacerHarness?: boolean;
+    hasHuttMedallion?: boolean;
+    hasJawaIonCoil?: boolean;
+    factionBonusMaxHp?: number;
+    factionBonusMaxEnergy?: number;
+    factionBonusEnergyRegen?: number;
+    factionDamageMult?: number;
+    factionSpeedMult?: number;
+  }
 ): ComputedClassStats {
   const def = getClassDef(classId);
   const vestBonus = opts?.hasVestBonus ? 25 : 0;
+  const wattoPlate = opts?.hasWattoPlate ? 15 : 0;
+  const pauldrons = opts?.hasBeskarPauldrons ? 25 : 0;
+  const signet = opts?.hasHuttSignet ? 15 : 0;
+  const spacerHarnessHp = opts?.hasSpacerHarness ? 20 : 0;
+  const huttMedallionHp = opts?.hasHuttMedallion ? 30 : 0;
+  const factionHp = Math.max(0, Math.min(120, Math.round(opts?.factionBonusMaxHp ?? 0)));
+
+  const energyBonus =
+    (opts?.hasTactCapacitor ? 20 : 0) +
+    (opts?.hasPalaceKey ? 20 : 0) +
+    (opts?.hasSyndicateBand ? 15 : 0) +
+    (opts?.hasJawaIonCoil ? 15 : 0) +
+    Math.max(0, Math.min(60, Math.round(opts?.factionBonusMaxEnergy ?? 0)));
+
+  const damageFlat =
+    (opts?.hasHeavyBlasterKit ? 6 : 0) +
+    (opts?.hasGuildRangefinder ? 5 : 0) +
+    (opts?.hasJawaIonCoil ? 8 : 0);
+  const dmgMult = Math.max(1, Math.min(1.5, opts?.factionDamageMult ?? 1));
+
   const capBonus = Math.max(0, Math.min(14, opts?.capacitorBonus ?? 0));
+  const syndicateRegen = opts?.hasSyndicateBand ? 3 : 0;
+  const factionRegen = Math.max(0, Math.min(10, opts?.factionBonusEnergyRegen ?? 0));
+
+  const speedBonusMult =
+    (opts?.hasSpacerHarness ? 1.05 : 1) * Math.max(1, Math.min(1.25, opts?.factionSpeedMult ?? 1));
+
   return {
-    maxHp: def.baseMaxHp + vestBonus,
-    maxEnergy: def.baseMaxEnergy,
-    energyRegenBonus: def.baseEnergyRegenBonus + capBonus,
-    blasterDamage: def.blasterDamage,
+    maxHp: def.baseMaxHp + vestBonus + wattoPlate + pauldrons + signet + spacerHarnessHp + huttMedallionHp + factionHp,
+    maxEnergy: def.baseMaxEnergy + energyBonus,
+    energyRegenBonus: def.baseEnergyRegenBonus + capBonus + syndicateRegen + factionRegen,
+    blasterDamage: Math.round((def.blasterDamage + damageFlat) * dmgMult),
     fireCooldown: def.fireCooldown,
     energyCostPerShot: def.energyCostPerShot,
-    speedMultiplier: def.speedMultiplier,
+    speedMultiplier: Number((def.speedMultiplier * speedBonusMult).toFixed(3)),
     boltColorHex: def.boltColorHex,
   };
 }

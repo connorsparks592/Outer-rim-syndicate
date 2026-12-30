@@ -20,8 +20,6 @@ import {
 import {
   buildArcadeBuilding,
   buildBalustradeRun,
-  buildFoliageTree,
-  buildMarketStall,
   buildMesaButte,
   buildMosEisleyGateArch,
   buildOrnateStreetlamp,
@@ -30,6 +28,7 @@ import {
   buildStreetCanopy,
   buildVaporator,
 } from './architecture';
+import { populateMosEspaCityDistrict } from './mosEspaCity';
 import { buildCitizenNPC, buildRaiderModel, type CitizenActor, type JointedActorRig } from './actors';
 import { buildStarWarsAircraft } from './starWarsAircraft';
 import { buildSpeederGaragePad } from './vehicles';
@@ -114,6 +113,8 @@ export interface CircleCollider {
   x: number;
   z: number;
   r: number;
+  minY?: number;
+  maxY?: number;
 }
 
 export interface BoxCollider {
@@ -121,6 +122,8 @@ export interface BoxCollider {
   maxX: number;
   minZ: number;
   maxZ: number;
+  minY?: number;
+  maxY?: number;
 }
 
 export interface WastesCrate {
@@ -426,7 +429,7 @@ export function buildTaxiStand(
 /**
  * Carved Desert Sandstone Rock Arch spanning canyon trails or podrace turns.
  */
-function buildRockArch(spanWidth: number, height: number, tex: TextureLibrary): THREE.Group {
+export function buildRockArch(spanWidth: number, height: number, tex: TextureLibrary): THREE.Group {
   const g = new THREE.Group();
   const stoneMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
@@ -443,11 +446,11 @@ function buildRockArch(spanWidth: number, height: number, tex: TextureLibrary): 
   archMesh.receiveShadow = true;
   g.add(archMesh);
 
-  // Wind-carved stratified sandstone crest outcrops seated along arch shoulders
+  // Wind-carved stratified sandstone crest outcrops seated deeply inside arch shoulders & crown
   for (const [cx, cy, r, sy, seed] of [
-    [-spanWidth * 0.36, height * 0.78, 1.9, 0.85, 2],
-    [spanWidth * 0.34, height * 0.8, 1.75, 0.9, 5],
-    [0.4, height * 1.04, 1.55, 0.55, 8],
+    [-spanWidth * 0.34, height * 0.74, Math.max(1.9, spanWidth * 0.10), 0.85, 2],
+    [spanWidth * 0.32, height * 0.76, Math.max(1.85, spanWidth * 0.095), 0.88, 5],
+    [0.3, height * 0.97, Math.max(1.7, spanWidth * 0.09), 0.62, 8],
   ] as [number, number, number, number, number][]) {
     const outcrop = new THREE.Mesh(createStratifiedRockGeo(r, sy, seed, 2), stoneMat);
     outcrop.position.set(cx, cy, 0);
@@ -602,16 +605,26 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
   const td = JUNDLAND_WORLD_BOUNDS.terrainDepth;
   const tcZ = JUNDLAND_WORLD_BOUNDS.terrainCenterZ;
 
-  // Helper: sample lowest elevation across a footprint radius so wide structures never overhang on slopes
+  // Helper: sample lowest elevation across an 8-point footprint (outer rim + mid ring) so wide structures never overhang slopes
   const sampleMinGroundY = (cx: number, cz: number, radius: number): number => {
     let minH = getJundlandHeight(cx, cz);
     if (radius > 0.5) {
+      const diag = radius * 0.7071;
+      const mid = radius * 0.55;
       minH = Math.min(
         minH,
         getJundlandHeight(cx + radius, cz),
         getJundlandHeight(cx - radius, cz),
         getJundlandHeight(cx, cz + radius),
-        getJundlandHeight(cx, cz - radius)
+        getJundlandHeight(cx, cz - radius),
+        getJundlandHeight(cx + diag, cz + diag),
+        getJundlandHeight(cx - diag, cz + diag),
+        getJundlandHeight(cx + diag, cz - diag),
+        getJundlandHeight(cx - diag, cz - diag),
+        getJundlandHeight(cx + mid, cz),
+        getJundlandHeight(cx - mid, cz),
+        getJundlandHeight(cx, cz + mid),
+        getJundlandHeight(cx, cz - mid)
       );
     }
     return minH;
@@ -792,8 +805,8 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
         obj.castShadow = false;
       }
     });
-    const minMesaY = sampleMinGroundY(rx, rz, Math.min(sx, sz) * 0.48);
-    horizonMesa.position.set(rx, minMesaY - 1.5, rz);
+    const minMesaY = sampleMinGroundY(rx, rz, Math.max(sx, sz) * 1.15);
+    horizonMesa.position.set(rx, minMesaY - 2.4, rz);
     horizonMesa.rotation.y = angle + 0.5;
     group.add(horizonMesa);
   }
@@ -858,8 +871,9 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
     lamp.position.set(trailX, ly, lz);
     group.add(lamp);
     // Natural sandstone cairn rocks piled snugly around every milepost lantern base
+    const cairnMinY = Math.min(ly, sampleMinGroundY(trailX, lz, 0.75));
     const cairnBase = new THREE.Mesh(createStratifiedRockGeo(0.75, 0.55, Math.abs(lz) % 11, 1), cairnRockMat);
-    cairnBase.position.set(trailX, ly + 0.04, lz);
+    cairnBase.position.set(trailX, cairnMinY + 0.02, lz);
     cairnBase.receiveShadow = true;
     group.add(cairnBase);
     circles.push({ x: trailX, z: lz, r: 0.55 });
@@ -885,7 +899,7 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
     const lz2 = a.z - (a.span * 0.52) * sinY;
     const archBaseY = Math.min(getJundlandHeight(cx, a.z), getJundlandHeight(lx1, lz1), getJundlandHeight(lx2, lz2));
     const arch = buildRockArch(a.span, a.h, tex);
-    arch.position.set(cx, archBaseY - 0.15, a.z);
+    arch.position.set(cx, archBaseY - 0.35, a.z);
     if (a.yaw) arch.rotation.y = a.yaw;
     group.add(arch);
     circles.push({ x: cx - (a.span / 2) * cosY, z: a.z + (a.span / 2) * sinY, r: 2.6 });
@@ -899,8 +913,9 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
     [getHighwayCenterX(-110) - 18, -110],
     [getHighwayCenterX(-280) + 18, -280],
     [getHighwayCenterX(-420) - 16, -420],
-    [MOISTURE_FARM_POS.x - 10, MOISTURE_FARM_POS.z - 8],
-    [MOISTURE_FARM_POS.x + 12, MOISTURE_FARM_POS.z + 10],
+    [MOISTURE_FARM_POS.x - 19.5, MOISTURE_FARM_POS.z - 15.5],
+    [MOISTURE_FARM_POS.x + 21.5, MOISTURE_FARM_POS.z - 14.5],
+    [MOISTURE_FARM_POS.x - 20.5, MOISTURE_FARM_POS.z + 15.0],
     [JUNDLAND_HOMESTEAD_POS.x + 11, JUNDLAND_HOMESTEAD_POS.z - 6],
   ].forEach(([vx, vz]) => {
     const vy = getJundlandHeight(vx, vz);
@@ -938,8 +953,8 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
     { x: -225, z: 335, sx: 24, sy: 36, sz: 24 },
   ].forEach((m, idx) => {
     const mesa = buildMesaButte(m.sx, m.sy, m.sz, tex);
-    const minY = sampleMinGroundY(m.x, m.z, Math.min(m.sx, m.sz) * 0.45);
-    mesa.position.set(m.x, minY - 0.6, m.z);
+    const minY = sampleMinGroundY(m.x, m.z, Math.max(m.sx, m.sz) * 1.15);
+    mesa.position.set(m.x, minY - 2.0, m.z);
     mesa.rotation.y = (idx * 1.13) % (Math.PI * 2);
     group.add(mesa);
     circles.push({ x: m.x, z: m.z, r: Math.min(m.sx, m.sz) * 0.72 });
@@ -977,12 +992,12 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
     mainRock.receiveShadow = true;
     cluster.add(mainRock);
 
-    // Secondary companion talus rock seated right alongside on local ground
+    // Secondary companion talus rock seated right alongside on minimum local ground
     const subX = Math.cos(idx * 1.4) * br * 0.88;
     const subZ = Math.sin(idx * 1.4) * br * 0.88;
-    const subY = getJundlandHeight(bx + subX, bz + subZ) - by;
+    const subY = sampleMinGroundY(bx + subX, bz + subZ, br * 0.55) - by;
     const subRock = new THREE.Mesh(createStratifiedRockGeo(br * 0.56, 0.68, (idx % 5) + 4, 1), boulderMat);
-    subRock.position.set(subX, subY + br * 0.04, subZ);
+    subRock.position.set(subX, subY + br * 0.02, subZ);
     subRock.rotation.y = idx * 1.7;
     subRock.receiveShadow = true;
     cluster.add(subRock);
@@ -1072,11 +1087,11 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
 
   const palaceStoneMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xcabaa6,
+    color: 0xd9cab6,
   });
   const palaceLowerMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xa69480,
+    color: 0xb6a48e,
   });
   const ironGateMat = new THREE.MeshPhongMaterial({
     map: tex.metalPlating,
@@ -1200,6 +1215,21 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
     pier.castShadow = true;
     pier.receiveShadow = true;
     jabbaGroup.add(pier);
+
+    // Sculpted sandstone corbel cap & warm amber gatehouse sconce on each pier
+    const pierCap = new THREE.Mesh(
+      applyWorldBoxUVs(new THREE.BoxGeometry(4.3, 0.85, 6.5), 4.3, 0.85, 6.5, TILE_METERS.STONE_WALL),
+      palaceLowerMat
+    );
+    pierCap.position.set(px, 11.75, 9.2);
+    jabbaGroup.add(pierCap);
+
+    const sconceCage = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.9, 0.45), ironGateMat);
+    sconceCage.position.set(px, 4.35, 12.28);
+    jabbaGroup.add(sconceCage);
+    const sconceGlow = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.52, 0.16), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+    sconceGlow.position.set(px, 4.35, 12.5);
+    jabbaGroup.add(sconceGlow);
   });
 
   const gateLintel = new THREE.Mesh(
@@ -1210,15 +1240,22 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
   gateLintel.castShadow = true;
   jabbaGroup.add(gateLintel);
 
+  const gateCrown = new THREE.Mesh(
+    applyWorldBoxUVs(new THREE.BoxGeometry(11.6, 1.8, 4.8), 11.6, 1.8, 4.8, TILE_METERS.STONE_WALL),
+    palaceLowerMat
+  );
+  gateCrown.position.set(0, 12.8, 9.0);
+  jabbaGroup.add(gateCrown);
+
   const entryRecessBack = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 8.6), darkRecessMat);
   entryRecessBack.position.set(0, 4.3, 6.6);
   jabbaGroup.add(entryRecessBack);
 
   const entryFloor = new THREE.Mesh(
-    applyWorldBoxUVs(new THREE.BoxGeometry(7.2, 0.3, 5.8), 7.2, 0.3, 5.8, TILE_METERS.STONE_WALL),
+    applyWorldBoxUVs(new THREE.BoxGeometry(7.4, 0.3, 5.8), 7.4, 0.3, 5.8, TILE_METERS.STONE_WALL),
     palaceLowerMat
   );
-  entryFloor.position.set(0, 0.12, 9.2);
+  entryFloor.position.set(0, -0.09, 9.2);
   entryFloor.receiveShadow = true;
   jabbaGroup.add(entryFloor);
 
@@ -1260,8 +1297,8 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
   gateEye.position.set(0, 0, 0.72);
   eyeGroup.add(gateEye);
 
-  const doorLight = new THREE.PointLight(0xf97316, 9.5, 24, 1.5);
-  doorLight.position.set(0, 2.2, 8.8);
+  const doorLight = new THREE.PointLight(0xf97316, 11.0, 26, 1.45);
+  doorLight.position.set(0, 3.2, 12.4);
   jabbaGroup.add(doorLight);
 
   const courtyardGroup = new THREE.Group();
@@ -1277,7 +1314,7 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
     applyWorldBoxUVs(new THREE.BoxGeometry(24, 1.6, 20), 24, 1.6, 20, TILE_METERS.PAVING),
     courtyardPavingMat
   );
-  courtDeck.position.set(0, -0.60, 0);
+  courtDeck.position.set(0, -0.77, 0);
   courtDeck.receiveShadow = true;
   courtyardGroup.add(courtDeck);
 
@@ -1291,21 +1328,35 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
     wingWall.receiveShadow = true;
     courtyardGroup.add(wingWall);
 
+    // Stepped sandstone battlements along courtyard wing walls
+    [-6.6, -2.2, 2.2, 6.6].forEach((mz) => {
+      const merlon = new THREE.Mesh(
+        applyWorldBoxUVs(new THREE.BoxGeometry(2.15, 0.95, 2.2), 2.15, 0.95, 2.2, TILE_METERS.STONE_WALL),
+        palaceLowerMat
+      );
+      merlon.position.set(wx, 4.2, mz - 0.5);
+      courtyardGroup.add(merlon);
+    });
+
     const banner = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.4, 1.6), bannerCrimsonMat);
-    banner.position.set(wx + (wx < 0 ? 1.1 : -1.1), 2.5, 2.8);
+    banner.position.set(wx + (wx < 0 ? 1.1 : -1.1), 2.4, 2.8);
     courtyardGroup.add(banner);
 
-    const brazierBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.32, 0.62, 8), ironGateMat);
-    brazierBowl.position.set(wx + (wx < 0 ? 1.8 : -1.8), 1.2, -5.2);
+    const brazierPlinth = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.9, 8), palaceLowerMat);
+    brazierPlinth.position.set(wx + (wx < 0 ? 1.8 : -1.8), 0.45, -5.2);
+    courtyardGroup.add(brazierPlinth);
+
+    const brazierBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.34, 0.58, 8), ironGateMat);
+    brazierBowl.position.set(wx + (wx < 0 ? 1.8 : -1.8), 1.12, -5.2);
     courtyardGroup.add(brazierBowl);
 
-    const brazierFlame = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.75, 6), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
-    brazierFlame.position.set(wx + (wx < 0 ? 1.8 : -1.8), 1.8, -5.2);
+    const brazierFlame = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.85, 6), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+    brazierFlame.position.set(wx + (wx < 0 ? 1.8 : -1.8), 1.75, -5.2);
     courtyardGroup.add(brazierFlame);
   });
 
-  const courtWarmLight = new THREE.PointLight(0xf59e0b, 7.2, 26, 1.5);
-  courtWarmLight.position.set(0, 4.4, -2.0);
+  const courtWarmLight = new THREE.PointLight(0xf59e0b, 8.8, 28, 1.45);
+  courtWarmLight.position.set(0, 4.6, -1.5);
   courtyardGroup.add(courtWarmLight);
 
   const wardenActor = buildCitizenNPC(tex, 'merchant_sand');
@@ -1361,6 +1412,18 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
   hullMain.position.y = 7.0;
   hullMain.castShadow = true;
   crawlerGroup.add(hullMain);
+
+  // Side armored hull ribs & roof intake deck housings for richer Sandcrawler silhouette
+  [-6.5, 0, 6.5].forEach((rz) => {
+    const ribBand = new THREE.Mesh(new THREE.BoxGeometry(9.65, 8.2, 1.1), treadMat);
+    ribBand.position.set(0, 7.0, rz);
+    crawlerGroup.add(ribBand);
+  });
+  [-2.6, 4.2].forEach((rz) => {
+    const roofVent = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.15, 3.6), treadMat);
+    roofVent.position.set(0, 11.65, rz);
+    crawlerGroup.add(roofVent);
+  });
 
   const prow = new THREE.Mesh(applyWorldBoxUVs(new THREE.BoxGeometry(8.8, 6.8, 7.5), 8.8, 6.8, 7.5, TILE_METERS.METAL), rustHullMat);
   prow.position.set(0, 6.2, -13.5);
@@ -1440,59 +1503,331 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
     radius: 5.5,
   };
 
-  // C. SUNKEN MOISTURE FARM (West Moisture Basin at (-220, -130))
+  // C. LARS SUNKEN MOISTURE FARM (Movie-Accurate Sunken Courtyard + Surface Entry Igloo Dome at (-220, -130))
   const farmGroup = new THREE.Group();
   const farmCenterY = getJundlandHeight(MOISTURE_FARM_POS.x, MOISTURE_FARM_POS.z);
   farmGroup.position.set(MOISTURE_FARM_POS.x, farmCenterY, MOISTURE_FARM_POS.z);
 
   const adobeMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
-    color: 0xf3e8d8,
+    color: 0xf7efe1,
   });
+  const adobeTrimMat = new THREE.MeshLambertMaterial({
+    map: tex.stoneWallArcade,
+    color: 0xdecbb2,
+  });
+  const tatooineDoorMat = new THREE.MeshPhongMaterial({
+    map: tex.metalPlating,
+    color: 0x4b657e,
+    specular: 0x8ea4b8,
+    shininess: 38,
+  });
+  const rustPipeMat = new THREE.MeshPhongMaterial({
+    map: tex.metalPlating,
+    color: 0x8c4d32,
+    shininess: 24,
+  });
+  const courtyardFloorMat = new THREE.MeshLambertMaterial({
+    map: tex.cobblestonePaving,
+    color: 0xe3d2bc,
+  });
+  const shadeClothMat = new THREE.MeshLambertMaterial({
+    map: tex.cargoStripe,
+    color: 0xc28550,
+    side: THREE.DoubleSide,
+  });
+  const ledCyanMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const warmGlowMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
 
-  // Grounded Surface Dome & Entryway sitting flush on rim terrace (with -1.2m subterranean drum collar)
-  const farmDomeY = getJundlandHeight(MOISTURE_FARM_POS.x + 9.5, MOISTURE_FARM_POS.z + 8.5) - farmCenterY;
-  const domePlinth = new THREE.Mesh(
-    applyWorldCylinderUVs(new THREE.CylinderGeometry(4.2, 4.5, 1.4, 14), 4.35, 1.4, TILE_METERS.STONE_WALL),
-    adobeMat
+  // 1. Sunken Circular Flagstone Courtyard Floor (y = +0.06m flush above 0.0m crater floor)
+  const courtFloorSlab = new THREE.Mesh(
+    applyWorldCylinderUVs(new THREE.CylinderGeometry(10.85, 10.85, 0.24, 32), 10.85, 0.24, TILE_METERS.PAVING),
+    courtyardFloorMat
   );
-  domePlinth.position.set(9.5, farmDomeY - 0.5, 8.5);
-  domePlinth.receiveShadow = true;
-  farmGroup.add(domePlinth);
+  courtFloorSlab.position.y = -0.06;
+  courtFloorSlab.receiveShadow = true;
+  farmGroup.add(courtFloorSlab);
 
-  const surfaceDome = new THREE.Mesh(new THREE.SphereGeometry(4.2, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), adobeMat);
-  surfaceDome.position.set(9.5, farmDomeY + 0.15, 8.5);
-  surfaceDome.castShadow = true;
-  surfaceDome.receiveShadow = true;
-  farmGroup.add(surfaceDome);
+  // Stairwell gateway centered toward (+5.2, +9.2) facing the surface Entry Igloo Dome & approach road
+  const stairTheta = 0.514;
+  const stairHalfGap = 0.22;
+  const wallStartTheta = stairTheta + stairHalfGap;
+  const wallArcLen = Math.PI * 2 - stairHalfGap * 2;
+  const rimH = 4.24;
 
-  const farmEntryY = getJundlandHeight(MOISTURE_FARM_POS.x + 9.5, MOISTURE_FARM_POS.z + 11.5) - farmCenterY;
-  const domeEntry = new THREE.Mesh(applyWorldBoxUVs(new THREE.BoxGeometry(2.2, 2.8, 3.5), 2.2, 2.8, 3.5, TILE_METERS.STONE_WALL), adobeMat);
-  domeEntry.position.set(9.5, farmEntryY + 0.9, 11.5);
-  domeEntry.castShadow = true;
-  farmGroup.add(domeEntry);
-
-  const pitWall = new THREE.Mesh(
-    applyWorldCylinderUVs(new THREE.CylinderGeometry(8.2, 8.2, 4.2, 16, 1, true), 8.2, 4.2, TILE_METERS.STONE_WALL),
-    adobeMat
-  );
-  pitWall.position.y = 1.3;
-  pitWall.material.side = THREE.DoubleSide;
+  // 2. Watertight Cream-Ochre Retaining Pit Wall + Parapet Curb + Wide Rim Apron + Outer Skirt (leaves stairwell notch open!)
+  const pitProfile = [
+    new THREE.Vector2(17.65, 3.35), // outer skirt buried in +4.2m rim terrain
+    new THREE.Vector2(17.15, 4.18), // outer edge of flat rim deck
+    new THREE.Vector2(11.28, 4.28), // inner edge of flat rim deck
+    new THREE.Vector2(11.28, rimH + 0.72), // outer top of parapet curb
+    new THREE.Vector2(10.6, rimH + 0.72), // inner top of parapet curb
+    new THREE.Vector2(10.6, -0.15), // bottom of courtyard retaining wall
+  ];
+  const pitStructureGeo = new THREE.LatheGeometry(pitProfile, 32, wallStartTheta, wallArcLen);
+  const pitUv = pitStructureGeo.attributes.uv;
+  if (pitUv) {
+    for (let i = 0; i < pitUv.count; i++) {
+      pitUv.setXY(i, pitUv.getX(i) * 18.0, pitUv.getY(i) * 3.2);
+    }
+    pitUv.needsUpdate = true;
+  }
+  pitStructureGeo.computeVertexNormals();
+  const pitWall = new THREE.Mesh(pitStructureGeo, adobeMat);
+  pitWall.castShadow = true;
+  pitWall.receiveShadow = true;
   farmGroup.add(pitWall);
 
-  [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5].forEach((angle) => {
-    const archBox = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.6, 1.2), ironGateMat);
-    archBox.position.set(Math.cos(angle) * 7.6, 0.9, Math.sin(angle) * 7.6);
-    archBox.rotation.y = -angle;
-    farmGroup.add(archBox);
+  // Subtle decorative terracotta/ochre cornice band hugging the outer parapet edge
+  const outerCurbRing = new THREE.Mesh(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(11.34, rimH + 0.44),
+        new THREE.Vector2(11.34, rimH + 0.745),
+        new THREE.Vector2(10.56, rimH + 0.745),
+      ],
+      32,
+      wallStartTheta,
+      wallArcLen
+    ),
+    adobeTrimMat
+  );
+  farmGroup.add(outerCurbRing);
+
+  // 3. Recessed Arched Courtyard Alcoves with Iconic Tatooine Slate-Blue Bulkhead Doors
+  [-0.75, -2.05, -3.35, -4.65].forEach((alcTheta, aIdx) => {
+    const alcoveGroup = new THREE.Group();
+    const ax = Math.sin(alcTheta) * 10.35;
+    const az = Math.cos(alcTheta) * 10.35;
+    alcoveGroup.position.set(ax, 0.06, az);
+    alcoveGroup.rotation.y = alcTheta + Math.PI; // face inward toward courtyard center
+
+    // Arched plaster surround frame
+    [-1.45, 1.45].forEach((px) => {
+      const jamb = new THREE.Mesh(
+        applyWorldBoxUVs(new THREE.BoxGeometry(0.65, 2.7, 1.15), 0.65, 2.7, 1.15, TILE_METERS.STONE_WALL),
+        adobeMat
+      );
+      jamb.position.set(px, 1.35, 0.25);
+      alcoveGroup.add(jamb);
+    });
+    const archCrown = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.75, 1.75, 1.15, 12, 1, false, 0, Math.PI),
+      adobeMat
+    );
+    archCrown.rotation.z = Math.PI / 2;
+    archCrown.rotation.y = Math.PI / 2;
+    archCrown.position.set(0, 2.68, 0.25);
+    alcoveGroup.add(archCrown);
+
+    // Classic Episode IV slate-blue recessed bulkhead door (alcove 1 is warm glowing kitchen bay)
+    const isKitchenBay = aIdx === 1;
+    const doorMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(2.2, 2.65, 0.24),
+      isKitchenBay ? new THREE.MeshLambertMaterial({ map: tex.stoneWallArcade, color: 0x3b3026 }) : tatooineDoorMat
+    );
+    doorMesh.position.set(0, 1.34, -0.05);
+    alcoveGroup.add(doorMesh);
+
+    if (isKitchenBay) {
+      const warmWindow = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.9, 0.12), warmGlowMat);
+      warmWindow.position.set(0, 1.25, 0.06);
+      alcoveGroup.add(warmWindow);
+    } else {
+      const keypad = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.08), ledCyanMat);
+      keypad.position.set(0.85, 1.25, 0.09);
+      alcoveGroup.add(keypad);
+    }
+
+    // Overhead moisture vent pipe running along courtyard wall
+    const headerPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 3.4, 8), rustPipeMat);
+    headerPipe.rotation.z = Math.PI / 2;
+    headerPipe.position.set(0, 3.85, 0.35);
+    alcoveGroup.add(headerPipe);
+
+    farmGroup.add(alcoveGroup);
   });
 
-  const genMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.15, 2.2, 8), ironGateMat);
-  genMesh.position.set(0, 0.7, 0);
-  farmGroup.add(genMesh);
+  // Courtyard Dining Bench, Stone Stools & Moisture Tanks
+  {
+    const benchX = -6.2;
+    const benchZ = -4.2;
+    const table = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.85, 0.82, 8), adobeTrimMat);
+    table.position.set(benchX, 0.44, benchZ);
+    farmGroup.add(table);
+    [-1.45, 1.45].forEach((ox) => {
+      const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.44, 0.52, 8), adobeMat);
+      stool.position.set(benchX + ox, 0.29, benchZ + 0.4);
+      farmGroup.add(stool);
+    });
+    // Moisture drums & crates stacked against wall
+    [
+      { x: 6.4, z: -5.8, h: 1.45 },
+      { x: 7.4, z: -4.6, h: 1.15 },
+    ].forEach((dk) => {
+      const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.5, dk.h, 10), rustPipeMat);
+      drum.position.set(dk.x, 0.06 + dk.h * 0.5, dk.z);
+      farmGroup.add(drum);
+    });
+  }
+
+  // Woven Desert Shade Sail draped across southwest corner of the pit
+  const shadeSail = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 5.4), shadeClothMat);
+  shadeSail.position.set(-5.6, 3.85, -4.8);
+  shadeSail.rotation.x = Math.PI * 0.5 - 0.14;
+  shadeSail.rotation.z = 0.55;
+  farmGroup.add(shadeSail);
+
+  // 4. Walkable Sunken Staircase & Gateway Ramp (theta = 0.514, r = 10.2m..16.5m)
+  {
+    const stairGroup = new THREE.Group();
+    stairGroup.rotation.y = stairTheta;
+    // Left & right adobe stair retaining wing walls
+    [-2.45, 2.45].forEach((sx) => {
+      const wingWall = new THREE.Mesh(
+        applyWorldBoxUVs(new THREE.BoxGeometry(0.75, 4.6, 6.8), 0.75, 4.6, 6.8, TILE_METERS.STONE_WALL),
+        adobeMat
+      );
+      wingWall.position.set(sx, 2.35, 13.4);
+      wingWall.castShadow = true;
+      stairGroup.add(wingWall);
+
+      const postGlow = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.34, 0.26), warmGlowMat);
+      postGlow.position.set(sx, 4.82, 16.4);
+      stairGroup.add(postGlow);
+    });
+    // 12 stepped sandstone stair treads matching smooth crater descent
+    const stepCount = 12;
+    for (let s = 0; s < stepCount; s++) {
+      const t = s / (stepCount - 1); // 0 bottom (r=10.3) -> 1 top (r=16.4)
+      const stepR = 10.3 + t * 6.1;
+      const stepY = THREE.MathUtils.smoothstep(stepR, 11.4, 16.5) * 4.2;
+      const tread = new THREE.Mesh(
+        applyWorldBoxUVs(new THREE.BoxGeometry(4.3, 0.42, 0.68), 4.3, 0.42, 0.68, TILE_METERS.STONE_WALL),
+        adobeTrimMat
+      );
+      tread.position.set(0, Math.max(0.06, stepY) - 0.14, stepR);
+      tread.receiveShadow = true;
+      stairGroup.add(tread);
+    }
+    farmGroup.add(stairGroup);
+  }
+
+  // 5. Central Courtyard Hydro-Condenser Hub (r = 1.8m)
+  const hubPlinth = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.95, 0.55, 8), adobeTrimMat);
+  hubPlinth.position.set(0, 0.28, 0);
+  hubPlinth.receiveShadow = true;
+  farmGroup.add(hubPlinth);
+  const hubBody = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.25, 1.85, 10), ironGateMat);
+  hubBody.position.set(0, 1.4, 0);
+  hubBody.castShadow = true;
+  farmGroup.add(hubBody);
+  const hubDome = new THREE.Mesh(new THREE.SphereGeometry(0.95, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), rustPipeMat);
+  hubDome.position.set(0, 2.3, 0);
+  farmGroup.add(hubDome);
+  const hubLed = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.14), ledCyanMat);
+  hubLed.position.set(0, 1.45, 1.16);
+  farmGroup.add(hubLed);
+
+  const courtLight = new THREE.PointLight(0xf59e0b, 7.5, 22, 1.5);
+  courtLight.position.set(0, 3.6, 0);
+  farmGroup.add(courtLight);
+
+  // 6. Iconic Surface Entry Igloo Dome on Flat +4.2m Rim Terrace (+19.5, +4.2, +11.5)
+  {
+    const entryDomeGroup = new THREE.Group();
+    const domeBaseY = getJundlandHeight(MOISTURE_FARM_POS.x + 19.5, MOISTURE_FARM_POS.z + 11.5) - farmCenterY;
+    entryDomeGroup.position.set(19.5, domeBaseY, 11.5);
+    entryDomeGroup.rotation.y = -Math.PI * 0.28;
+
+    const domePlinth = new THREE.Mesh(
+      applyWorldCylinderUVs(new THREE.CylinderGeometry(4.45, 4.85, 1.7, 18), 4.65, 1.7, TILE_METERS.STONE_WALL),
+      adobeMat
+    );
+    domePlinth.position.y = 0.25;
+    domePlinth.castShadow = true;
+    domePlinth.receiveShadow = true;
+    entryDomeGroup.add(domePlinth);
+
+    const iglooDome = new THREE.Mesh(
+      new THREE.SphereGeometry(4.42, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      adobeMat
+    );
+    iglooDome.position.y = 1.05;
+    iglooDome.castShadow = true;
+    iglooDome.receiveShadow = true;
+    entryDomeGroup.add(iglooDome);
+
+    const domeCornice = new THREE.Mesh(new THREE.TorusGeometry(4.48, 0.16, 6, 22), adobeTrimMat);
+    domeCornice.rotation.x = Math.PI / 2;
+    domeCornice.position.y = 1.08;
+    entryDomeGroup.add(domeCornice);
+
+    // Barrel-vaulted arched tunnel portico facing outward (+Z)
+    const porticoBody = new THREE.Mesh(
+      applyWorldBoxUVs(new THREE.BoxGeometry(2.75, 2.25, 2.8), 2.75, 2.25, 2.8, TILE_METERS.STONE_WALL),
+      adobeMat
+    );
+    porticoBody.position.set(0, 1.08, 4.4);
+    porticoBody.castShadow = true;
+    entryDomeGroup.add(porticoBody);
+
+    const porticoVault = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.375, 1.375, 2.8, 12, 1, false, 0, Math.PI),
+      adobeMat
+    );
+    porticoVault.rotation.z = Math.PI / 2;
+    porticoVault.rotation.y = Math.PI / 2;
+    porticoVault.position.set(0, 2.18, 4.4);
+    porticoVault.castShadow = true;
+    entryDomeGroup.add(porticoVault);
+
+    const domeDoor = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.2, 0.24), tatooineDoorMat);
+    domeDoor.position.set(0, 1.12, 5.76);
+    entryDomeGroup.add(domeDoor);
+    const domeDoorKeypad = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.34, 0.12), ledCyanMat);
+    domeDoorKeypad.position.set(1.06, 1.25, 5.82);
+    entryDomeGroup.add(domeDoorKeypad);
+
+    // Twin warm amber sconces flanking the dome portal
+    [-1.55, 1.55].forEach((sx) => {
+      const sconce = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.32, 0.2), warmGlowMat);
+      sconce.position.set(sx, 1.95, 5.75);
+      entryDomeGroup.add(sconce);
+    });
+
+    // Rooftop atmospheric condenser vent cowl & sensor antenna mast
+    const roofVent = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.88, 1.25, 10), ironGateMat);
+    roofVent.position.set(-1.1, 5.25, -0.7);
+    entryDomeGroup.add(roofVent);
+    const roofMast = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.12, 2.8, 6), ironGateMat);
+    roofMast.position.set(1.1, 6.1, -0.5);
+    entryDomeGroup.add(roofMast);
+
+    // Surface moisture storage cistern & connecting pipeline toward pit rim
+    const cisTank = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.9, 1.9, 10), rustPipeMat);
+    cisTank.position.set(-5.2, 0.9, 1.4);
+    entryDomeGroup.add(cisTank);
+    const pipeRun = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 7.6, 8), rustPipeMat);
+    pipeRun.rotation.z = Math.PI / 2;
+    pipeRun.position.set(-5.8, 0.25, -1.6);
+    entryDomeGroup.add(pipeRun);
+
+    farmGroup.add(entryDomeGroup);
+  }
 
   group.add(farmGroup);
-  circles.push({ x: MOISTURE_FARM_POS.x, z: MOISTURE_FARM_POS.z, r: 8.5 });
+  // Colliders: central condenser hub, Entry Igloo Dome, and parapet arc segments (leaving stairwell open!)
+  circles.push({ x: MOISTURE_FARM_POS.x, z: MOISTURE_FARM_POS.z, r: 2.0 });
+  circles.push({ x: MOISTURE_FARM_POS.x + 19.5, z: MOISTURE_FARM_POS.z + 11.5, r: 4.8 });
+  for (let pIdx = 0; pIdx < 9; pIdx++) {
+    const pAngle = wallStartTheta + 0.34 + (pIdx / 8) * (wallArcLen - 0.68);
+    circles.push({
+      x: MOISTURE_FARM_POS.x + Math.sin(pAngle) * 11.2,
+      z: MOISTURE_FARM_POS.z + Math.cos(pAngle) * 11.2,
+      r: 1.9,
+    });
+  }
 
   // D. GIANT KRAYT DRAGON SKELETON HIGHWAY (East Jundland Needles at (310, -90))
   const boneGroup = new THREE.Group();
@@ -1573,43 +1908,82 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
   kenobiGroup.position.set(KENOBI_HUT_POS.x, kenobiY, KENOBI_HUT_POS.z);
   kenobiGroup.rotation.y = kenobiYaw;
 
-  // Subterranean adobe apron collar under hut & doorway
+  // Sun-bleached adobe base collar & hemispherical dome
   const hutPlinth = new THREE.Mesh(
-    applyWorldCylinderUVs(new THREE.CylinderGeometry(3.65, 3.95, 1.1, 14), 3.8, 1.1, TILE_METERS.STONE_WALL),
+    applyWorldCylinderUVs(new THREE.CylinderGeometry(3.85, 4.2, 1.35, 16), 4.0, 1.35, TILE_METERS.STONE_WALL),
     adobeMat
   );
-  hutPlinth.position.y = -0.35;
+  hutPlinth.position.y = -0.05;
+  hutPlinth.castShadow = true;
   hutPlinth.receiveShadow = true;
   kenobiGroup.add(hutPlinth);
 
-  const kenobiHut = new THREE.Mesh(new THREE.SphereGeometry(3.6, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), adobeMat);
-  kenobiHut.position.y = 0.12;
+  const kenobiHut = new THREE.Mesh(new THREE.SphereGeometry(3.8, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), adobeMat);
+  kenobiHut.position.y = 0.6;
   kenobiHut.castShadow = true;
+  kenobiHut.receiveShadow = true;
   kenobiGroup.add(kenobiHut);
 
-  const hutDoor = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.7, 1.8), adobeMat);
-  hutDoor.position.set(0, 0.85, 3.2);
+  const hutCornice = new THREE.Mesh(new THREE.TorusGeometry(3.85, 0.14, 6, 20), adobeTrimMat);
+  hutCornice.rotation.x = Math.PI / 2;
+  hutCornice.position.y = 0.62;
+  kenobiGroup.add(hutCornice);
+
+  // Barrel-vaulted adobe entryway + woven cloth doorway curtain
+  const hutDoor = new THREE.Mesh(
+    applyWorldBoxUVs(new THREE.BoxGeometry(1.9, 1.9, 2.0), 1.9, 1.9, 2.0, TILE_METERS.STONE_WALL),
+    adobeMat
+  );
+  hutDoor.position.set(0, 0.9, 3.6);
+  hutDoor.castShadow = true;
   kenobiGroup.add(hutDoor);
 
-  const hutCurtain = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.8), new THREE.MeshLambertMaterial({ color: 0x92400e }));
-  hutCurtain.position.set(0, 1.0, 4.12);
+  const hutArch = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.95, 0.95, 2.0, 10, 1, false, 0, Math.PI),
+    adobeMat
+  );
+  hutArch.rotation.z = Math.PI / 2;
+  hutArch.rotation.y = Math.PI / 2;
+  hutArch.position.set(0, 1.85, 3.6);
+  kenobiGroup.add(hutArch);
+
+  const hutDoorRecess = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.95, 0.16), darkRecessMat);
+  hutDoorRecess.position.set(0, 0.95, 4.54);
+  kenobiGroup.add(hutDoorRecess);
+
+  const hutCurtain = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.75), shadeClothMat);
+  hutCurtain.position.set(0, 1.0, 4.63);
   kenobiGroup.add(hutCurtain);
 
-  const vapWx = KENOBI_HUT_POS.x + (-4.5) * kenCos + 1.2 * kenSin;
-  const vapWz = KENOBI_HUT_POS.z - (-4.5) * kenSin + 1.2 * kenCos;
+  // Rooftop moisture cowl, sensor rod & twin clay amphorae beside porch
+  const hutRoofVent = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.62, 0.9, 8), ironGateMat);
+  hutRoofVent.position.set(-0.95, 4.2, -0.4);
+  kenobiGroup.add(hutRoofVent);
+  const hutMast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 2.1, 6), ironGateMat);
+  hutMast.position.set(1.05, 4.85, -0.6);
+  kenobiGroup.add(hutMast);
+
+  [-1.35, 1.35].forEach((ax) => {
+    const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 0.72, 8), adobeTrimMat);
+    jar.position.set(ax, 0.36, 4.35);
+    kenobiGroup.add(jar);
+  });
+
+  const vapWx = KENOBI_HUT_POS.x + (-4.9) * kenCos + 1.2 * kenSin;
+  const vapWz = KENOBI_HUT_POS.z - (-4.9) * kenSin + 1.2 * kenCos;
   const hutVap = buildVaporator(tex);
-  hutVap.group.position.set(-4.5, getJundlandHeight(vapWx, vapWz) - kenobiY, 1.2);
+  hutVap.group.position.set(-4.9, getJundlandHeight(vapWx, vapWz) - kenobiY, 1.2);
   kenobiGroup.add(hutVap.group);
   vaporatorVanes.push(hutVap.vane);
 
-  const benchWx = KENOBI_HUT_POS.x + 3.8 * kenCos + 2.5 * kenSin;
-  const benchWz = KENOBI_HUT_POS.z - 3.8 * kenSin + 2.5 * kenCos;
-  const stoneBench = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.65, 0.65), palaceStoneMat);
-  stoneBench.position.set(3.8, getJundlandHeight(benchWx, benchWz) - kenobiY + 0.12, 2.5);
+  const benchWx = KENOBI_HUT_POS.x + 4.1 * kenCos + 2.5 * kenSin;
+  const benchWz = KENOBI_HUT_POS.z - 4.1 * kenSin + 2.5 * kenCos;
+  const stoneBench = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.65, 0.68), adobeTrimMat);
+  stoneBench.position.set(4.1, getJundlandHeight(benchWx, benchWz) - kenobiY + 0.12, 2.5);
   kenobiGroup.add(stoneBench);
 
-  const hutLight = new THREE.PointLight(0xf59e0b, 3.5, 8, 1.6);
-  hutLight.position.set(0, 1.8, 1.0);
+  const hutLight = new THREE.PointLight(0xf59e0b, 5.2, 12, 1.5);
+  hutLight.position.set(0, 2.0, 5.2);
   kenobiGroup.add(hutLight);
 
   group.add(kenobiGroup);
@@ -1642,8 +2016,9 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
   for (const [rx, rz, rr, rs] of [[-1.6, -1.5, 0.9, 1], [1.7, -1.2, 0.85, 3], [0.2, -2.5, 1.05, 5]] as [number, number, number, number][]) {
     const wx = CRASHED_POD_POS.x + rx * wCos + rz * wSin;
     const wz = CRASHED_POD_POS.z - rx * wSin + rz * wCos;
+    const bermMinY = sampleMinGroundY(wx, wz, rr * 0.85);
     const bermRock = new THREE.Mesh(createStratifiedRockGeo(rr, 0.55, rs, 1), boulderMat);
-    bermRock.position.set(rx, getJundlandHeight(wx, wz) - wreckY + 0.05, rz);
+    bermRock.position.set(rx, bermMinY - wreckY + 0.02, rz);
     wreckGroup.add(bermRock);
   }
 
@@ -1743,9 +2118,9 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
   pitGroup.add(mawLight);
 
   // Crater-rim marker cairns anchored cleanly onto actual crater ejecta rim
-  const cairnGroundY = getJundlandHeight(CARKOON_PIT_POS.x, CARKOON_PIT_POS.z + 11.4) - pitY;
+  const cairnGroundY = sampleMinGroundY(CARKOON_PIT_POS.x, CARKOON_PIT_POS.z + 11.4, 0.95) - pitY;
   const cairn = new THREE.Mesh(createStratifiedRockGeo(0.95, 1.15, 2, 1), boulderMat);
-  cairn.position.set(0, cairnGroundY + 0.28, 11.4);
+  cairn.position.set(0, cairnGroundY + 0.14, 11.4);
   pitGroup.add(cairn);
 
   group.add(pitGroup);
@@ -1835,6 +2210,14 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
   embers.rotation.x = -Math.PI / 2;
   embers.position.set(0, 0.41, 0);
   tuskenGroup.add(embers);
+
+  // Tusken Gaffi & bone war totem pole beside the camp hearth
+  const totemPole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 4.6, 7), boneMat);
+  totemPole.position.set(-2.4, 2.1, -1.8);
+  tuskenGroup.add(totemPole);
+  const totemBanner = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.4, 0.08), bannerCrimsonMat);
+  totemBanner.position.set(-2.4, 3.2, -1.7);
+  tuskenGroup.add(totemBanner);
 
   const fireLight = new THREE.PointLight(0xf97316, 5.5, 12, 1.8);
   fireLight.position.set(0, 0.85, 0);
@@ -2078,6 +2461,18 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
     overheadBeam.castShadow = true;
     cartelGroup.add(overheadBeam);
 
+    const cartelSign = new THREE.Mesh(
+      new THREE.BoxGeometry(4.2, 0.95, 0.2),
+      new THREE.MeshPhongMaterial({
+        map: tex.aurebeshSignAmber,
+        emissiveMap: tex.aurebeshSignAmber,
+        emissive: 0xf97316,
+        emissiveIntensity: 0.95,
+      })
+    );
+    cartelSign.position.set(0, 6.2, 1.72);
+    cartelGroup.add(cartelSign);
+
     const checkLight = new THREE.PointLight(0xf97316, 6.5, 18, 1.5);
     checkLight.position.set(0, 4.8, 0);
     cartelGroup.add(checkLight);
@@ -2174,10 +2569,10 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
       Math.cos(angle) * rad,
       Math.sin(angle) * rad + JUNDLAND_WORLD_BOUNDS.terrainCenterZ
     );
-    const ry = getJundlandHeight(rx, rz);
     const sc = 0.75 + ((i * 17) % 100) / 65;
-    // Stratified rock bottom sits at -0.32 * sc; embedding center at ry + 0.06 * sc plants base firmly into ground!
-    dummyObj.position.set(rx, ry + sc * 0.06, rz);
+    const ry = Math.min(getJundlandHeight(rx, rz), sampleMinGroundY(rx, rz, sc * 0.95));
+    // Stratified rock bottom sits at -0.31 * sc; embedding center at ry + 0.02 * sc plants base firmly into min slope height!
+    dummyObj.position.set(rx, ry + sc * 0.02, rz);
     const [nx, ny, nz] = getJundlandTerrainNormal(rx, rz, 1.3);
     _nVec.set(nx * 0.75, THREE.MathUtils.lerp(1, ny, 0.75), nz * 0.75).normalize();
     _slopeQuat.setFromUnitVectors(_upAxis, _nVec);
@@ -2218,10 +2613,10 @@ export function buildJundlandWastesGroup(tex: TextureLibrary): {
       oz = Math.sin(a) * r + JUNDLAND_WORLD_BOUNDS.terrainCenterZ;
     }
     const [rx, rz] = keepClearOfRoadsAndPads(ox, oz);
-    const ry = getJundlandHeight(rx, rz);
     const sc = 0.85 + ((i * 19) % 100) / 80;
-    // Plant base -0.65m into slope so canyon talus looks anchored into bedrock
-    dummyObj.position.set(rx, ry - sc * 0.25, rz);
+    const ry = sampleMinGroundY(rx, rz, sc * 2.4);
+    // Plant base well below lowest slope edge so canyon talus looks anchored into bedrock
+    dummyObj.position.set(rx, ry - sc * 0.35, rz);
     dummyObj.rotation.set(0, (i * 1.45) % (Math.PI * 2), 0);
     dummyObj.scale.set(sc * 1.25, sc * 0.95, sc * 1.1);
     dummyObj.updateMatrix();
@@ -2521,7 +2916,7 @@ function buildDomedArenaTower(
 /**
  * Craggy sandstone cliff outcrop jutting violently between seating sections.
  */
-function buildCliffSpire(width: number, height: number, depth: number, tex: TextureLibrary): THREE.Group {
+export function buildCliffSpire(width: number, height: number, depth: number, tex: TextureLibrary): THREE.Group {
   const g = new THREE.Group();
   const cliffMat = new THREE.MeshLambertMaterial({
     map: tex.stoneWallArcade,
@@ -2529,11 +2924,12 @@ function buildCliffSpire(width: number, height: number, depth: number, tex: Text
     vertexColors: true,
   });
 
+  // Lower lobes extend -1.8m+ below y = 0 (-0.604 * sy + ly < 0) so spires never hover above stadium floors
   const lobes: [number, number, number, number, number, number, number, number][] = [
-    [0, height * 0.42, 0, width * 0.5, height * 0.55, depth * 0.5, 0.12, 1],
-    [-width * 0.24, height * 0.28, depth * 0.18, width * 0.36, height * 0.42, depth * 0.4, -0.25, 3],
-    [width * 0.22, height * 0.31, -depth * 0.14, width * 0.38, height * 0.45, depth * 0.38, 0.22, 5],
-    [0, height * 0.76, -depth * 0.08, width * 0.34, height * 0.3, depth * 0.34, -0.18, 7],
+    [0, height * 0.31, 0, width * 0.5, height * 0.66, depth * 0.5, 0.12, 1],
+    [-width * 0.24, height * 0.22, depth * 0.18, width * 0.36, height * 0.5, depth * 0.4, -0.25, 3],
+    [width * 0.22, height * 0.24, -depth * 0.14, width * 0.38, height * 0.52, depth * 0.38, 0.22, 5],
+    [0, height * 0.72, -depth * 0.08, width * 0.34, height * 0.33, depth * 0.34, -0.18, 7],
   ];
   lobes.forEach(([lx, ly, lz, sx, sy, sz, rot, seed]) => {
     const geo = createStratifiedRockGeo(1.0, 1.1, seed, 2);
@@ -2958,12 +3354,12 @@ export function buildMosEspaArenaGroup(tex: TextureLibrary): {
     // NOTE: THREE.MathUtils.smoothstep(x, min, max) requires min < max, so invert via (1 - smoothstep).
     const cityClearX = THREE.MathUtils.smoothstep(Math.abs(vx), 98, 138);
     const cityClearNorth = 1 - THREE.MathUtils.smoothstep(vz, -54, -18);
-    const cityClearSouth = THREE.MathUtils.smoothstep(vz, 138, 195);
+    const cityClearSouth = THREE.MathUtils.smoothstep(vz, 148, 204);
     const southPlazaMask = Math.max(cityClearX, cityClearNorth, cityClearSouth);
     // Track corridor clearance keeps the dirt circuit completely flat & unobstructed
     const trackClearMask = THREE.MathUtils.smoothstep(trackDist, 12.2, 26.5);
     const arenaBowlMask =
-      vx > -104 && vx < 104 && vz > -38 && vz < 145
+      vx > -104 && vx < 104 && vz > -38 && vz < 156
         ? Math.min(southPlazaMask, THREE.MathUtils.smoothstep(Math.hypot(vx * 0.72, vz - 12), 70, 102))
         : southPlazaMask;
     const canyonMask = trackClearMask * arenaBowlMask;
@@ -3036,22 +3432,8 @@ export function buildMosEspaArenaGroup(tex: TextureLibrary): {
   // Dynamic twin-sun day/night sky dome is managed globally by the engine
 
   // --------------------------------------------------------------------------
-  // GROUND-FLOOR MOS ESPA CITY PLAZA (y = 0, z = 57..90) + ARENA FOYER (z = 40.5..57)
+  // GROUND-FLOOR MOS ESPA FULL CITY (y = 0, z = 56..132) + ARENA FOYER (z = 40.5..57)
   // --------------------------------------------------------------------------
-  // Cobblestone Mos Espa City Boulevard paving
-  const cityStreet = new THREE.Mesh(
-    applyWorldBoxUVs(
-      bakeVerticalAO(new THREE.BoxGeometry(48, 0.14, 34), -0.07, 0.07, 0.9, 1.02),
-      48,
-      0.14,
-      34,
-      TILE_METERS.PAVING
-    ),
-    plazaMat
-  );
-  cityStreet.position.set(0, 0.02, 73.5);
-  cityStreet.receiveShadow = true;
-  group.add(cityStreet);
 
   // Arena Foyer Paving leading straight under the South Arena Entrance Arch
   const lobbyFloor = new THREE.Mesh(
@@ -3355,271 +3737,198 @@ export function buildMosEspaArenaGroup(tex: TextureLibrary): {
     });
   });
 
-  // Ground-Floor Podrace Bookie / Betting Terminal Kiosk inside Arena Lobby Left (-4.6, 0, 49.5)
-  const bookieGroup = new THREE.Group();
-  bookieGroup.position.set(-4.6, 0, 49.5);
-  bookieGroup.rotation.y = 0.28;
-  lobbyInteriorGroup.add(bookieGroup);
+  // Clean Procedural Signboard Helper for Arena Lobby Kiosks (right-side-up, high-contrast PS2 neon)
+  const makeLobbyKioskSignTex = (
+    title: string,
+    subtitle: string,
+    accentHex: string,
+    bgHex: string
+  ): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = bgHex;
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 6;
+    ctx.strokeRect(8, 8, 240, 112);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(16, 16, 224, 96);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = accentHex;
+    ctx.font = 'bold 34px monospace';
+    ctx.fillText(title, 128, 52);
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(subtitle, 128, 92);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  };
 
-  const boothCounter = new THREE.Mesh(
-    applyWorldBoxUVs(
-      bakeVerticalAO(new THREE.BoxGeometry(3.8, 1.25, 2.0), -0.62, 0.62, 0.58, 1.02),
-      3.8,
-      1.25,
-      2.0,
-      TILE_METERS.STONE_WALL
-    ),
-    sandstoneMat
-  );
-  boothCounter.position.y = 0.62;
-  boothCounter.castShadow = true;
-  bookieGroup.add(boothCounter);
-  addGroundContactShadow(bookieGroup, tex.blobShadow, 2.25, 1.45, 0.54, 0.024);
+  const buildArenaLobbyKiosk = (opts: {
+    x: number;
+    z: number;
+    yaw: number;
+    title: string;
+    subtitle: string;
+    accentCss: string;
+    bgCss: string;
+    accentHex: number;
+    npcVariant: 'noble_teal' | 'lady_teal';
+  }) => {
+    const kiosk = new THREE.Group();
+    kiosk.position.set(opts.x, 0, opts.z);
+    kiosk.rotation.y = opts.yaw;
+    lobbyInteriorGroup.add(kiosk);
 
-  const oddsBoard = new THREE.Mesh(
-    new THREE.BoxGeometry(3.4, 1.35, 0.2),
-    new THREE.MeshPhongMaterial({
-      map: tex.aurebeshSignCyan,
-      emissiveMap: tex.aurebeshSignCyan,
-      emissive: 0x38bdf8,
-      emissiveIntensity: 1.1,
-    })
-  );
-  oddsBoard.position.set(0, 3.05, -0.45);
-  bookieGroup.add(oddsBoard);
+    // Front Service Counter (z = +0.58, height = 1.04) leaving clear standing alcove behind it for the NPC!
+    const counterBody = new THREE.Mesh(
+      applyWorldBoxUVs(
+        bakeVerticalAO(new THREE.BoxGeometry(3.2, 1.0, 0.84), -0.5, 0.5, 0.58, 1.02),
+        3.2,
+        1.0,
+        0.84,
+        TILE_METERS.STONE_WALL
+      ),
+      sandstoneMat
+    );
+    counterBody.position.set(0, 0.5, 0.58);
+    counterBody.castShadow = true;
+    counterBody.receiveShadow = true;
+    kiosk.add(counterBody);
 
-  const bookieCanopy = buildStreetCanopy(4.4, 3.0, tex, 0xb45309);
-  bookieCanopy.position.set(0, 3.9, 0);
-  bookieGroup.add(bookieCanopy);
+    const counterTop = new THREE.Mesh(
+      applyWorldBoxUVs(new THREE.BoxGeometry(3.45, 0.12, 1.02), 3.45, 0.12, 1.02, TILE_METERS.METAL),
+      metalMat
+    );
+    counterTop.position.set(0, 1.04, 0.58);
+    counterTop.castShadow = true;
+    kiosk.add(counterTop);
 
-  const bookieNpc = buildCitizenNPC(tex, 'noble_teal');
-  bookieNpc.group.position.set(0, 0, -0.05);
-  bookieGroup.add(bookieNpc.group);
-  circles.push({ x: -4.6, z: 49.5, r: 2.15 });
+    // Glowing Recessed Counter Edge Trim & Interactive Holo-Terminal Display
+    const trimMat = new THREE.MeshBasicMaterial({ color: opts.accentHex });
+    const frontTrim = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.06, 0.06), trimMat);
+    frontTrim.position.set(0, 0.9, 1.01);
+    kiosk.add(frontTrim);
 
-  // Single Ground-Floor Arena Seat Ticket Vendor Booth inside Arena Lobby Right (+4.6, 0, 49.5)
-  const ticketGroup = new THREE.Group();
-  ticketGroup.position.set(4.6, 0, 49.5);
-  ticketGroup.rotation.y = -0.28;
-  lobbyInteriorGroup.add(ticketGroup);
+    const termBase = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.18, 0.42), metalMat);
+    termBase.position.set(0.95, 1.19, 0.62);
+    kiosk.add(termBase);
+    const termScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.56, 0.34),
+      new THREE.MeshBasicMaterial({ color: opts.accentHex, side: THREE.DoubleSide })
+    );
+    termScreen.position.set(0.95, 1.44, 0.68);
+    termScreen.rotation.x = -0.35;
+    kiosk.add(termScreen);
 
-  const ticketCounter = new THREE.Mesh(
-    applyWorldBoxUVs(
-      bakeVerticalAO(new THREE.BoxGeometry(3.8, 1.25, 2.0), -0.62, 0.62, 0.58, 1.02),
-      3.8,
-      1.25,
-      2.0,
-      TILE_METERS.STONE_WALL
-    ),
-    sandstoneMat
-  );
-  ticketCounter.position.y = 0.62;
-  ticketCounter.castShadow = true;
-  ticketGroup.add(ticketCounter);
-  addGroundContactShadow(ticketGroup, tex.blobShadow, 2.25, 1.45, 0.54, 0.024);
+    // Rear Sandstone Backdrop Alcove Wall (z = -0.95) & Side Counter Returns
+    const backWall = new THREE.Mesh(
+      applyWorldBoxUVs(
+        bakeVerticalAO(new THREE.BoxGeometry(3.4, 3.2, 0.28), -1.6, 1.6, 0.56, 1.04),
+        3.4,
+        3.2,
+        0.28,
+        TILE_METERS.STONE_WALL
+      ),
+      sandstoneMat
+    );
+    backWall.position.set(0, 1.6, -0.96);
+    backWall.receiveShadow = true;
+    kiosk.add(backWall);
 
-  const ticketSign = new THREE.Mesh(
-    new THREE.BoxGeometry(3.4, 1.35, 0.2),
-    new THREE.MeshPhongMaterial({
-      map: tex.aurebeshSignAmber,
-      emissiveMap: tex.aurebeshSignAmber,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 1.15,
-    })
-  );
-  ticketSign.position.set(0, 3.05, -0.45);
-  ticketGroup.add(ticketSign);
+    for (const sx of [-1.56, 1.56]) {
+      const sideLow = new THREE.Mesh(
+        applyWorldBoxUVs(new THREE.BoxGeometry(0.28, 1.04, 1.42), 0.28, 1.04, 1.42, TILE_METERS.STONE_WALL),
+        sandstoneMat
+      );
+      sideLow.position.set(sx, 0.52, -0.22);
+      kiosk.add(sideLow);
 
-  const ticketCanopy = buildStreetCanopy(4.4, 3.0, tex, 0xd97706);
-  ticketCanopy.position.set(0, 3.9, 0);
-  ticketGroup.add(ticketCanopy);
+      const frontPillar = new THREE.Mesh(
+        applyWorldBoxUVs(
+          bakeVerticalAO(new THREE.BoxGeometry(0.28, 3.2, 0.28), -1.6, 1.6, 0.6, 1.03),
+          0.28,
+          3.2,
+          0.28,
+          TILE_METERS.STONE_WALL
+        ),
+        sandstoneMat
+      );
+      frontPillar.position.set(sx, 1.6, 0.88);
+      frontPillar.castShadow = true;
+      kiosk.add(frontPillar);
+    }
 
-  const ticketNpc = buildCitizenNPC(tex, 'lady_teal');
-  ticketNpc.group.position.set(0, 0, -0.05);
-  ticketGroup.add(ticketNpc.group);
-  circles.push({ x: 4.6, z: 49.5, r: 2.15 });
+    // Solid Overhead Kiosk Canopy Valance + Front-Facing Illuminated Signboard
+    const roofSlab = new THREE.Mesh(
+      applyWorldBoxUVs(new THREE.BoxGeometry(3.68, 0.42, 2.28), 3.68, 0.42, 2.28, TILE_METERS.STONE_WALL),
+      sandstoneMat
+    );
+    roofSlab.position.set(0, 3.32, -0.02);
+    roofSlab.castShadow = true;
+    kiosk.add(roofSlab);
 
-  // Underground Droid Fighting Pit Entrance Kiosk inside Arena Lobby Center (0, 0, 52.5)
-  const droidPitGroup = new THREE.Group();
-  droidPitGroup.position.set(0, 0, 52.5);
-  droidPitGroup.rotation.y = 0;
-  lobbyInteriorGroup.add(droidPitGroup);
+    const signTex = makeLobbyKioskSignTex(opts.title, opts.subtitle, opts.accentCss, opts.bgCss);
+    const signFrame = new THREE.Mesh(new THREE.BoxGeometry(3.18, 1.18, 0.16), metalMat);
+    signFrame.position.set(0, 3.38, 1.14);
+    kiosk.add(signFrame);
+    const signFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.04, 1.04),
+      new THREE.MeshBasicMaterial({ map: signTex })
+    );
+    signFace.position.set(0, 3.38, 1.23);
+    kiosk.add(signFace);
 
-  const pitCounter = new THREE.Mesh(
-    applyWorldBoxUVs(
-      bakeVerticalAO(new THREE.BoxGeometry(4.2, 1.25, 2.0), -0.62, 0.62, 0.58, 1.02),
-      4.2,
-      1.25,
-      2.0,
-      TILE_METERS.STONE_WALL
-    ),
-    sandstoneMat
-  );
-  pitCounter.position.y = 0.62;
-  pitCounter.castShadow = true;
-  droidPitGroup.add(pitCounter);
-  addGroundContactShadow(droidPitGroup, tex.blobShadow, 2.4, 1.45, 0.54, 0.024);
+    // Vendor NPC standing cleanly behind the front counter (z = -0.32, facing +Z toward players!)
+    const npc = buildCitizenNPC(tex, opts.npcVariant);
+    npc.group.position.set(-0.22, 0, -0.32);
+    npc.group.rotation.y = 0;
+    kiosk.add(npc.group);
 
-  const pitSign = new THREE.Mesh(
-    new THREE.BoxGeometry(3.8, 1.35, 0.2),
-    new THREE.MeshPhongMaterial({
-      map: tex.aurebeshSignCyan,
-      emissiveMap: tex.aurebeshSignCyan,
-      emissive: 0x38bdf8,
-      emissiveIntensity: 1.3,
-    })
-  );
-  pitSign.position.set(0, 3.05, -0.45);
-  droidPitGroup.add(pitSign);
+    addGroundContactShadow(kiosk, tex.blobShadow, 2.0, 1.45, 0.54, 0.024);
+    circles.push({ x: opts.x, z: opts.z, r: 1.75 });
+  };
 
-  const pitCanopy = buildStreetCanopy(4.8, 3.0, tex, 0x1e3a8a);
-  pitCanopy.position.set(0, 3.9, 0);
-  droidPitGroup.add(pitCanopy);
-
-  const pitNpc = buildCitizenNPC(tex, 'merchant_sand');
-  pitNpc.group.position.set(0, 0, -0.05);
-  droidPitGroup.add(pitNpc.group);
-  circles.push({ x: 0, z: 52.5, r: 2.25 });
-
-  // Ground-Floor Mos Espa City District Buildings flanking the Plaza Boulevard (clean open center sightline!)
-  [
-    { x: -20.0, z: 66.5, w: 12, h: 6.8, d: 11, yaw: 0, domes: 2, banners: true },
-    { x: -19.5, z: 81.5, w: 11, h: 5.5, d: 10, yaw: 0, domes: 1, banners: false },
-    { x: 20.0, z: 66.5, w: 12, h: 7.2, d: 11, yaw: Math.PI, domes: 2, banners: true },
-    { x: 19.5, z: 81.5, w: 11, h: 5.6, d: 10, yaw: Math.PI, domes: 1, banners: false },
-  ].forEach((b) => {
-    const bldg = buildArcadeBuilding(b.w, b.h, b.d, tex, {
-      domeCount: b.domes,
-      hasBanners: b.banners,
-    });
-    bldg.position.set(b.x, 0, b.z);
-    bldg.rotation.y = b.yaw;
-    group.add(bldg);
-    boxes.push({
-      minX: b.x - b.w * 0.52,
-      maxX: b.x + b.w * 0.52,
-      minZ: b.z - b.d * 0.52,
-      maxZ: b.z + b.d * 0.52,
-    });
+  // Single Ground-Floor Podrace Betting Stand inside Arena Lobby Left (-4.6, 0, 49.5)
+  buildArenaLobbyKiosk({
+    x: -4.6,
+    z: 49.5,
+    yaw: 0.24,
+    title: 'PODRACE BETS',
+    subtitle: 'ODDS & WAGERING TERMINAL',
+    accentCss: '#38bdf8',
+    bgCss: '#0c1926',
+    accentHex: 0x38bdf8,
+    npcVariant: 'noble_teal',
   });
 
-  // City Plaza Market Vendor Stalls + Overhead Desert Tarps + Palms + Street Lamps (y = 0)
-  [
-    { x: -10.8, z: 66.5, yaw: Math.PI * 0.48, col: 0xb24f20 },
-    { x: -10.8, z: 79.0, yaw: Math.PI * 0.48, col: 0x3b635c },
-    { x: 10.8, z: 64.0, yaw: -Math.PI * 0.48, col: 0xe07b34 },
-  ].forEach((st) => {
-    const stall = buildMarketStall(tex, st.col);
-    stall.position.set(st.x, 0, st.z);
-    stall.rotation.y = st.yaw;
-    group.add(stall);
-    circles.push({ x: st.x, z: st.z, r: 1.55 });
+  // Single Ground-Floor Arena Box Office Ticket Booth inside Arena Lobby Right (+4.6, 0, 49.5)
+  buildArenaLobbyKiosk({
+    x: 4.6,
+    z: 49.5,
+    yaw: -0.24,
+    title: 'ARENA TICKETS',
+    subtitle: 'GRANDSTAND BOX OFFICE',
+    accentCss: '#fbbf24',
+    bgCss: '#231509',
+    accentHex: 0xfbbf24,
+    npcVariant: 'lady_teal',
   });
 
-  const leftAlleyCanopy = buildStreetCanopy(5.0, 9.0, tex, 0xe07b34);
-  leftAlleyCanopy.position.set(-11.2, 4.4, 72.5);
-  group.add(leftAlleyCanopy);
-
-  for (const [px, pz, sc] of [
-    [-11.8, 60.5, 0.92],
-    [11.8, 59.5, 0.95],
-    [-11.5, 85.0, 0.88],
-  ] as [number, number, number][]) {
-    const palm = buildFoliageTree(sc, tex);
-    palm.position.set(px, 0, pz);
-    group.add(palm);
-    circles.push({ x: px, z: pz, r: 0.7 });
-  }
-
-  [
-    [-8.5, 0, 59.5],
-    [8.5, 0, 59.5],
-    [-8.5, 0, 72.5],
-    [8.5, 0, 70.0],
-    [-7.5, 0, 86.0],
-    [7.5, 0, 86.0],
-    [-3.2, 0, 44.0],
-    [3.2, 0, 44.0],
-  ].forEach(([lx, ly, lz]) => {
-    const lamp = buildOrnateStreetlamp(tex);
-    lamp.position.set(lx, ly, lz);
-    if (lz < 56) lobbyInteriorGroup.add(lamp);
-    else group.add(lamp);
-    circles.push({ x: lx, z: lz, r: 0.45 });
-  });
-
-  // Mos Espa City Ground-Floor Speeder Taxi Stand at (10.5, 0, 75.5)
-  const arenaTaxi = buildTaxiStand(tex, { withArchway: false, beaconHex: 0x38bdf8 });
-  arenaTaxi.position.set(10.5, 0, 75.5);
-  arenaTaxi.rotation.y = -Math.PI * 0.65;
-  group.add(arenaTaxi);
-  circles.push({ x: 10.5, z: 75.5, r: 2.7 });
-
-  // Jundland Wastes Canyon Return Gate at South End of Mos Espa Plaza (0, 0, 89.5)
-  const wastesGate = buildMosEisleyGateArch(tex, { omitWalls: true });
-  wastesGate.position.set(0, 0, 89.5);
-  group.add(wastesGate);
-  boxes.push({ minX: -26.0, maxX: -3.9, minZ: 88.4, maxZ: 90.8 });
-  boxes.push({ minX: 3.9, maxX: 26.0, minZ: 88.4, maxZ: 90.8 });
-
-  const southBorderLeft = new THREE.Mesh(
-    applyWorldBoxUVs(
-      bakeVerticalAO(new THREE.BoxGeometry(20.0, 3.6, 1.4), -1.8, 1.8, 0.6, 1.03),
-      20.0,
-      3.6,
-      1.4,
-      TILE_METERS.STONE_WALL
-    ),
-    sandstoneMat
-  );
-  southBorderLeft.position.set(-14.2, 1.8, 89.5);
-  group.add(southBorderLeft);
-  const southBorderRight = new THREE.Mesh(
-    applyWorldBoxUVs(
-      bakeVerticalAO(new THREE.BoxGeometry(20.0, 3.6, 1.4), -1.8, 1.8, 0.6, 1.03),
-      20.0,
-      3.6,
-      1.4,
-      TILE_METERS.STONE_WALL
-    ),
-    sandstoneMat
-  );
-  southBorderRight.position.set(14.2, 1.8, 89.5);
-  group.add(southBorderRight);
-
-  const gateBanner = new THREE.Mesh(
-    new THREE.BoxGeometry(3.2, 0.9, 0.2),
-    new THREE.MeshPhongMaterial({
-      map: tex.aurebeshSignAmber,
-      emissiveMap: tex.aurebeshSignAmber,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 1.05,
-    })
-  );
-  gateBanner.position.set(0, 4.9, 88.3);
-  group.add(gateBanner);
-
-  // Mos Espa City & Arena Lobby Citizens strolling on Ground Floor (y = 0)
-  [
-    { variant: 'lady_teal' as const, x: -5.5, z: 68.0, yaw: 0.2, patrol: 1.4, inLobby: false },
-    { variant: 'lady_olive' as const, x: 4.8, z: 63.5, yaw: -0.4, patrol: 1.1, inLobby: false },
-    { variant: 'merchant_sand' as const, x: -3.5, z: 79.0, yaw: 0.5, patrol: 1.3, inLobby: false },
-    { variant: 'noble_teal' as const, x: 0.0, z: 45.0, yaw: 0.0, patrol: 1.2, inLobby: true },
-  ].forEach((p, idx) => {
-    const c = buildCitizenNPC(tex, p.variant);
-    c.group.position.set(p.x, 0, p.z);
-    c.group.rotation.y = p.yaw;
-    if (p.inLobby) lobbyInteriorGroup.add(c.group);
-    else group.add(c.group);
-    citizens.push({
-      ...c,
-      homeX: p.x,
-      homeZ: p.z,
-      patrolRadius: p.patrol,
-      angle: idx * 1.6,
-      speed: p.patrol > 0 ? 0.5 : 0,
-      hasParasol: p.variant === 'lady_olive',
-    });
+  // Expanded Full-City Mos Espa District (Boulevard, Cross-Streets, Fountain Plaza, Watto's, Cantina, Armory & Rowhouses)
+  populateMosEspaCityDistrict({
+    group,
+    lobbyInteriorGroup,
+    tex,
+    boxes,
+    circles,
+    citizens,
+    buildTaxiStand,
   });
 
   // --------------------------------------------------------------------------
@@ -3803,22 +4112,23 @@ export function buildMosEspaArenaGroup(tex: TextureLibrary): {
   // Helper: Iconic Mushroom Mesa bulbous rock pillar (narrow eroded column + wide overhanging cap)
   const buildMushroomPillar = (height: number, capRadius: number) => {
     const m = new THREE.Group();
+    const stalkH = height * 0.72 + 2.4;
     const stalk = new THREE.Mesh(
       applyWorldCylinderUVs(
         bakeVerticalAO(
-          new THREE.CylinderGeometry(capRadius * 0.36, capRadius * 0.56, height * 0.72, 8),
-          -height * 0.36,
-          height * 0.36,
+          new THREE.CylinderGeometry(capRadius * 0.36, capRadius * 0.58, stalkH, 8),
+          -stalkH * 0.5,
+          stalkH * 0.5,
           0.48,
           0.96
         ),
-        capRadius * 0.46,
-        height * 0.72,
+        capRadius * 0.47,
+        stalkH,
         TILE_METERS.STONE_WALL
       ),
       canyonRockMat
     );
-    stalk.position.y = height * 0.36;
+    stalk.position.y = height * 0.36 - 1.2;
     stalk.castShadow = true;
     stalk.receiveShadow = true;
     m.add(stalk);
@@ -3852,35 +4162,36 @@ export function buildMosEspaArenaGroup(tex: TextureLibrary): {
       canyonCapMat
     );
     crown.scale.set(1.2, 0.42, 1.1);
-    crown.position.y = height * 0.92;
+    crown.position.y = height * 0.90;
     m.add(crown);
     return m;
   };
 
-  // Helper: Multi-tiered Jagged Canyon Mountain Peak with red-ochre strata
+  // Helper: Multi-tiered Jagged Canyon Mountain Peak with red-ochre strata (strict radial & Y overlap)
   const buildMountainPeak = (sx: number, sy: number, sz: number) => {
     const p = new THREE.Group();
     const tiers: [number, number, number, number][] = [
-      [1.0, 0.34, 0.17, 0.78],
-      [0.78, 0.32, 0.46, 0.62],
-      [0.54, 0.28, 0.72, 0.46],
-      [0.32, 0.24, 0.9, 0.28],
+      // [botScale, hFrac, yFrac, topScale] — each tier overlaps >= 0.08*sy below & stays narrower than tier below
+      [1.04, 0.40, 0.14, 0.78],
+      [0.70, 0.36, 0.44, 0.54],
+      [0.48, 0.32, 0.70, 0.36],
+      [0.30, 0.26, 0.91, 0.19],
     ];
-    tiers.forEach(([rScale, hFrac, yFrac, topScale], idx) => {
+    tiers.forEach(([botScale, hFrac, yFrac, topScale], idx) => {
       const geo = applyWorldCylinderUVs(
         bakeVerticalAO(
-          new THREE.CylinderGeometry(sx * topScale * 0.78, sx * rScale, sy * hFrac, 7),
+          new THREE.CylinderGeometry(sx * topScale, sx * botScale, sy * hFrac, 7),
           -sy * hFrac * 0.5,
           sy * hFrac * 0.5,
           0.52 + idx * 0.08,
           1.06
         ),
-        sx * rScale * 0.88,
+        sx * botScale * 0.88,
         sy * hFrac,
         TILE_METERS.STONE_WALL
       );
       const tier = new THREE.Mesh(geo, idx % 2 === 0 ? canyonRockMat : canyonCapMat);
-      tier.position.set(idx % 2 === 0 ? 0 : sx * 0.07, sy * yFrac, idx % 2 === 0 ? 0 : -sz * 0.05);
+      tier.position.set(idx % 2 === 0 ? 0 : sx * 0.035, sy * yFrac, idx % 2 === 0 ? 0 : -sz * 0.025);
       tier.scale.set(1, 1, sz / sx);
       tier.rotation.y = idx * 0.65;
       tier.castShadow = false;
@@ -3930,9 +4241,9 @@ export function buildMosEspaArenaGroup(tex: TextureLibrary): {
     group.add(ramp);
   }
 
-  // Helper: ensure canyon rock pillars/spires never clip into Mos Espa promenade, grandstands, or south outer plaza
+  // Helper: ensure canyon rock pillars/spires never clip into Mos Espa full city, grandstands, or south wall/gate
   const isInsidePromenadeKeepout = (px: number, pz: number, radiusPad: number) =>
-    Math.abs(px) < 86 + radiusPad && pz > -24 - radiusPad && pz < 130 + radiusPad;
+    Math.abs(px) < 88 + radiusPad && pz > -24 - radiusPad && pz < 142 + radiusPad;
 
   // 3. Mushroom Mesa rock pillars flanking Turn 1 / Mushroom Mesa sector (t ≈ 0.08..0.16)
   [

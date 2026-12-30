@@ -6,6 +6,9 @@ export type LightingZoneId =
   | 'spaceport'
   | 'jundland'
   | 'mos_espa'
+  | 'wattos_shop'
+  | 'mos_espa_cantina'
+  | 'mos_espa_armory'
   | 'casino'
   | 'jabbas_palace'
   | 'player_house';
@@ -260,6 +263,22 @@ export function createXbox360LightingRig(
         fillLight.intensity = 0.42;
         keySun.color.setHex(0xffe0ad);
         keySun.intensity = 0.92;
+      } else if (zoneId === 'wattos_shop') {
+        hemiLight.color.setHex(0xffe0b0);
+        hemiLight.groundColor.setHex(0x52341c);
+        hemiLight.intensity = 0.98;
+        fillLight.color.setHex(0x5f9eb8);
+        fillLight.intensity = 0.42;
+        keySun.color.setHex(0xffc97a);
+        keySun.intensity = 0.94;
+      } else if (zoneId === 'mos_espa_armory') {
+        hemiLight.color.setHex(0xdde8f2);
+        hemiLight.groundColor.setHex(0x2d2a28);
+        hemiLight.intensity = 0.96;
+        fillLight.color.setHex(0x5b82a6);
+        fillLight.intensity = 0.44;
+        keySun.color.setHex(0xffd2a0);
+        keySun.intensity = 0.92;
       } else {
         hemiLight.color.setHex(0xf2d0aa);
         hemiLight.groundColor.setHex(0x6e3a1e);
@@ -308,6 +327,42 @@ export function createXbox360LightingRig(
       rimLight.color.setHex(0xffd7a0);
       rimLight.intensity = 0.08;
       r.toneMappingExposure = 1.02;
+    } else if (zoneId === 'wattos_shop') {
+      // Watto's Junkshop: warm workshop sodium glow + cool holo-engine rim
+      hemiLight.color.setHex(0xf7d6a3);
+      hemiLight.groundColor.setHex(0x4a2f1a);
+      hemiLight.intensity = 0.92;
+      fillLight.color.setHex(0x4f93b5);
+      fillLight.intensity = 0.42;
+      keySun.color.setHex(0xffc97e);
+      keySun.intensity = 1.08;
+      rimLight.color.setHex(0x38bdf8);
+      rimLight.intensity = 0.12;
+      r.toneMappingExposure = 1.03;
+    } else if (zoneId === 'mos_espa_armory') {
+      // Krayt Fang Armory: crisp steel-blue rack accents + warm forge spotlight
+      hemiLight.color.setHex(0xd6e6f2);
+      hemiLight.groundColor.setHex(0x2d241c);
+      hemiLight.intensity = 0.9;
+      fillLight.color.setHex(0x4d7ca8);
+      fillLight.intensity = 0.44;
+      keySun.color.setHex(0xffd196);
+      keySun.intensity = 1.05;
+      rimLight.color.setHex(0x93c5fd);
+      rimLight.intensity = 0.11;
+      r.toneMappingExposure = 1.02;
+    } else if (zoneId === 'mos_espa_cantina') {
+      // Dewback's Rest Cantina: amber desert lounge with turquoise spice-lamp fill
+      hemiLight.color.setHex(0xf2ca98);
+      hemiLight.groundColor.setHex(0x3e2418);
+      hemiLight.intensity = 0.88;
+      fillLight.color.setHex(0x3c8a88);
+      fillLight.intensity = 0.38;
+      keySun.color.setHex(0xffc982);
+      keySun.intensity = 1.02;
+      rimLight.color.setHex(0x2dd4bf);
+      rimLight.intensity = 0.1;
+      r.toneMappingExposure = 1.01;
     } else {
       // Chalmun's Cantina: grounded amber lamps over dusty timber & slate recesses
       hemiLight.color.setHex(0xedc496);

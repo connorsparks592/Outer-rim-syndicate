@@ -913,7 +913,9 @@ export function buildMosEisleyDetails(
   const westParapetS = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.72, 0.35), wallMat);
   westParapetS.position.set(-34.25, 4.16, 27.32);
   terraceStatic.add(westParapetS);
-  spaceBoxes.push({ minX: -39.0, maxX: -29.5, minZ: 16.5, maxZ: 27.5 });
+  spaceBoxes.push({ minX: -39.0, maxX: -29.5, minZ: 16.5, maxZ: 27.5, maxY: 3.8 });
+  spaceBoxes.push({ minX: -39.05, maxX: -38.6, minZ: 16.5, maxZ: 27.5, minY: 3.6, maxY: 5.5 });
+  spaceBoxes.push({ minX: -39.0, maxX: -29.5, minZ: 27.1, maxZ: 27.55, minY: 3.6, maxY: 5.5 });
 
   // Stone Skybridge slab linking original West Bazaar deck to West Alley Lookout deck
   const skyBridge = new THREE.Mesh(
@@ -961,6 +963,9 @@ export function buildMosEisleyDetails(
   const eastParapetE = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.75, 11.0), wallMat);
   eastParapetE.position.set(39.82, 4.18, 21.5);
   terraceStatic.add(eastParapetE);
+  spaceBoxes.push({ minX: 32.0, maxX: 40.0, minZ: 16.0, maxZ: 27.0, maxY: 3.8 });
+  spaceBoxes.push({ minX: 35.8, maxX: 40.0, minZ: 26.6, maxZ: 27.05, minY: 3.6, maxY: 5.5 });
+  spaceBoxes.push({ minX: 39.6, maxX: 40.05, minZ: 16.0, maxZ: 27.0, minY: 3.6, maxY: 5.5 });
 
   // South Spice Souk Parapet Deck
   const soukDeck = new THREE.Mesh(
@@ -984,6 +989,7 @@ export function buildMosEisleyDetails(
   soukDeckCap.position.set(-33.5, 4.22, 55.6);
   soukDeckCap.receiveShadow = true;
   terraceStatic.add(soukDeckCap);
+  spaceBoxes.push({ minX: -39.2, maxX: -27.8, minZ: 52.0, maxZ: 59.2, maxY: 4.2 });
 
   // Build exterior walkable stairs for the two new ramps (original West Bazaar stair already exists!)
   buildExteriorStairMesh(STAIR_RAMPS[1], tex).children.forEach((c) => terraceStatic.add(c.clone()));
@@ -1005,6 +1011,7 @@ export function buildMosEisleyDetails(
     dome.position.set(dm.x, dm.y, dm.z);
     dome.castShadow = true;
     terraceStatic.add(dome);
+    spaceCircles.push({ x: dm.x, z: dm.z, r: dm.r * 0.9, minY: dm.y - 0.3, maxY: dm.y + dm.r + 0.6 });
   });
 
   // --------------------------------------------------------------------------

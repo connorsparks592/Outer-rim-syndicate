@@ -32,6 +32,9 @@ export interface AnimatedDroid {
   wpIndex?: number;
   pauseTimer?: number;
   stuckTimer?: number;
+  steerSign?: -1 | 0 | 1;
+  progressAnchorX?: number;
+  progressAnchorZ?: number;
 }
 
 export interface AnimatedAlien {

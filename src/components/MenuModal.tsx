@@ -86,6 +86,18 @@ export interface MenuModalProps {
   onOpenTaxi?: () => void;
   onSignInCloud?: () => void;
   onSignOutCloud?: () => void;
+  freeCamEnabled?: boolean;
+  freeCamY?: number;
+  freeCamSpeed?: 1 | 2 | 4;
+  onToggleFreeCam?: () => void;
+  onNudgeFreeCamY?: (delta: number) => void;
+  onSetFreeCamVerticalHold?: (dir: -1 | 0 | 1) => void;
+  onCycleFreeCamSpeed?: () => void;
+  onResetFreeCam?: () => void;
+  guildTag?: string | null;
+  guildName?: string | null;
+  factionTitle?: string | null;
+  onOpenFactions?: () => void;
 }
 
 export function MenuModal({
@@ -153,6 +165,18 @@ export function MenuModal({
   onOpenTaxi,
   onSignInCloud,
   onSignOutCloud,
+  freeCamEnabled = false,
+  freeCamY = 0,
+  freeCamSpeed = 1,
+  onToggleFreeCam,
+  onNudgeFreeCamY,
+  onSetFreeCamVerticalHold,
+  onCycleFreeCamSpeed,
+  onResetFreeCam,
+  guildTag = null,
+  guildName = null,
+  factionTitle = null,
+  onOpenFactions,
 }: MenuModalProps) {
   const [joinInput, setJoinInput] = useState('');
   const [nameInput, setNameInput] = useState(playerName);
@@ -439,6 +463,27 @@ export function MenuModal({
               )}
             </div>
 
+            {onOpenFactions && (
+              <div className="mb-4 bg-[#1d130d] border border-amber-600/70 p-3 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <div className="text-[11px] uppercase tracking-wider text-amber-300 font-bold">
+                    Outer Rim Factions &amp; Guilds
+                  </div>
+                  <div className="text-[11px] font-hud-mono text-amber-200/80 truncate mt-0.5">
+                    {guildTag ? `[${guildTag}] ${guildName || 'Guild'}` : 'No Guild'} ·{' '}
+                    {factionTitle || 'Outer Rim Spacer'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenFactions}
+                  className="min-h-[34px] px-3 bg-amber-700 hover:bg-amber-600 border border-amber-400/70 text-xs font-bold text-white cursor-pointer shrink-0"
+                >
+                  Open Factions [J]
+                </button>
+              </div>
+            )}
+
             {onQuickTravel && (
               <div className="mb-4 bg-[#1d130d] border border-teal-700/60 p-3">
                 <div className="flex items-center justify-between gap-2 mb-2">
@@ -603,6 +648,97 @@ export function MenuModal({
                     </label>
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* Free Cam Controls (Toggle + Up/Down Arrows) */}
+            {onToggleFreeCam && (
+              <div className="mt-3 border-t border-amber-800/60 pt-3 flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] uppercase tracking-wider text-cyan-300 font-bold">
+                      Free Cam
+                    </div>
+                    <p className="text-[11px] text-amber-100/70">
+                      Detach camera to inspect any ridge, roof, or canyon. Use ▲ / ▼ arrows for up &amp; down.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onToggleFreeCam}
+                    aria-pressed={freeCamEnabled}
+                    className={`px-3 py-1.5 text-xs font-bold border cursor-pointer transition-colors ${
+                      freeCamEnabled
+                        ? 'bg-cyan-700 border-cyan-300 text-white'
+                        : 'bg-[#2a1c13] hover:bg-amber-900/60 border-amber-700/60 text-amber-100'
+                    }`}
+                  >
+                    Free Cam: {freeCamEnabled ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-[#120b07] border border-cyan-800/50 px-2.5 py-2">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      aria-label="Free Cam Up"
+                      onClick={() => {
+                        onNudgeFreeCamY?.(2.0);
+                      }}
+                      onPointerDown={() => {
+                        onSetFreeCamVerticalHold?.(1);
+                      }}
+                      onPointerUp={() => onSetFreeCamVerticalHold?.(0)}
+                      onPointerCancel={() => onSetFreeCamVerticalHold?.(0)}
+                      onPointerLeave={() => onSetFreeCamVerticalHold?.(0)}
+                      className="min-w-[68px] min-h-[34px] px-2.5 py-1 bg-cyan-900/80 hover:bg-cyan-700 active:bg-cyan-600 border border-cyan-400/75 text-xs font-bold text-cyan-50 cursor-pointer flex items-center justify-center gap-1 select-none"
+                    >
+                      <span aria-hidden="true">▲</span>
+                      <span>Up</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Free Cam Down"
+                      onClick={() => {
+                        onNudgeFreeCamY?.(-2.0);
+                      }}
+                      onPointerDown={() => {
+                        onSetFreeCamVerticalHold?.(-1);
+                      }}
+                      onPointerUp={() => onSetFreeCamVerticalHold?.(0)}
+                      onPointerCancel={() => onSetFreeCamVerticalHold?.(0)}
+                      onPointerLeave={() => onSetFreeCamVerticalHold?.(0)}
+                      className="min-w-[68px] min-h-[34px] px-2.5 py-1 bg-cyan-900/80 hover:bg-cyan-700 active:bg-cyan-600 border border-cyan-400/75 text-xs font-bold text-cyan-50 cursor-pointer flex items-center justify-center gap-1 select-none"
+                    >
+                      <span aria-hidden="true">▼</span>
+                      <span>Down</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 text-[11px] font-hud-mono">
+                    <span className="px-2 py-1 bg-[#1b120c] border border-amber-800/60 text-cyan-200">
+                      Y {freeCamY.toFixed(1)}m
+                    </span>
+                    {onCycleFreeCamSpeed && (
+                      <button
+                        type="button"
+                        onClick={onCycleFreeCamSpeed}
+                        className="min-h-[32px] px-2 py-1 bg-[#241710] hover:bg-amber-900/60 border border-amber-700/60 text-amber-100 cursor-pointer"
+                      >
+                        {freeCamSpeed}x Spd
+                      </button>
+                    )}
+                    {onResetFreeCam && (
+                      <button
+                        type="button"
+                        onClick={onResetFreeCam}
+                        className="min-h-[32px] px-2 py-1 bg-[#241710] hover:bg-amber-900/60 border border-amber-700/60 text-amber-100 cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
 
@@ -974,6 +1110,9 @@ export function MenuModal({
                             aria-hidden="true"
                           />
                           <span className="font-bold text-amber-100 truncate">
+                            {p.guildTag ? (
+                              <span className="font-hud-mono text-amber-400 mr-1">[{p.guildTag}]</span>
+                            ) : null}
                             {p.name}
                             {isMe ? ' (You)' : ''}
                           </span>

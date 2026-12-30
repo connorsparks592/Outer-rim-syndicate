@@ -123,7 +123,9 @@
         "Firing Rifle",
         "Rifle Start Run",
         "Rifle Walk To Stop",
-        "Rifle Aim To Down"
+        "Rifle Aim To Down",
+        "Patrol Rifle Idle",
+        "Patrol Rifle Walk"
       ]
     },
     {
@@ -146,65 +148,6 @@
       "clipNames": []
     },
     {
-      "id": "model_imperial_msemouse_droid",
-      "name": "Imperial MSE-6 Mouse Droid",
-      "category": "character",
-      "format": "glb",
-      "source": "bundled",
-      "url": "./models/imperial_msemouse_droid.glb",
-      "filename": "imperial_msemouse_droid.glb",
-      "sizeBytes": 1695204,
-      "addedAt": 1798420375717,
-      "triangles": 3102,
-      "dimensions": [
-        0.16,
-        0.32,
-        0.32
-      ],
-      "boneNames": [],
-      "clipNames": []
-    },
-    {
-      "id": "model_rustbucket_desert_gonk_droid",
-      "name": "Rustbucket Desert Gonk Droid",
-      "category": "character",
-      "format": "glb",
-      "source": "bundled",
-      "url": "./models/rustbucket_desert_gonk_droid.glb",
-      "filename": "rustbucket_desert_gonk_droid.glb",
-      "sizeBytes": 4644584,
-      "addedAt": 1798420375731,
-      "triangles": 11348,
-      "dimensions": [
-        0.7,
-        2,
-        0.93
-      ],
-      "boneNames": [],
-      "clipNames": []
-    },
-    {
-      "id": "model_star_wars_bantha_walk",
-      "name": "Tatooine Bantha",
-      "category": "character",
-      "format": "glb",
-      "source": "bundled",
-      "url": "./models/star_wars_bantha_walk.glb",
-      "filename": "star_wars_bantha_walk.glb",
-      "sizeBytes": 14708732,
-      "addedAt": 1798421167989,
-      "triangles": 71776,
-      "dimensions": [
-        0.85,
-        1.32,
-        2.7
-      ],
-      "boneNames": [],
-      "clipNames": [
-        "Bantha_Walk"
-      ]
-    },
-    {
       "id": "model_r2d2_astromech",
       "name": "R2-D2 (Astromech)",
       "category": "character",
@@ -223,27 +166,6 @@
       "boneNames": [],
       "clipNames": [
         "Rove around"
-      ]
-    },
-    {
-      "id": "model_sullustan_star_wars_pnj",
-      "name": "Sullustan Spacer NPC",
-      "category": "character",
-      "format": "glb",
-      "source": "bundled",
-      "url": "./models/sullustan_star_wars_pnj.glb",
-      "filename": "sullustan_star_wars_pnj.glb",
-      "sizeBytes": 19973736,
-      "addedAt": 1798421963379,
-      "triangles": 44922,
-      "dimensions": [
-        1.01,
-        1.64,
-        0.53
-      ],
-      "boneNames": [],
-      "clipNames": [
-        "Sullustran_Walk"
       ]
     },
     {
@@ -268,23 +190,46 @@
       ]
     },
     {
-      "id": "model_star_wars_battlefront_3_x2",
-      "name": "Battlefront 3 X2 (Player)",
-      "category": "character",
-      "format": "glb",
+      "id": "model_rifle_idle_3",
+      "name": "rifle idle 3",
+      "category": "animation",
+      "format": "fbx",
       "source": "bundled",
-      "url": "./models/star_wars_battlefront_3_x2.glb",
-      "filename": "star_wars_battlefront_3_x2.glb",
-      "sizeBytes": 6270424,
-      "addedAt": 1798425827200,
-      "triangles": 5148,
+      "url": "./models/rifle_idle_3.fbx",
+      "filename": "rifle_idle_3.fbx",
+      "sizeBytes": 2347968,
+      "addedAt": 1798593692281,
+      "triangles": 0,
       "dimensions": [
-        4.48,
-        7.36,
-        2.11
+        1,
+        1,
+        1
       ],
       "boneNames": [],
-      "clipNames": []
+      "clipNames": [
+        "mixamo.com"
+      ]
+    },
+    {
+      "id": "model_rifle_walk_1",
+      "name": "rifle walk 1",
+      "category": "animation",
+      "format": "fbx",
+      "source": "bundled",
+      "url": "./models/rifle_walk_1.fbx",
+      "filename": "rifle_walk_1.fbx",
+      "sizeBytes": 2072016,
+      "addedAt": 1798593690731,
+      "triangles": 0,
+      "dimensions": [
+        1,
+        1,
+        1
+      ],
+      "boneNames": [],
+      "clipNames": [
+        "mixamo.com"
+      ]
     }
   ],
   "slots": {
@@ -294,9 +239,10 @@
       "yOffset": 0,
       "yawOffsetDeg": 0,
       "clipMap": {
-        "idle": "Pack Idle",
+        "idle": "Patrol Rifle Idle",
+        "idle_3": "Patrol Rifle Idle",
         "aim": "Pack Idle Aiming",
-        "walk": "Pack Walk Forward",
+        "walk": "Patrol Rifle Walk",
         "walk_left": "Pack Walk Left",
         "walk_right": "Pack Walk Right",
         "walk_back": "Pack Run Backward",
@@ -367,9 +313,7 @@
       "yOffset": 0,
       "yawOffsetDeg": 0,
       "clipMap": {
-        "idle": "Take 001",
-        "walk": "ext:model_sullustan_star_wars_pnj::Sullustran_Walk",
-        "run": "ext:model_sullustan_star_wars_pnj::Sullustran_Walk"
+        "idle": "Take 001"
       }
     },
     "npc_guard": {
@@ -378,9 +322,10 @@
       "yOffset": 0,
       "yawOffsetDeg": 0,
       "clipMap": {
-        "idle": "Pack Idle",
+        "idle": "Patrol Rifle Idle",
+        "idle_3": "Patrol Rifle Idle",
         "aim": "Pack Idle Aiming",
-        "walk": "Pack Walk Forward",
+        "walk": "Patrol Rifle Walk",
         "walk_left": "Pack Walk Left",
         "walk_right": "Pack Walk Right",
         "walk_back": "Pack Run Backward",

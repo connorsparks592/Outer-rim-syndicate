@@ -269,16 +269,21 @@ export function createSculptedArchGeo(
     const hw = spanWidth * 0.5;
     const outer = new THREE.Shape();
     const legFlare = hw + thickness * 1.45;
-    outer.moveTo(-legFlare, 0);
+    const pierDepth = -1.8;
+    outer.moveTo(-legFlare, pierDepth);
+    outer.lineTo(-legFlare, 0);
     outer.bezierCurveTo(-legFlare * 0.96, height * 0.68, -hw * 0.72, height * 1.08, 0, height * 1.06);
     outer.bezierCurveTo(hw * 0.72, height * 1.08, legFlare * 0.96, height * 0.68, legFlare, 0);
+    outer.lineTo(legFlare, pierDepth);
 
     // Cut curved underside arch opening
     const innerR = Math.max(2.0, hw - thickness * 0.35);
     const innerH = height - thickness * 0.92;
+    outer.lineTo(innerR, pierDepth);
     outer.lineTo(innerR, 0);
     outer.bezierCurveTo(innerR * 0.98, innerH * 0.62, innerR * 0.55, innerH * 1.02, 0, innerH);
     outer.bezierCurveTo(-innerR * 0.55, innerH * 1.02, -innerR * 0.98, innerH * 0.62, -innerR, 0);
+    outer.lineTo(-innerR, pierDepth);
     outer.closePath();
 
     const geo = new THREE.ExtrudeGeometry(outer, {
@@ -305,7 +310,7 @@ export function createSculptedArchGeo(
     pos.needsUpdate = true;
     geo.computeVertexNormals();
     applyTriplanarWorldUVs(geo, TILE_METERS.STONE_WALL * 1.6);
-    bakeVerticalAO(geo, 0, height * 1.1, 0.48, 1.08);
+    bakeVerticalAO(geo, -1.0, height * 1.1, 0.48, 1.08);
     return geo;
   });
 }

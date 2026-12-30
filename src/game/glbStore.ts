@@ -265,6 +265,8 @@ export const DEFAULT_BUNDLED_MANIFEST: PermanentModelsPayload = {
         'Rifle Start Run',
         'Rifle Walk To Stop',
         'Rifle Aim To Down',
+        'Patrol Rifle Idle',
+        'Patrol Rifle Walk',
       ],
     },
     {
@@ -530,9 +532,10 @@ export const DEFAULT_BUNDLED_MANIFEST: PermanentModelsPayload = {
       yOffset: 0,
       yawOffsetDeg: 0,
       clipMap: {
-        idle: 'Pack Idle',
+        idle: 'Patrol Rifle Idle',
+        idle_3: 'Patrol Rifle Idle',
         aim: 'Pack Idle Aiming',
-        walk: 'Pack Walk Forward',
+        walk: 'Patrol Rifle Walk',
         walk_left: 'Pack Walk Left',
         walk_right: 'Pack Walk Right',
         walk_back: 'Pack Run Backward',
@@ -604,8 +607,6 @@ export const DEFAULT_BUNDLED_MANIFEST: PermanentModelsPayload = {
       yawOffsetDeg: 0,
       clipMap: {
         idle: 'Take 001',
-        walk: 'ext:model_sullustan_star_wars_pnj::Sullustran_Walk',
-        run: 'ext:model_sullustan_star_wars_pnj::Sullustran_Walk',
       },
     },
     npc_guard: {
@@ -614,9 +615,10 @@ export const DEFAULT_BUNDLED_MANIFEST: PermanentModelsPayload = {
       yOffset: 0,
       yawOffsetDeg: 0,
       clipMap: {
-        idle: 'Pack Idle',
+        idle: 'Patrol Rifle Idle',
+        idle_3: 'Patrol Rifle Idle',
         aim: 'Pack Idle Aiming',
-        walk: 'Pack Walk Forward',
+        walk: 'Patrol Rifle Walk',
         walk_left: 'Pack Walk Left',
         walk_right: 'Pack Walk Right',
         walk_back: 'Pack Run Backward',
@@ -699,6 +701,19 @@ function normalizeLoadedSlots(
     rawSlots && typeof rawSlots === 'object'
       ? { ...rawSlots }
       : { ...DEFAULT_BUNDLED_MANIFEST.slots };
+  const upgradeBakedPatrolRefs = (cm: Partial<Record<GlbClipRole, string>>) => {
+    const out = { ...cm };
+    if (!out.idle || out.idle.startsWith('ext:model_rifle_idle_3')) {
+      out.idle = 'Patrol Rifle Idle';
+    }
+    if (out.idle_3 && out.idle_3.startsWith('ext:model_rifle_idle_3')) {
+      out.idle_3 = 'Patrol Rifle Idle';
+    }
+    if (!out.walk || out.walk.startsWith('ext:model_rifle_walk_1')) {
+      out.walk = 'Patrol Rifle Walk';
+    }
+    return out;
+  };
   const defaultPlayer = DEFAULT_BUNDLED_MANIFEST.slots.player;
   if (defaultPlayer) {
     if (!slots.player) {
@@ -706,10 +721,24 @@ function normalizeLoadedSlots(
     } else if (slots.player.assetId === defaultPlayer.assetId) {
       slots.player = {
         ...slots.player,
-        clipMap: {
+        clipMap: upgradeBakedPatrolRefs({
           ...defaultPlayer.clipMap,
           ...(slots.player.clipMap || {}),
-        },
+        }),
+      };
+    }
+  }
+  const defaultGuard = DEFAULT_BUNDLED_MANIFEST.slots.npc_guard;
+  if (defaultGuard) {
+    if (!slots.npc_guard) {
+      slots.npc_guard = { ...defaultGuard, clipMap: { ...defaultGuard.clipMap } };
+    } else if (slots.npc_guard.assetId === defaultGuard.assetId) {
+      slots.npc_guard = {
+        ...slots.npc_guard,
+        clipMap: upgradeBakedPatrolRefs({
+          ...defaultGuard.clipMap,
+          ...(slots.npc_guard.clipMap || {}),
+        }),
       };
     }
   }

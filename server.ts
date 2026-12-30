@@ -744,15 +744,51 @@ async function startServer() {
         a.id === 'model_ue4_storm_trooper_rigged__game_ready' ||
         /storm.?trooper/i.test(a.filename || '')
     );
-    if (trooperAsset && !nextSlots.npc_guard) {
-      nextSlots.npc_guard = {
-        assetId: trooperAsset.id,
-        scale: 1,
-        yOffset: 0,
-        yawOffsetDeg: 0,
-        clipMap: { ...DEFAULT_STORMTROOPER_CLIP_MAP },
+    if (trooperAsset) {
+      const neededClips = ['Patrol Rifle Idle', 'Patrol Rifle Walk'];
+      for (const cn of neededClips) {
+        if (!trooperAsset.clipNames.includes(cn)) {
+          trooperAsset.clipNames.push(cn);
+          dirty = true;
+        }
+      }
+      const migrateTrooperSlot = (slotKey: 'player' | 'npc_guard') => {
+        if (!nextSlots[slotKey]) {
+          if (slotKey === 'npc_guard') {
+            nextSlots[slotKey] = {
+              assetId: trooperAsset.id,
+              scale: 1,
+              yOffset: 0,
+              yawOffsetDeg: 0,
+              clipMap: { ...DEFAULT_STORMTROOPER_PATROL_CLIP_MAP },
+            };
+            dirty = true;
+          }
+          return;
+        }
+        const slotObj = nextSlots[slotKey] as { assetId?: string; clipMap?: Record<string, string> };
+        if (slotObj.assetId !== trooperAsset.id) return;
+        const cm = { ...DEFAULT_STORMTROOPER_PATROL_CLIP_MAP, ...(slotObj.clipMap || {}) };
+        let changed = false;
+        if (!cm.idle || cm.idle.startsWith('ext:model_rifle_idle_3')) {
+          cm.idle = 'Patrol Rifle Idle';
+          changed = true;
+        }
+        if (cm.idle_3 && cm.idle_3.startsWith('ext:model_rifle_idle_3')) {
+          cm.idle_3 = 'Patrol Rifle Idle';
+          changed = true;
+        }
+        if (!cm.walk || cm.walk.startsWith('ext:model_rifle_walk_1')) {
+          cm.walk = 'Patrol Rifle Walk';
+          changed = true;
+        }
+        if (changed) {
+          slotObj.clipMap = cm;
+          dirty = true;
+        }
       };
-      dirty = true;
+      migrateTrooperSlot('player');
+      migrateTrooperSlot('npc_guard');
     }
     const jynAsset = cleanAssets.find(
       (a) => a.id === 'model_jyn_erso' || /jyn[\s_-]*erso/i.test(a.filename || '')
@@ -766,14 +802,17 @@ async function startServer() {
           yawOffsetDeg: 0,
           clipMap: {
             idle: 'Take 001',
-            walk: 'ext:model_sullustan_star_wars_pnj::Sullustran_Walk',
-            run: 'ext:model_sullustan_star_wars_pnj::Sullustran_Walk',
           },
         };
         dirty = true;
       }
-      // Auto-bind any dropped female/character .fbx locomotion animations onto Jyn Erso
-      const fbxAnims = cleanAssets.filter((a) => a.format === 'fbx' && a.category === 'animation');
+      // Auto-bind only unarmed female/civilian .fbx locomotion animations onto Jyn Erso (never trooper rifle packs)
+      const fbxAnims = cleanAssets.filter(
+        (a) =>
+          a.format === 'fbx' &&
+          a.category === 'animation' &&
+          !/rifle|patrol|trooper|guard|firing|aim/i.test(`${a.name} ${a.filename}`)
+      );
       const femaleSlot = nextSlots.npc_female as { assetId?: string; clipMap?: Record<string, string> };
       if (fbxAnims.length > 0 && femaleSlot?.assetId === jynAsset.id) {
         const cm = { ...(femaleSlot.clipMap || {}) };
@@ -890,6 +929,12 @@ async function startServer() {
     start_run: 'Rifle Start Run',
     walk_to_stop: 'Rifle Walk To Stop',
     aim_to_down: 'Rifle Aim To Down',
+  };
+  const DEFAULT_STORMTROOPER_PATROL_CLIP_MAP: Record<string, string> = {
+    ...DEFAULT_STORMTROOPER_CLIP_MAP,
+    idle: 'Patrol Rifle Idle',
+    idle_3: 'Patrol Rifle Idle',
+    walk: 'Patrol Rifle Walk',
   };
   const DEFAULT_BATTLEFRONT_X2_CLIP_MAP: Record<string, string> = Object.fromEntries(
     Object.entries(DEFAULT_STORMTROOPER_CLIP_MAP).map(([role, clipName]) => [

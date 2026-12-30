@@ -41,11 +41,27 @@ import {
   PALACE_PIT_LIFT_POS,
 } from './jabbasPalace';
 
+import {
+  MOS_ESPA_ARMORY_DOOR_POS,
+  MOS_ESPA_CANTINA_DOOR_POS,
+  MOS_ESPA_FOUNTAIN_POS,
+  MOS_ESPA_MARKET_VENDOR_POS,
+  MOS_ESPA_SPEEDER_STALL_POS,
+  MOS_ESPA_WASTES_GATE_POS,
+  MOS_ESPA_WATTOS_DOOR_POS,
+  WATTOS_INTERIOR_BOUNDS,
+  MOS_ESPA_CANTINA_BOUNDS,
+  MOS_ESPA_ARMORY_BOUNDS,
+} from './mosEspaCity';
+
 export type SatMapZoneId =
   | 'cantina'
   | 'spaceport'
   | 'jundland'
   | 'mos_espa'
+  | 'wattos_shop'
+  | 'mos_espa_cantina'
+  | 'mos_espa_armory'
   | 'casino'
   | 'jabbas_palace'
   | 'player_house';
@@ -181,9 +197,36 @@ export const ZONE_MAP_BOUNDS: Record<SatMapZoneId, SatMapBounds> = {
     minX: -280,
     maxX: 300,
     minZ: -440,
-    maxZ: 140,
-    label: 'Mos Espa · Boonta Eve Circuit',
+    maxZ: 155,
+    label: 'Mos Espa · City & Circuit',
     shortLabel: 'Mos Espa',
+  },
+  wattos_shop: {
+    minX: -15,
+    maxX: 15,
+    minZ: -15,
+    maxZ: 15,
+    label: "Watto's Scrap Shop",
+    shortLabel: "Watto's",
+    isInterior: true,
+  },
+  mos_espa_cantina: {
+    minX: -16,
+    maxX: 16,
+    minZ: -16,
+    maxZ: 16,
+    label: "Dewback's Rest Cantina",
+    shortLabel: 'Espa Cantina',
+    isInterior: true,
+  },
+  mos_espa_armory: {
+    minX: -14,
+    maxX: 14,
+    minZ: -14,
+    maxZ: 14,
+    label: 'Krayt Fang Armory',
+    shortLabel: 'Armory',
+    isInterior: true,
   },
   cantina: {
     minX: -16,
@@ -219,6 +262,9 @@ export const SAT_MAP_ZONE_ORDER: SatMapZoneId[] = [
   'jundland',
   'jabbas_palace',
   'mos_espa',
+  'wattos_shop',
+  'mos_espa_cantina',
+  'mos_espa_armory',
   'cantina',
   'casino',
   'player_house',
@@ -1190,11 +1236,21 @@ export function getSatelliteMapCanvas(
 
     // Checkered Start / Finish Line at x=-2, z=14.5
     drawLabeledZoneRect(ctx, bounds, size, -2, 14.5, 5, 22, '#ffffff', '#111827', 2);
-    // Grandstands & Arena Plaza footprint
-    drawLabeledZoneRect(ctx, bounds, size, 0, 74, 52, 34, '#c2925f', '#6b4222', 2.5);
+    // Expanded Full Mos Espa City Footprint & Boulevard Grid
+    drawLabeledZoneRect(ctx, bounds, size, 0, 93, 162, 76, '#b88855', '#6b4222', 2.5);
+    drawLabeledZoneRect(ctx, bounds, size, 0, 93, 32, 74, '#cfa370', '#8c5a30', 1.5);
+    drawLabeledZoneRect(ctx, bounds, size, 0, 77.5, 146, 11, '#cfa370', '#8c5a30', 1);
+    drawLabeledZoneRect(ctx, bounds, size, 0, 94.5, 146, 11, '#cfa370', '#8c5a30', 1);
     drawLabeledZoneRect(ctx, bounds, size, 0, 49, 28, 16, '#6e492c', '#38bdf8', 2.5);
     drawLabeledZoneRect(ctx, bounds, size, -30, 34, 48, 12, '#7c5335', '#f59e0b', 2);
     drawLabeledZoneRect(ctx, bounds, size, 30, 34, 48, 12, '#7c5335', '#f59e0b', 2);
+    // Real city building blocks & shops
+    if (geom?.boxes) {
+      for (const b of geom.boxes) {
+        drawSatBoxShadowed(ctx, bounds, size, b, '#8a5d3b', '#422614', 2, 1);
+      }
+    }
+    drawWorldCircle(ctx, bounds, size, MOS_ESPA_FOUNTAIN_POS.x, MOS_ESPA_FOUNTAIN_POS.z, 3.2, '#0284c7', '#fde047', 1.5);
 
     // Sector Labels
     drawMiniText(ctx, bounds, size, 156, -32, 'MUSHROOM MESA', '#fff7df', 12, true);
@@ -1205,7 +1261,7 @@ export function getSatelliteMapCanvas(
     drawMiniText(ctx, bounds, size, -198, -364, 'CANYON DUNE TURN · AMBUSH', '#fca5a5', 12, true);
     drawMiniText(ctx, bounds, size, -212, -110, 'CORKSCREW (TUNNEL)', '#e9d5ff', 12, true);
     drawMiniText(ctx, bounds, size, -120, 8, 'HUTT FLATS', '#fff7df', 12, true);
-    drawMiniText(ctx, bounds, size, 0, 74, 'MOS ESPA PLAZA & ARENA', '#fde047', 13, true);
+    drawMiniText(ctx, bounds, size, 0, 88, 'MOS ESPA FULL CITY & ARENA', '#fde047', 13, true);
   } else if (zone === 'jabbas_palace') {
     ctx.fillStyle = '#0f0906';
     ctx.fillRect(0, 0, size, size);
@@ -1357,6 +1413,51 @@ export function getSatelliteMapCanvas(
     drawLabeledZoneRect(ctx, bounds, size, 0, 11.7, 4.0, 2.2, '#d97706', '#fef3c7', 2);
     drawMiniText(ctx, bounds, size, 0, 0, 'HOMESTEAD ATRIUM', '#fde68a', 15, true);
     drawMiniText(ctx, bounds, size, 0, 10.1, 'EXIT DOOR', '#fde047', 12, true);
+  } else if (zone === 'wattos_shop') {
+    ctx.fillStyle = '#140d08';
+    ctx.fillRect(0, 0, size, size);
+    drawLabeledZoneRect(ctx, bounds, size, 0, 0, 25.5, 25.5, '#3b2819', '#f59e0b', 4);
+    drawLabeledZoneRect(ctx, bounds, size, 0, -2.9, 6.4, 1.6, '#5c4028', '#fbbf24', 2);
+    drawLabeledZoneRect(ctx, bounds, size, -7.2, -2.2, 3.4, 2.2, '#1e3a5f', '#38bdf8', 2);
+    drawLabeledZoneRect(ctx, bounds, size, 7.5, -1.8, 3.2, 2.2, '#4b5563', '#fb923c', 2);
+    if (geom?.boxes) {
+      for (const b of geom.boxes) drawSatBoxShadowed(ctx, bounds, size, b, '#6b4a2b', '#261409', 2, 1);
+    }
+    if (geom?.circles) {
+      for (const c of geom.circles) drawSatCircleShadowed(ctx, bounds, size, c, '#7a542f', '#b47c4e', '#261409', 2);
+    }
+    drawLabeledZoneRect(ctx, bounds, size, 0, 12.2, 3.6, 1.8, '#d97706', '#fef3c7', 2);
+    drawMiniText(ctx, bounds, size, 0, -4.5, "WATTO'S BENCH", '#fde68a', 14, true);
+    drawMiniText(ctx, bounds, size, -7.2, -2.2, 'HOLO ENGINE', '#7dd3fc', 11, true);
+    drawMiniText(ctx, bounds, size, 0, 10.6, 'EXIT TO MOS ESPA', '#fde047', 12, true);
+  } else if (zone === 'mos_espa_cantina') {
+    ctx.fillStyle = '#120b07';
+    ctx.fillRect(0, 0, size, size);
+    drawLabeledZoneRect(ctx, bounds, size, 0, 0, 28, 28, '#362115', '#2dd4bf', 4);
+    drawLabeledZoneRect(ctx, bounds, size, 0, -2.2, 6.8, 1.4, '#63371e', '#fbbf24', 2);
+    drawLabeledZoneRect(ctx, bounds, size, 0, -11.0, 6.8, 3.6, '#1e3a38', '#2dd4bf', 2);
+    if (geom?.boxes) {
+      for (const b of geom.boxes) drawSatBoxShadowed(ctx, bounds, size, b, '#6b4222', '#261409', 2, 1);
+    }
+    drawLabeledZoneRect(ctx, bounds, size, 0, 13.4, 3.8, 1.8, '#0d9488', '#fef3c7', 2);
+    drawMiniText(ctx, bounds, size, 0, -2.2, "DEWBACK'S BAR", '#fde68a', 14, true);
+    drawMiniText(ctx, bounds, size, 0, -11.0, 'HOLO STAGE', '#5eead4', 11, true);
+    drawMiniText(ctx, bounds, size, 0, 11.4, 'EXIT TO MOS ESPA', '#fde047', 12, true);
+  } else if (zone === 'mos_espa_armory') {
+    ctx.fillStyle = '#0d1014';
+    ctx.fillRect(0, 0, size, size);
+    drawLabeledZoneRect(ctx, bounds, size, 0, 0, 24.5, 24.5, '#252d38', '#f97316', 4);
+    drawLabeledZoneRect(ctx, bounds, size, 0, -2.7, 6.0, 1.5, '#334155', '#fb923c', 2);
+    if (geom?.boxes) {
+      for (const b of geom.boxes) drawSatBoxShadowed(ctx, bounds, size, b, '#475569', '#0f172a', 2, 1);
+    }
+    if (geom?.circles) {
+      for (const c of geom.circles) drawSatCircleShadowed(ctx, bounds, size, c, '#64748b', '#94a3b8', '#0f172a', 2);
+    }
+    drawLabeledZoneRect(ctx, bounds, size, 0, 11.6, 3.6, 1.8, '#ea580c', '#fef3c7', 2);
+    drawMiniText(ctx, bounds, size, 0, -2.7, 'QUARTERMASTER', '#fdba74', 14, true);
+    drawMiniText(ctx, bounds, size, 0, -9.2, 'RANGE HOLO', '#fb923c', 11, true);
+    drawMiniText(ctx, bounds, size, 0, 10.0, 'EXIT TO MOS ESPA', '#fde047', 12, true);
   }
 
   // Subtle coordinate grid with world meter ticks
@@ -1561,8 +1662,28 @@ export function buildOverviewMarkersForZone(
       { id: 'ov_me_bookie', zone, x: -4.6, z: 49.5, label: 'Podrace Bookie', color: '#38bdf8', kind: 'bookie', group: 'npcs' },
       { id: 'ov_me_ticket', zone, x: 4.6, z: 49.5, label: 'Arena Ticket Kiosk', color: '#c084fc', kind: 'ticket', group: 'npcs' },
       { id: 'ov_me_taxi', zone, x: 10.5, z: 75.5, label: 'Arena Taxi Stand', color: '#2dd4bf', kind: 'taxi', group: 'transit', quickTravelDest: 'spaceport' },
-      { id: 'ov_me_gate', zone, x: 0, z: 89.5, label: 'Wastes Return Gate', color: '#f59e0b', kind: 'door', group: 'transit', quickTravelDest: 'jundland' },
+      { id: 'ov_me_gate', zone, x: MOS_ESPA_WASTES_GATE_POS.x, z: MOS_ESPA_WASTES_GATE_POS.z, label: 'Wastes Return Gate', color: '#f59e0b', kind: 'door', group: 'transit', quickTravelDest: 'jundland' },
+      { id: 'ov_me_wattos', zone, x: MOS_ESPA_WATTOS_DOOR_POS.x, z: MOS_ESPA_WATTOS_DOOR_POS.z, label: "Watto's Scrap Shop", subtitle: 'Enter junkshop & podracer yard', color: '#fbbf24', kind: 'door', group: 'landmarks' },
+      { id: 'ov_me_cantina', zone, x: MOS_ESPA_CANTINA_DOOR_POS.x, z: MOS_ESPA_CANTINA_DOOR_POS.z, label: "Dewback's Rest Cantina", subtitle: 'Enter spacer lounge & bar', color: '#2dd4bf', kind: 'door', group: 'landmarks' },
+      { id: 'ov_me_armory', zone, x: MOS_ESPA_ARMORY_DOOR_POS.x, z: MOS_ESPA_ARMORY_DOOR_POS.z, label: 'Krayt Fang Armory', subtitle: 'Enter weapons & armor outfitter', color: '#f97316', kind: 'door', group: 'landmarks' },
+      { id: 'ov_me_market', zone, x: MOS_ESPA_MARKET_VENDOR_POS.x, z: MOS_ESPA_MARKET_VENDOR_POS.z, label: 'Nomad Provisions Stall', subtitle: 'Bacta & desert rations', color: '#38bdf8', kind: 'npc', group: 'npcs' },
+      { id: 'ov_me_speeder_stall', zone, x: MOS_ESPA_SPEEDER_STALL_POS.x, z: MOS_ESPA_SPEEDER_STALL_POS.z, label: 'Repulsor Parts Stall', subtitle: 'Speeder parts & credits', color: '#38bdf8', kind: 'npc', group: 'npcs' },
       { id: 'ov_me_home', zone, x: -13.5, z: 68.0, label: 'Mos Espa Villa Plot', subtitle: 'Homestead dome steps from the Arena', color: '#34d399', kind: 'door', group: 'landmarks' }
+    );
+  } else if (zone === 'wattos_shop') {
+    markers.push(
+      { id: 'ov_ws_watto', zone, x: WATTOS_INTERIOR_BOUNDS.wattoNpcPos[0], z: WATTOS_INTERIOR_BOUNDS.wattoNpcPos[2], label: 'Watto · Scrap Dealer', color: '#38bdf8', kind: 'npc', group: 'npcs' },
+      { id: 'ov_ws_exit', zone, x: WATTOS_INTERIOR_BOUNDS.exitDoorPos.x, z: WATTOS_INTERIOR_BOUNDS.exitDoorPos.z, label: 'Exit to Mos Espa', color: '#f59e0b', kind: 'door', group: 'transit' }
+    );
+  } else if (zone === 'mos_espa_cantina') {
+    markers.push(
+      { id: 'ov_mc_barkeep', zone, x: MOS_ESPA_CANTINA_BOUNDS.barkeepNpcPos[0], z: MOS_ESPA_CANTINA_BOUNDS.barkeepNpcPos[2], label: 'Sela Venn · Barkeep', color: '#38bdf8', kind: 'npc', group: 'npcs' },
+      { id: 'ov_mc_exit', zone, x: MOS_ESPA_CANTINA_BOUNDS.exitDoorPos.x, z: MOS_ESPA_CANTINA_BOUNDS.exitDoorPos.z, label: 'Exit to Mos Espa', color: '#2dd4bf', kind: 'door', group: 'transit' }
+    );
+  } else if (zone === 'mos_espa_armory') {
+    markers.push(
+      { id: 'ov_ma_armorer', zone, x: MOS_ESPA_ARMORY_BOUNDS.armorerNpcPos[0], z: MOS_ESPA_ARMORY_BOUNDS.armorerNpcPos[2], label: 'Garrick Vance · Armorer', color: '#38bdf8', kind: 'npc', group: 'npcs' },
+      { id: 'ov_ma_exit', zone, x: MOS_ESPA_ARMORY_BOUNDS.exitDoorPos.x, z: MOS_ESPA_ARMORY_BOUNDS.exitDoorPos.z, label: 'Exit to Mos Espa', color: '#f97316', kind: 'door', group: 'transit' }
     );
   } else if (zone === 'cantina') {
     markers.push({ id: 'ov_ct_door', zone, x: 0, z: -13.5, label: 'Exit to Mos Eisley', color: '#f59e0b', kind: 'door', group: 'transit', quickTravelDest: 'spaceport' });

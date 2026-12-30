@@ -353,11 +353,16 @@ export function getJundlandTerrainHeight(x: number, z: number): number {
   const rampMask = 1.0 - smoothstep(rampSeg.dist, 5.5, 11.5);
   const rampElev = 1.8 + rampSeg.t * 7.4;
 
-  const dCitadel = Math.hypot(x - JABBA_CITADEL_MESA_POS.x, z - JABBA_CITADEL_MESA_POS.z);
-  const citadelMesa = dCitadel < 28 ? smoothstep(dCitadel, 28, 15) * 14.0 : 0;
+  // Backdrop mesa cliff sits strictly behind the palace citadel, never spilling onto courtyard or blast door
+  const dDoor = Math.hypot(x - JABBA_PALACE_DOOR_POS.x, z - JABBA_PALACE_DOOR_POS.z);
+  const dAnchor = Math.hypot(x - JABBA_ANCHOR_POS.x, z - JABBA_ANCHOR_POS.z);
+  const dCitadel = Math.hypot(x - (JABBA_CITADEL_MESA_POS.x - 14.0), z - (JABBA_CITADEL_MESA_POS.z + 18.0));
+  const doorClearMask = smoothstep(dDoor, 16.0, 28.0) * smoothstep(dAnchor, 13.0, 23.0);
+  const citadelMesa =
+    dCitadel < 34 ? smoothstep(dCitadel, 34, 14) * 14.0 * (1.0 - courtBlend) * doorClearMask : 0;
 
   if (courtBlend > 0.96) {
-    return 9.2 + citadelMesa + outerWall;
+    return 9.2 + outerWall;
   }
 
   // 3. Beggar's Canyon Highway Corridor & Terraced Canyon Walls (North-South Central Spine)
@@ -430,11 +435,11 @@ export function getJundlandTerrainHeight(x: number, z: number): number {
     const dJabbaApron = Math.hypot(x - (JABBA_COURTYARD_POS.x + 18.0), z - (JABBA_COURTYARD_POS.z - 28.0));
     const jabbaApproachFlat = smoothstep(dJabbaApron, 24.0, 56.0);
 
-    // Sunken Moisture Farm: +3.2m rim terrace at r = 13..30 for surfaceDome, sunken courtyard pit (-3.0m) inside r < 12.8
+    // Lars Sunken Moisture Farm: flat +4.2m upper rim terrace (r=16.5..40) & flat 0.0m sunken courtyard pit (r <= 11.4)
     const dFarm = Math.hypot(x - MOISTURE_FARM_POS.x, z - MOISTURE_FARM_POS.z);
-    const farmFlat = smoothstep(dFarm, 24.0, 48.0);
-    const farmTerrace = (1.0 - smoothstep(dFarm, 13.0, 30.0)) * 3.2;
-    const farmDepression = dFarm < 13.2 ? (1.0 - smoothstep(dFarm, 5.5, 12.8)) * 3.0 : 0;
+    const farmFlat = smoothstep(dFarm, 40.0, 62.0);
+    const farmTerrace = (1.0 - smoothstep(dFarm, 40.0, 58.0)) * 4.2;
+    const farmDepression = dFarm < 16.5 ? (1.0 - smoothstep(dFarm, 11.4, 16.5)) * 4.2 : 0;
 
     // Great Pit of Carkoon: broad raised crater ejecta rim (~5.0m) at r=12..34, carved -4.6m Sarlacc funnel at r=0..11.5
     const dCarkoon = Math.hypot(x - CARKOON_PIT_POS.x, z - CARKOON_PIT_POS.z);

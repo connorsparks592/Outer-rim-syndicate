@@ -60,10 +60,31 @@ import type {
 
 import type { PublishedHouseLayout } from './playerHousing.ts';
 
-export type SyncZoneId = 'cantina' | 'spaceport' | 'jundland' | 'mos_espa' | 'casino' | 'jabbas_palace' | 'player_house';
+export type SyncZoneId =
+  | 'cantina'
+  | 'spaceport'
+  | 'jundland'
+  | 'mos_espa'
+  | 'wattos_shop'
+  | 'mos_espa_cantina'
+  | 'mos_espa_armory'
+  | 'casino'
+  | 'jabbas_palace'
+  | 'player_house';
 export type PartyQuestKey = 'bounty' | 'droid';
 
-const VALID_ZONES = new Set<SyncZoneId>(['cantina', 'spaceport', 'jundland', 'mos_espa', 'casino', 'jabbas_palace', 'player_house']);
+const VALID_ZONES = new Set<SyncZoneId>([
+  'cantina',
+  'spaceport',
+  'jundland',
+  'mos_espa',
+  'wattos_shop',
+  'mos_espa_cantina',
+  'mos_espa_armory',
+  'casino',
+  'jabbas_palace',
+  'player_house',
+]);
 
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const ROOM_CODE_LENGTH = 6;
@@ -140,6 +161,8 @@ export interface RemotePlayerState {
   companion?: CompanionDroidConfig | null;
   credits?: number;
   questStage?: number;
+  guildTag?: string | null;
+  factionTitle?: string | null;
   activeEmote?: EmoteId | null;
   emoteStartedAt?: number;
   emoteUntil?: number;
@@ -172,6 +195,8 @@ export type ClientMessage =
         maxHp: number;
         credits?: number;
         questStage?: number;
+        guildTag?: string | null;
+        factionTitle?: string | null;
       };
     }
   | {
@@ -200,6 +225,8 @@ export type ClientMessage =
         companion?: CompanionDroidConfig | null;
         credits?: number;
         questStage?: number;
+        guildTag?: string | null;
+        factionTitle?: string | null;
         vehicleMounted?: boolean;
         vehicleKind?: 'landspeeder' | 'swoop' | null;
       };
@@ -725,6 +752,14 @@ export class RoomRegistry {
       companion: sanitizeCompanionDroid(initial.companion),
       credits: Math.round(clampFinite(initial.credits, 0, 0, 100_000_000)),
       questStage: Math.round(clampFinite(initial.questStage, 0, 0, 10)),
+      guildTag:
+        typeof initial.guildTag === 'string' && /^[A-Z0-9]{2,4}$/.test(initial.guildTag)
+          ? initial.guildTag
+          : null,
+      factionTitle:
+        typeof initial.factionTitle === 'string'
+          ? initial.factionTitle.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 32) || null
+          : null,
       activeEmote: null,
       emoteStartedAt: 0,
       emoteUntil: 0,
@@ -946,6 +981,18 @@ export class RoomRegistry {
     if (patch.companion !== undefined) current.companion = sanitizeCompanionDroid(patch.companion);
     if (patch.credits !== undefined) current.credits = Math.round(clampFinite(patch.credits, current.credits ?? 0, 0, 100_000_000));
     if (patch.questStage !== undefined) current.questStage = Math.round(clampFinite(patch.questStage, current.questStage ?? 0, 0, 10));
+    if (patch.guildTag !== undefined) {
+      current.guildTag =
+        typeof patch.guildTag === 'string' && /^[A-Z0-9]{2,4}$/.test(patch.guildTag)
+          ? patch.guildTag
+          : null;
+    }
+    if (patch.factionTitle !== undefined) {
+      current.factionTitle =
+        typeof patch.factionTitle === 'string'
+          ? patch.factionTitle.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 32) || null
+          : null;
+    }
     if (patch.vehicleMounted !== undefined) current.vehicleMounted = Boolean(patch.vehicleMounted);
     if (patch.vehicleKind !== undefined) current.vehicleKind = patch.vehicleKind;
     if (patch.moving || patch.gunDrawn) {

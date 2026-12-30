@@ -67,6 +67,10 @@ export interface CitizenActor {
   idlePhase?: number;
   stridePhase?: number;
   stuckTimer?: number;
+  steerSign?: -1 | 0 | 1;
+  progressAnchorX?: number;
+  progressAnchorZ?: number;
+  lastMovedSpeed?: number;
   role?: 'sullustan' | 'female' | 'merchant' | 'dockworker' | 'spacer' | 'bounty_hunter' | 'guard' | 'droid';
 }
 

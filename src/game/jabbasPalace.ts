@@ -29,8 +29,9 @@ export const PALACE_BIB_NPC_POS = { x: 4.5, y: 0.9, z: -11.5 };
 export const PALACE_EV9D9_NPC_POS = { x: -14.5, y: 0, z: 19.0 };
 
 export function getPalaceInteriorHeight(x: number, z: number, currentY = 0): number {
-  // Underground Rancor Pit Cavern floor
-  if (currentY < -3.5) {
+  // Underground Rancor Pit Cavern floor (also covers active fall through open central pit shaft)
+  const inPitShaft = Math.hypot(x - PALACE_PIT_GRATE_POS.x, z - PALACE_PIT_GRATE_POS.z) < 5.0;
+  if (currentY < -3.5 || (currentY < -0.25 && inPitShaft)) {
     // Pit lift pad slightly raised
     if (Math.hypot(x - PALACE_PIT_LIFT_POS.x, z - PALACE_PIT_LIFT_POS.z) < 2.2) {
       return -10.84;

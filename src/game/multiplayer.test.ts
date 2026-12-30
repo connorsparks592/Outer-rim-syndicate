@@ -1177,10 +1177,20 @@ test('1400m Jundland Wastes terrain, taxi stops, landmarks, and geology stay gro
   const carkoonRimY = getJundlandTerrainHeight(CARKOON_PIT_POS.x, CARKOON_PIT_POS.z + 11.5);
   assert.ok(carkoonRimY - carkoonCenterY > 3.5);
 
-  // Sunken Moisture Farm pit is carved below its surface dome rim terrace
+  // Sunken Moisture Farm pit is carved cleanly flat below its +4.2m surface dome rim terrace
   const farmCenterY = getJundlandTerrainHeight(MOISTURE_FARM_POS.x, MOISTURE_FARM_POS.z);
+  const farmInnerFloorY = getJundlandTerrainHeight(MOISTURE_FARM_POS.x + 4.5, MOISTURE_FARM_POS.z - 3.5);
   const farmRimY = getJundlandTerrainHeight(MOISTURE_FARM_POS.x + 14, MOISTURE_FARM_POS.z + 10);
+  const farmDomeSpotY = getJundlandTerrainHeight(MOISTURE_FARM_POS.x + 19.5, MOISTURE_FARM_POS.z + 11.5);
+  assert.ok(Math.abs(farmInnerFloorY - farmCenterY) < 0.05);
   assert.ok(farmRimY - farmCenterY > 2.0);
+  assert.ok(Math.abs(farmDomeSpotY - farmRimY) < 0.05);
+
+  // Jabba's Palace Courtyard and Blast Door threshold remain flat at 9.2m with no protruding backdrop mesa
+  const jabbaCourtY = getJundlandTerrainHeight(-465.0, 335.0);
+  const jabbaDoorY = getJundlandTerrainHeight(-469.9, 341.2);
+  assert.ok(Math.abs(jabbaCourtY - 9.2) < 0.05);
+  assert.ok(Math.abs(jabbaDoorY - 9.2) < 0.05);
 
   // Branch trails physically connect key landmarks into the canyon road network (within road half-width)
   assert.ok(getBranchRoadDistance(SANDCRAWLER_POS.x + 22, SANDCRAWLER_POS.z) < 4.5);

@@ -1036,50 +1036,55 @@ export function buildMesaButte(sx: number, sy: number, sz: number, tex: TextureL
     return geo;
   };
 
-  // 1. Deep flared talus apron plunging -4.2m below pivot so steep slopes never show floating edges
-  const talusH = Math.max(8.5, sy * 0.34);
+  // 1. Deep flared talus apron plunging -6.2m below pivot so steep slopes never show floating edges
+  const talusH = Math.max(13.5, sy * 0.44);
+  const talusTopY = talusH - 6.2;
   const talus = new THREE.Mesh(
-    sculptSandstoneTier(sx * 0.86, sx * 1.24, talusH, 12, 3, 1.3, 0.48, 0.96),
+    sculptSandstoneTier(sx * 0.96, sx * 1.36, talusH, 12, 3, 1.3, 0.48, 0.96),
     baseMat
   );
   talus.scale.set(1, 1, zRatio);
-  talus.position.y = talusH * 0.5 - 4.2;
+  talus.position.y = talusH * 0.5 - 6.2;
   talus.castShadow = true;
   talus.receiveShadow = true;
   g.add(talus);
 
-  // 2. Main stepped sandstone cliff body
-  const cliffH = sy * 0.56;
+  // 2. Main stepped sandstone cliff body overlapping deeply (>= 3.0m) inside talus apron
+  const cliffH = sy * 0.60;
+  const cliffOverlap = Math.max(3.0, talusH * 0.24);
+  const cliffBottomY = talusTopY - cliffOverlap;
   const cliff = new THREE.Mesh(
-    sculptSandstoneTier(sx * 0.62, sx * 0.88, cliffH, 12, 4, 2.7, 0.56, 1.02),
+    sculptSandstoneTier(sx * 0.66, sx * 0.84, cliffH, 12, 4, 2.7, 0.56, 1.02),
     midMat
   );
   cliff.scale.set(1, 1, zRatio);
-  cliff.position.y = Math.max(1.2, talusH - 4.8) + cliffH * 0.5;
+  cliff.position.y = cliffBottomY + cliffH * 0.5;
   cliff.castShadow = true;
   cliff.receiveShadow = true;
   g.add(cliff);
 
-  // 3. Asymmetric flat-top caprock crown
-  const capH = sy * 0.28;
+  // 3. Asymmetric flat-top caprock crown seated deeply inside the cliff top
+  const capH = sy * 0.30;
+  const cliffTopY = cliffBottomY + cliffH;
+  const capOverlap = Math.max(2.4, cliffH * 0.16);
   const cap = new THREE.Mesh(
-    sculptSandstoneTier(sx * 0.48, sx * 0.59, capH, 11, 2, 4.1, 0.72, 1.08),
+    sculptSandstoneTier(sx * 0.44, sx * 0.55, capH, 11, 2, 4.1, 0.72, 1.08),
     capMat
   );
   cap.scale.set(1, 1, zRatio);
-  cap.position.set(sx * 0.06, Math.max(1.2, talusH - 4.8) + cliffH - 0.8 + capH * 0.5, -sz * 0.04);
+  cap.position.set(sx * 0.04, cliffTopY - capOverlap + capH * 0.5, -sz * 0.03);
   cap.castShadow = true;
   cap.receiveShadow = true;
   g.add(cap);
 
-  // 4. Lower flank shoulder buttress anchored cleanly into the talus skirt
-  const shoulderH = sy * 0.46;
+  // 4. Lower flank shoulder buttress anchored -6.2m into bedrock & fused with talus/cliff
+  const shoulderH = Math.max(10.0, sy * 0.48);
   const shoulder = new THREE.Mesh(
-    sculptSandstoneTier(sx * 0.28, sx * 0.48, shoulderH, 9, 3, 5.8, 0.52, 1.0),
+    sculptSandstoneTier(sx * 0.28, sx * 0.46, shoulderH, 9, 3, 5.8, 0.52, 1.0),
     baseMat
   );
   shoulder.scale.set(1, 1, zRatio * 0.92);
-  shoulder.position.set(-sx * 0.48, shoulderH * 0.5 - 2.6, sz * 0.22);
+  shoulder.position.set(-sx * 0.40, shoulderH * 0.5 - 6.2, sz * 0.20);
   shoulder.castShadow = true;
   shoulder.receiveShadow = true;
   g.add(shoulder);
@@ -1518,7 +1523,7 @@ export function buildSkylineBackdrop(tex: TextureLibrary): THREE.Group {
       mesaMat
     );
     mesa.scale.set(1, 1, sz / sx);
-    mesa.position.set(mx, sy * 0.45, mz);
+    mesa.position.set(mx, sy * 0.41, mz);
     g.add(mesa);
   });
 
@@ -1730,37 +1735,58 @@ export function buildSpeederModel(tex: TextureLibrary): THREE.Group {
 
 export function buildVaporator(tex: TextureLibrary): { group: THREE.Group; vane: THREE.Group } {
   const g = new THREE.Group();
-  const mat = makeMetalMat(tex, 0xc4beb4);
-  const accentMat = new THREE.MeshLambertMaterial({ color: 0x4b5563 });
+  const mat = makeMetalMat(tex, 0xc8c0b4);
+  const accentMat = new THREE.MeshPhongMaterial({ color: 0x475569, specular: 0x94a3b8, shininess: 44 });
+  const darkMetalMat = new THREE.MeshPhongMaterial({ color: 0x2c323b, specular: 0x64748b, shininess: 52 });
+  const ledMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
 
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.24, 1.25, 8), mat);
-  plinth.position.y = -0.02;
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 1.28, 1.35, 8), mat);
+  plinth.position.y = -0.05;
   plinth.castShadow = true;
   plinth.receiveShadow = true;
   g.add(plinth);
 
-  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.42, 5.2, 10), mat);
-  spire.position.y = 3.2;
+  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.44, 5.4, 10), mat);
+  spire.position.y = 3.25;
   spire.castShadow = true;
   g.add(spire);
 
+  // Segmented condenser collar rings along GX-8 mast
+  [1.45, 2.75, 4.15, 5.15].forEach((ry, rIdx) => {
+    const rad = 0.46 - rIdx * 0.05;
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad * 1.04, 0.16, 10), darkMetalMat);
+    ring.position.y = ry;
+    g.add(ring);
+  });
+
+  // Twin side radiator louver fins & atmospheric condenser tanks
   for (let i = 0; i < 4; i++) {
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.8, 0.65), accentMat);
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.9, 0.68), accentMat);
     const angle = (i * Math.PI) / 2;
-    fin.position.set(Math.cos(angle) * 0.48, 2.2, Math.sin(angle) * 0.48);
+    fin.position.set(Math.cos(angle) * 0.48, 2.25, Math.sin(angle) * 0.48);
     fin.rotation.y = -angle;
     g.add(fin);
   }
 
-  const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1.6, 8), accentMat);
-  tank.position.set(0.55, 1.2, 0.25);
-  g.add(tank);
+  [-1, 1].forEach((side) => {
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1.55, 8), accentMat);
+    tank.position.set(side * 0.56, 1.2, 0.24);
+    g.add(tank);
+  });
+
+  // Telemetry control box with glowing cyan status diode
+  const ctrlBox = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.24), darkMetalMat);
+  ctrlBox.position.set(0, 1.25, 0.52);
+  g.add(ctrlBox);
+  const statusLed = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.04), ledMat);
+  statusLed.position.set(0.1, 1.36, 0.64);
+  g.add(statusLed);
 
   const vane = new THREE.Group();
-  vane.position.y = 5.9;
+  vane.position.y = 6.05;
   g.add(vane);
   for (let i = 0; i < 3; i++) {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.14, 0.18), accentMat);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.14, 0.18), accentMat);
     arm.rotation.y = (i * Math.PI) / 3;
     vane.add(arm);
   }

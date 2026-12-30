@@ -663,8 +663,8 @@ export const FURNITURE_STORES: Record<string, FurnitureStoreDef> = {
     id: 'mos_espa',
     name: 'Espa Bazaar',
     subtitle: 'Holo-tables, droid bays, flora & luxury decor',
-    x: -24.0,
-    z: 62.0,
+    x: -31.5,
+    z: 62.5,
   },
 };
 

@@ -681,8 +681,8 @@ export function buildPodraceTrackMesh(
       bakeVerticalAO(new THREE.DodecahedronGeometry(1, 1), -1, 1, 0.52, 1.05),
       ledgeMat
     );
-    ledge.position.set(sx, ledgeH * 0.45, sz);
-    ledge.scale.set(5.4, ledgeH * 0.55, 4.8);
+    ledge.position.set(sx, ledgeH * 0.34, sz);
+    ledge.scale.set(5.4, ledgeH * 0.66, 4.8);
     ledge.castShadow = true;
     ledge.receiveShadow = true;
     g.add(ledge);

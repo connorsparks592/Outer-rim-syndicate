@@ -11,6 +11,7 @@ import {
 import { buildGonkDroid, buildMarketStall } from './architecture';
 import { animateAircraftLights, buildStarWarsAircraft } from './starWarsAircraft';
 import type { BoxCollider, CircleCollider } from './wastesAndArena';
+import { stepWaypointPatrol, type PatrolBounds, type SteerSign } from './npcNavigation';
 
 interface RovingDroid {
   group: THREE.Group;
@@ -19,6 +20,11 @@ interface RovingDroid {
   wpIdx: number;
   speed: number;
   pauseTimer: number;
+  stuckTimer: number;
+  steerSign: SteerSign;
+  progressAnchorX: number;
+  progressAnchorZ: number;
+  lastMovedSpeed: number;
   bobPhase: number;
   isGonk: boolean;
 }
@@ -60,11 +66,17 @@ export interface MosEisleyExpansion2Handle {
   lowSpeeders: LowSpeeder[];
   sandSheets: SandSheet[];
   heatPlanes: THREE.Mesh[];
-  update: (dt: number, elapsed: number, px: number, pz: number) => void;
+  update: (
+    dt: number,
+    elapsed: number,
+    px: number,
+    pz: number,
+    extraBoxes?: ReadonlyArray<BoxCollider>
+  ) => void;
   hidePropsOverBoxes: (boxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>) => void;
 }
 
-function buildStratifiedMesaWall(
+export function buildStratifiedMesaWall(
   w: number,
   h: number,
   d: number,
@@ -80,9 +92,9 @@ function buildStratifiedMesaWall(
 
   // 3 tapered sandstone strata tiers creating an authentic Tatooine mesa horizon silhouette
   const tiers = [
-    { sy: 0.42, sc: 1.0, yOff: 0.21 },
-    { sy: 0.34, sc: 0.82, yOff: 0.56 },
-    { sy: 0.26, sc: 0.62, yOff: 0.84 },
+    { sy: 0.48, sc: 1.04, yOff: 0.18 },
+    { sy: 0.38, sc: 0.78, yOff: 0.54 },
+    { sy: 0.30, sc: 0.56, yOff: 0.82 },
   ];
   tiers.forEach((tr) => {
     const geo = new THREE.CylinderGeometry(
@@ -641,6 +653,11 @@ export function buildMosEisleyExpansion2(
       wpIdx: 1,
       speed: dr.speed,
       pauseTimer: idx * 0.5,
+      stuckTimer: 0,
+      steerSign: 0,
+      progressAnchorX: start[0],
+      progressAnchorZ: start[1],
+      lastMovedSpeed: 0,
       bobPhase: idx * 1.4,
       isGonk: dr.isGonk,
     });
@@ -678,36 +695,67 @@ export function buildMosEisleyExpansion2(
   // --------------------------------------------------------------------------
   // 9. PER-FRAME UPDATE (DISTANCE-THROTTLED)
   // --------------------------------------------------------------------------
-  const update = (dt: number, elapsed: number, px: number, pz: number) => {
-    // Roving astromech & Gonk droids (distance visibility culling with hysteresis)
+  const spaceDroidBounds: PatrolBounds = {
+    minX: -85.0,
+    maxX: 87.0,
+    minZ: -68.0,
+    maxZ: 100.0,
+  };
+
+  const update = (
+    dt: number,
+    elapsed: number,
+    px: number,
+    pz: number,
+    extraBoxes?: ReadonlyArray<BoxCollider>
+  ) => {
+    const boxesForDroids =
+      extraBoxes && extraBoxes.length > 0 ? [...spaceBoxes, ...extraBoxes] : spaceBoxes;
+    // Roving astromech & Gonk droids with full obstacle avoidance (distance visibility culling with hysteresis)
     for (const d of rovingDroids) {
       const dist = Math.hypot(d.group.position.x - px, d.group.position.z - pz);
       const show = d.group.visible ? dist <= 62 : dist <= 54;
       if (d.group.visible !== show) d.group.visible = show;
       if (!show) continue;
 
-      if (d.pauseTimer > 0) {
-        d.pauseTimer -= dt;
+      const res = stepWaypointPatrol(
+        {
+          x: d.group.position.x,
+          z: d.group.position.z,
+          yaw: d.group.rotation.y,
+          waypoints: d.waypoints,
+          wpIndex: d.wpIdx,
+          pauseTimer: d.pauseTimer,
+          stuckTimer: d.stuckTimer,
+          speed: d.speed,
+          radius: d.isGonk ? 0.52 : 0.44,
+          idlePhase: d.bobPhase,
+          pauseMin: 0.85,
+          pauseSpan: 1.4,
+          steerSign: d.steerSign,
+          progressAnchorX: d.progressAnchorX,
+          progressAnchorZ: d.progressAnchorZ,
+        },
+        dt,
+        spaceCircles,
+        boxesForDroids,
+        spaceDroidBounds
+      );
+      d.group.position.x = res.x;
+      d.group.position.z = res.z;
+      d.group.rotation.y = res.yaw;
+      d.wpIdx = res.wpIndex;
+      d.pauseTimer = res.pauseTimer;
+      d.stuckTimer = res.stuckTimer;
+      d.steerSign = res.steerSign;
+      d.progressAnchorX = res.progressAnchorX;
+      d.progressAnchorZ = res.progressAnchorZ;
+      d.lastMovedSpeed = res.paused ? 0 : res.movedSpeed;
+
+      if (res.paused) {
         if (d.dome) d.dome.rotation.y = Math.sin(elapsed * 2.2 + d.bobPhase) * 0.95;
         continue;
       }
-      const target = d.waypoints[d.wpIdx];
-      const dx = target[0] - d.group.position.x;
-      const dz = target[1] - d.group.position.z;
-      const dd = Math.hypot(dx, dz);
-      if (dd < 0.38) {
-        d.wpIdx = (d.wpIdx + 1) % d.waypoints.length;
-        d.pauseTimer = 0.8 + (d.bobPhase % 1.4);
-        continue;
-      }
-      const step = Math.min(dd, d.speed * dt);
-      d.group.position.x += (dx / dd) * step;
-      d.group.position.z += (dz / dd) * step;
-      const targetYaw = Math.atan2(dx, dz);
-      let dyaw = targetYaw - d.group.rotation.y;
-      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
-      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-      d.group.rotation.y += dyaw * Math.min(1, dt * 6);
       if (d.isGonk) {
         d.group.rotation.z = Math.sin(elapsed * 6.5 + d.bobPhase) * 0.08;
         d.group.position.y = Math.abs(Math.sin(elapsed * 6.5 + d.bobPhase)) * 0.05;

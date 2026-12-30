@@ -333,15 +333,17 @@ export function createRustCanyonSandMaterial(
         vec3 _sandAlbedo = mix(_troughRust, _baseRust, smoothstep(0.16, 0.62, _macroBlend));
         _sandAlbedo = mix(_sandAlbedo, _crestOchre, smoothstep(0.52, 0.92, _macroBlend * 0.58 + _elevCrest * 0.5));
 
-        // Monument Valley / Jundland horizontal sandstone strata bedding on steep canyon slopes
+        // Monument Valley / Jundland horizontal sandstone strata bedding on steep canyon slopes (distance-faded to prevent moiré)
         float _strataWarp = _macroA * 1.45;
-        float _strataWave = sin(vSandWorldPos.y * 2.75 + _strataWarp);
-        float _strataFine = sin(vSandWorldPos.y * 7.8 + _strataWarp * 2.0);
-        vec3 _strataDark = vec3(0.36, 0.145, 0.082);
+        float _strataCoarseFade = 1.0 - smoothstep(55.0, 260.0, _sandDist) * 0.78;
+        float _strataFineFade = 1.0 - smoothstep(18.0, 82.0, _sandDist);
+        float _strataWave = sin(vSandWorldPos.y * 1.85 + _strataWarp) * _strataCoarseFade;
+        float _strataFine = sin(vSandWorldPos.y * 6.4 + _strataWarp * 2.0) * _strataFineFade;
+        vec3 _strataDark = vec3(0.38, 0.16, 0.09);
         vec3 _strataWarm = vec3(0.69, 0.34, 0.175);
         vec3 _strataPale = vec3(0.82, 0.54, 0.31);
-        vec3 _rockColor = mix(_strataDark, _strataWarm, smoothstep(-0.6, 0.55, _strataWave));
-        _rockColor = mix(_rockColor, _strataPale, smoothstep(0.45, 0.92, _strataWave * 0.65 + _strataFine * 0.35) * 0.62);
+        vec3 _rockColor = mix(_strataDark, _strataWarm, smoothstep(-0.6, 0.55, _strataWave) * 0.72 + 0.28);
+        _rockColor = mix(_rockColor, _strataPale, smoothstep(0.45, 0.92, _strataWave * 0.65 + _strataFine * 0.35) * 0.58);
 
         // Subtle ripple valley/crest color contrast + wind-carved trough ambient occlusion
         vec3 _ripData = sandRippleField(_sandXZ, uSandQuality, _sandRippleFade);
@@ -349,7 +351,7 @@ export function createRustCanyonSandMaterial(
         _sandAlbedo *= _troughAO * (0.94 + _elevCrest * 0.1);
 
         // Blend steep canyon slopes / dune slip-faces into horizontal sandstone strata
-        _sandAlbedo = mix(_rockColor, _sandAlbedo, mix(0.18, 1.0, _flatness));
+        _sandAlbedo = mix(_rockColor, _sandAlbedo, mix(0.22, 1.0, _flatness));
 
         // Preserve vertex biome shifts (alkali white Salt Flats, bleached hardpan canyon trails, red East Needles)
         float _vMax = max(_vColRaw.r, max(_vColRaw.g, _vColRaw.b));

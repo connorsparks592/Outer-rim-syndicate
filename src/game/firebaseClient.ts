@@ -10,10 +10,12 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
   getDocs,
+  getFirestore,
   initializeFirestore,
   limit,
   orderBy,
@@ -22,11 +24,29 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
   type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { DEFAULT_CLASS_ID, isValidClassId, type ClassId } from './classes';
 import { sanitizeCompanionDroid, type CompanionDroidConfig } from './droids';
+import {
+  getGuildLevelInfo,
+  isValidOuterRimFactionId,
+  makeGuildSlugId,
+  sanitizeFactionStanding,
+  sanitizeGuildLogMessage,
+  sanitizeGuildMotto,
+  sanitizeGuildName,
+  sanitizeGuildTag,
+  type FactionStandingState,
+  type GuildLogEntry,
+  type GuildLogKind,
+  type GuildMemberRecord,
+  type GuildRecord,
+  type GuildRole,
+  type OuterRimFactionId,
+} from './factions';
 import { sanitizeDisplayName, type SyncZoneId } from './multiplayerProtocol';
 
 export enum OperationType {
@@ -76,7 +96,9 @@ export interface CloudSavePayload {
   inventory: { id: string; qty: number }[];
   defeatedEnemies: string[];
   lootedCrates: string[];
-  factionStanding?: { guild: number; syndicate: number; spacers: number; contractsCompleted?: number };
+  factionStanding?: FactionStandingState;
+  guildId?: string | null;
+  guildTag?: string | null;
   carkoonBountyStage?: number;
   savedAt: string;
 }
@@ -96,7 +118,18 @@ export interface CloudAccountSummary {
   photoURL: string | null;
 }
 
-const VALID_ZONES = new Set<SyncZoneId>(['cantina', 'spaceport', 'jundland', 'mos_espa', 'casino', 'jabbas_palace']);
+const VALID_ZONES = new Set<SyncZoneId>([
+  'cantina',
+  'spaceport',
+  'jundland',
+  'mos_espa',
+  'wattos_shop',
+  'mos_espa_cantina',
+  'mos_espa_armory',
+  'casino',
+  'jabbas_palace',
+  'player_house',
+]);
 const CALLSIGN_REGEX = /^[a-zA-Z0-9 _'-]+$/;
 
 let appInstance: FirebaseApp | null = null;
@@ -107,11 +140,22 @@ let connectionTested = false;
 function ensureFirebase(): { app: FirebaseApp; auth: Auth; db: Firestore } {
   if (!appInstance) {
     appInstance = initializeApp(firebaseConfig);
-    dbInstance = initializeFirestore(
-      appInstance,
-      { experimentalForceLongPolling: true },
-      firebaseConfig.firestoreDatabaseId
-    );
+    if (typeof window !== 'undefined') {
+      try {
+        dbInstance = initializeFirestore(
+          appInstance,
+          {
+            experimentalForceLongPolling: true,
+            experimentalLongPollingOptions: { timeoutSeconds: 20 },
+          },
+          firebaseConfig.firestoreDatabaseId
+        );
+      } catch {
+        dbInstance = getFirestore(appInstance, firebaseConfig.firestoreDatabaseId);
+      }
+    } else {
+      dbInstance = getFirestore(appInstance, firebaseConfig.firestoreDatabaseId);
+    }
     authInstance = getAuth(appInstance);
   }
   return { app: appInstance, auth: authInstance!, db: dbInstance! };
@@ -222,29 +266,62 @@ export async function testFirestoreConnection(): Promise<void> {
     }
     return;
   }
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        document.removeEventListener('visibilitychange', onVisible);
+        void testFirestoreConnection();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return;
+  }
   connectionTested = true;
   const { db } = ensureFirebase();
   const attemptProbe = () => getDocFromServer(doc(db, 'test', 'connection'));
-  try {
-    await attemptProbe();
-  } catch (error) {
-    const isOfflineErr =
-      error instanceof Error &&
-      (error.message.includes('the client is offline') ||
-        (error as { code?: unknown }).code === 'unavailable');
-    if (isOfflineErr) {
-      await new Promise((r) => setTimeout(r, 1200));
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-      try {
-        await attemptProbe();
-      } catch (retryErr) {
-        if (
-          retryErr instanceof Error &&
-          (retryErr.message.includes('the client is offline') ||
-            (retryErr as { code?: unknown }).code === 'unavailable')
-        ) {
-          console.error('Please check your Firebase configuration.');
+  const isTransientOrOffline = (err: unknown): { offlineMsg: boolean; unavailable: boolean } => {
+    const msg = err instanceof Error ? err.message : String(err || '');
+    const code = (err as { code?: unknown } | null)?.code;
+    return {
+      offlineMsg: msg.includes('the client is offline'),
+      unavailable: code === 'unavailable',
+    };
+  };
+
+  // Wait until initial synchronous Three.js world build has painted so the main thread
+  // does not starve the first Firestore handshake on mobile devices.
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    await new Promise<void>((resolve) => {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
+    });
+  }
+  await new Promise((r) => setTimeout(r, 750));
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    connectionTested = false;
+    return;
+  }
+
+  const delays = [1500, 3000];
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      await attemptProbe();
+      return;
+    } catch (error) {
+      const { offlineMsg, unavailable } = isTransientOrOffline(error);
+      if (!offlineMsg && !unavailable) {
+        // Reaching server rules (e.g. permission-denied) confirms Firestore backend connectivity
+        return;
+      }
+      if (attempt < delays.length) {
+        await new Promise((r) => setTimeout(r, delays[attempt]));
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          connectionTested = false;
+          return;
         }
+        continue;
+      }
+      if (offlineMsg) {
+        console.error('Please check your Firebase configuration.');
       }
     }
   }
@@ -346,12 +423,15 @@ function sanitizeSaveForCloud(raw: CloudSavePayload, uid: string) {
         .slice(0, 64)
     : [];
 
-  const factionStanding = {
-    guild: Math.round(clampNum(raw.factionStanding?.guild, 0, -10000, 100000)),
-    syndicate: Math.round(clampNum(raw.factionStanding?.syndicate, 0, -10000, 100000)),
-    spacers: Math.round(clampNum(raw.factionStanding?.spacers, 0, -10000, 100000)),
-    contractsCompleted: Math.round(clampNum(raw.factionStanding?.contractsCompleted, 0, 0, 100000)),
-  };
+  const factionStanding = sanitizeFactionStanding(raw.factionStanding);
+  const safeGuildId =
+    typeof raw.guildId === 'string' && /^[a-zA-Z0-9_-]{3,64}$/.test(raw.guildId)
+      ? raw.guildId
+      : null;
+  const safeGuildTag =
+    typeof raw.guildTag === 'string' && /^[A-Z0-9]{2,4}$/.test(raw.guildTag)
+      ? raw.guildTag
+      : null;
 
   return {
     ownerId: uid,
@@ -376,6 +456,8 @@ function sanitizeSaveForCloud(raw: CloudSavePayload, uid: string) {
     defeatedEnemies: safeEnemies,
     lootedCrates: safeCrates,
     factionStanding,
+    guildId: safeGuildId,
+    guildTag: safeGuildTag,
     carkoonBountyStage: Math.round(clampNum(raw.carkoonBountyStage, 0, 0, 5)),
     clientSavedAt: String(raw.savedAt || new Date().toLocaleTimeString()).slice(0, 40),
   };
@@ -464,15 +546,9 @@ export async function loadCloudCharacterProfile(
         : [],
       defeatedEnemies: Array.isArray(d.defeatedEnemies) ? d.defeatedEnemies.map(String) : [],
       lootedCrates: Array.isArray(d.lootedCrates) ? d.lootedCrates.map(String) : [],
-      factionStanding:
-        d.factionStanding && typeof d.factionStanding === 'object'
-          ? {
-              guild: Number(d.factionStanding.guild) || 0,
-              syndicate: Number(d.factionStanding.syndicate) || 0,
-              spacers: Number(d.factionStanding.spacers) || 0,
-              contractsCompleted: Number(d.factionStanding.contractsCompleted) || 0,
-            }
-          : { guild: 0, syndicate: 0, spacers: 0, contractsCompleted: 0 },
+      factionStanding: sanitizeFactionStanding(d.factionStanding),
+      guildId: typeof d.guildId === 'string' && d.guildId.length >= 3 ? d.guildId : null,
+      guildTag: typeof d.guildTag === 'string' && d.guildTag.length >= 2 ? d.guildTag : null,
       carkoonBountyStage: typeof d.carkoonBountyStage === 'number' ? d.carkoonBountyStage : 0,
       savedAt: typeof d.clientSavedAt === 'string' ? d.clientSavedAt : 'Cloud Save',
     };
@@ -635,3 +711,497 @@ export async function submitTimeTrialRun(params: {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
+
+// ============================================================================
+// CLOUD GUILDS (FIRESTORE) — PUBLIC DIRECTORY, ROSTER, TREASURY & BULLETIN
+// ============================================================================
+
+function toMs(ts: unknown): number {
+  if (ts && typeof ts === 'object' && 'toMillis' in ts && typeof (ts as { toMillis: unknown }).toMillis === 'function') {
+    return (ts as { toMillis: () => number }).toMillis();
+  }
+  return Date.now();
+}
+
+function mapDocToGuildRecord(guildId: string, d: Record<string, unknown>): GuildRecord {
+  const xp = Math.max(0, Math.min(1000000, Math.round(Number(d.xp) || 0)));
+  return {
+    guildId,
+    name: sanitizeGuildName(d.name) || 'Outer Rim Guild',
+    tag: sanitizeGuildTag(d.tag) || 'RIM',
+    motto: sanitizeGuildMotto(d.motto),
+    factionId: isValidOuterRimFactionId(d.factionId) ? d.factionId : 'guild',
+    leaderId: String(d.leaderId || ''),
+    leaderName: sanitizeCallsignForRules(d.leaderName),
+    isPublic: Boolean(d.isPublic),
+    level: Math.max(1, Math.min(10, Math.round(Number(d.level) || getGuildLevelInfo(xp).level))),
+    xp,
+    treasuryCredits: Math.max(0, Math.round(Number(d.treasuryCredits) || 0)),
+    memberCount: Math.max(1, Math.min(50, Math.round(Number(d.memberCount) || 1))),
+    isPreset: false,
+    updatedAtMs: toMs(d.updatedAt),
+  };
+}
+
+export async function listPublicCloudGuilds(maxEntries = 20): Promise<GuildRecord[]> {
+  const { db } = ensureFirebase();
+  const capped = Math.max(1, Math.min(25, Math.round(maxEntries)));
+  try {
+    const q = query(
+      collection(db, 'guilds'),
+      where('isPublic', '==', true),
+      limit(capped)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((docSnap) => mapDocToGuildRecord(docSnap.id, docSnap.data() as Record<string, unknown>))
+      .sort((a, b) => b.xp - a.xp || b.memberCount - a.memberCount);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'guilds');
+  }
+}
+
+export async function loadCloudGuildDetails(guildId: string): Promise<{
+  guild: GuildRecord;
+  members: GuildMemberRecord[];
+  logs: GuildLogEntry[];
+} | null> {
+  const { auth, db } = ensureFirebase();
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || !/^[a-zA-Z0-9_-]{3,64}$/.test(guildId)) {
+    return null;
+  }
+  const guildPath = `guilds/${guildId}`;
+  try {
+    const gSnap = await getDoc(doc(db, 'guilds', guildId));
+    if (!gSnap.exists()) return null;
+    const guild = mapDocToGuildRecord(gSnap.id, gSnap.data() as Record<string, unknown>);
+
+    const [membersSnap, logsSnap] = await Promise.all([
+      getDocs(query(collection(db, 'guilds', guildId, 'members'), limit(50))),
+      getDocs(query(collection(db, 'guilds', guildId, 'logs'), orderBy('createdAt', 'desc'), limit(20))),
+    ]);
+
+    const members: GuildMemberRecord[] = membersSnap.docs
+      .map((mSnap) => {
+        const d = mSnap.data();
+        const role: GuildRole =
+          d.role === 'leader' || d.role === 'officer' ? d.role : 'member';
+        return {
+          memberId: String(d.memberId || mSnap.id),
+          guildId,
+          callsign: sanitizeCallsignForRules(d.callsign),
+          classId: isValidClassId(d.classId) ? d.classId : DEFAULT_CLASS_ID,
+          role,
+          contributionXp: Math.max(0, Math.round(Number(d.contributionXp) || 0)),
+          donatedCredits: Math.max(0, Math.round(Number(d.donatedCredits) || 0)),
+          joinedAtMs: toMs(d.joinedAt),
+        };
+      })
+      .sort((a, b) => {
+        const rankOrder = { leader: 0, officer: 1, member: 2 };
+        return rankOrder[a.role] - rankOrder[b.role] || b.contributionXp - a.contributionXp;
+      });
+
+    const logs: GuildLogEntry[] = logsSnap.docs.map((lSnap) => {
+      const d = lSnap.data();
+      const kind: GuildLogKind =
+        d.kind === 'announcement' || d.kind === 'donation' || d.kind === 'milestone'
+          ? d.kind
+          : 'join';
+      return {
+        id: lSnap.id,
+        guildId,
+        authorId: String(d.authorId || ''),
+        authorName: sanitizeCallsignForRules(d.authorName),
+        kind,
+        message: sanitizeGuildLogMessage(d.message),
+        createdAtMs: toMs(d.createdAt),
+      };
+    });
+
+    return { guild, members, logs };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, guildPath);
+  }
+}
+
+export async function createCloudGuild(params: {
+  name: string;
+  tag: string;
+  motto: string;
+  factionId: OuterRimFactionId;
+  isPublic: boolean;
+  leaderCallsign: string;
+  leaderClassId: ClassId;
+}): Promise<{ guild: GuildRecord; members: GuildMemberRecord[]; logs: GuildLogEntry[] }> {
+  const { auth, db } = ensureFirebase();
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('Sign in with a verified Google account to found a Cloud Guild.');
+  }
+  const cleanName = sanitizeGuildName(params.name);
+  const cleanTag = sanitizeGuildTag(params.tag);
+  const cleanMotto = sanitizeGuildMotto(params.motto);
+  const cleanCallsign = sanitizeCallsignForRules(params.leaderCallsign);
+  if (cleanName.length < 3) throw new Error('Guild name must be 3–28 letters or numbers.');
+  if (cleanTag.length < 2) throw new Error('Guild tag must be 2–4 uppercase letters/numbers.');
+
+  const guildId = makeGuildSlugId(cleanTag);
+  const guildRef = doc(db, 'guilds', guildId);
+  const memberRef = doc(db, 'guilds', guildId, 'members', user.uid);
+  const logId = `log_init_${Date.now().toString(36)}`;
+  const logRef = doc(db, 'guilds', guildId, 'logs', logId);
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(guildRef, {
+      guildId,
+      name: cleanName,
+      tag: cleanTag,
+      motto: cleanMotto,
+      factionId: params.factionId,
+      leaderId: user.uid,
+      leaderName: cleanCallsign,
+      isPublic: Boolean(params.isPublic),
+      level: 1,
+      xp: 0,
+      treasuryCredits: 0,
+      memberCount: 1,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(memberRef, {
+      memberId: user.uid,
+      guildId,
+      callsign: cleanCallsign,
+      classId: isValidClassId(params.leaderClassId) ? params.leaderClassId : DEFAULT_CLASS_ID,
+      role: 'leader',
+      contributionXp: 0,
+      donatedCredits: 0,
+      joinedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(logRef, {
+      guildId,
+      authorId: user.uid,
+      authorName: cleanCallsign,
+      kind: 'milestone',
+      message: `${cleanCallsign} founded [${cleanTag}] ${cleanName}!`,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    const now = Date.now();
+    return {
+      guild: {
+        guildId,
+        name: cleanName,
+        tag: cleanTag,
+        motto: cleanMotto,
+        factionId: params.factionId,
+        leaderId: user.uid,
+        leaderName: cleanCallsign,
+        isPublic: Boolean(params.isPublic),
+        level: 1,
+        xp: 0,
+        treasuryCredits: 0,
+        memberCount: 1,
+        isPreset: false,
+        updatedAtMs: now,
+      },
+      members: [
+        {
+          memberId: user.uid,
+          guildId,
+          callsign: cleanCallsign,
+          classId: params.leaderClassId,
+          role: 'leader',
+          contributionXp: 0,
+          donatedCredits: 0,
+          joinedAtMs: now,
+        },
+      ],
+      logs: [
+        {
+          id: logId,
+          guildId,
+          authorId: user.uid,
+          authorName: cleanCallsign,
+          kind: 'milestone',
+          message: `${cleanCallsign} founded [${cleanTag}] ${cleanName}!`,
+          createdAtMs: now,
+        },
+      ],
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `guilds/${guildId}`);
+  }
+}
+
+export async function joinCloudGuild(params: {
+  guildId: string;
+  callsign: string;
+  classId: ClassId;
+}): Promise<{ guild: GuildRecord; members: GuildMemberRecord[]; logs: GuildLogEntry[] }> {
+  const { auth, db } = ensureFirebase();
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('Sign in with a verified Google account to join a Cloud Guild.');
+  }
+  const guildId = params.guildId.trim();
+  if (!/^[a-zA-Z0-9_-]{3,64}$/.test(guildId)) {
+    throw new Error('Invalid Guild ID format.');
+  }
+  const cleanCallsign = sanitizeCallsignForRules(params.callsign);
+  const guildRef = doc(db, 'guilds', guildId);
+  const memberRef = doc(db, 'guilds', guildId, 'members', user.uid);
+
+  try {
+    const gSnap = await getDoc(guildRef);
+    if (!gSnap.exists()) throw new Error('Guild charter not found.');
+    const gData = gSnap.data() as Record<string, unknown>;
+    if (!gData.isPublic) throw new Error('This guild is currently invite-only.');
+    const curCount = Math.max(1, Math.round(Number(gData.memberCount) || 1));
+    if (curCount >= 50) throw new Error('This guild has reached its 50-member cap.');
+
+    const existingMember = await getDoc(memberRef).catch(() => null);
+    if (!existingMember || !existingMember.exists()) {
+      const logId = `log_join_${Date.now().toString(36)}`;
+      const batch = writeBatch(db);
+      batch.set(memberRef, {
+        memberId: user.uid,
+        guildId,
+        callsign: cleanCallsign,
+        classId: isValidClassId(params.classId) ? params.classId : DEFAULT_CLASS_ID,
+        role: 'member',
+        contributionXp: 0,
+        donatedCredits: 0,
+        joinedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(guildRef, {
+        memberCount: curCount + 1,
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'guilds', guildId, 'logs', logId), {
+        guildId,
+        authorId: user.uid,
+        authorName: cleanCallsign,
+        kind: 'join',
+        message: `${cleanCallsign} joined the guild roster.`,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+    }
+    const details = await loadCloudGuildDetails(guildId);
+    if (!details) throw new Error('Failed to load guild roster after joining.');
+    return details;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `guilds/${guildId}`);
+  }
+}
+
+export async function leaveCloudGuild(guildId: string): Promise<void> {
+  const { auth, db } = ensureFirebase();
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+  const guildRef = doc(db, 'guilds', guildId);
+  const memberRef = doc(db, 'guilds', guildId, 'members', user.uid);
+  try {
+    const gSnap = await getDoc(guildRef);
+    if (!gSnap.exists()) return;
+    const gData = gSnap.data() as Record<string, unknown>;
+    if (gData.leaderId === user.uid) {
+      throw new Error('Guild leaders must disband the guild instead of leaving.');
+    }
+    const curCount = Math.max(2, Math.round(Number(gData.memberCount) || 2));
+    const batch = writeBatch(db);
+    batch.delete(memberRef);
+    batch.update(guildRef, {
+      memberCount: Math.max(1, curCount - 1),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `guilds/${guildId}/members/${user.uid}`);
+  }
+}
+
+export async function disbandCloudGuild(guildId: string): Promise<void> {
+  const { auth, db } = ensureFirebase();
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+  const guildRef = doc(db, 'guilds', guildId);
+  const memberRef = doc(db, 'guilds', guildId, 'members', user.uid);
+  try {
+    await deleteDoc(memberRef).catch(() => {});
+    await deleteDoc(guildRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `guilds/${guildId}`);
+  }
+}
+
+export async function contributeToCloudGuild(params: {
+  guildId: string;
+  callsign: string;
+  classId: ClassId;
+  addXp: number;
+  addCredits: number;
+  logMessage?: string;
+}): Promise<{ guild: GuildRecord; members: GuildMemberRecord[]; logs: GuildLogEntry[] } | null> {
+  const { auth, db } = ensureFirebase();
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return null;
+  const guildRef = doc(db, 'guilds', params.guildId);
+  const memberRef = doc(db, 'guilds', params.guildId, 'members', user.uid);
+  const safeAddXp = Math.max(0, Math.min(5000, Math.round(params.addXp)));
+  const safeAddCr = Math.max(0, Math.min(100000, Math.round(params.addCredits)));
+  const cleanCallsign = sanitizeCallsignForRules(params.callsign);
+
+  try {
+    const [gSnap, mSnap] = await Promise.all([getDoc(guildRef), getDoc(memberRef)]);
+    if (!gSnap.exists() || !mSnap.exists()) return null;
+    const gData = gSnap.data() as Record<string, unknown>;
+    const mData = mSnap.data() as Record<string, unknown>;
+    const nextXp = Math.min(1000000, Math.max(0, Math.round(Number(gData.xp) || 0)) + safeAddXp);
+    const nextLevel = getGuildLevelInfo(nextXp).level;
+    const nextTreasury = Math.min(
+      100000000,
+      Math.max(0, Math.round(Number(gData.treasuryCredits) || 0)) + safeAddCr
+    );
+    const nextMemberXp = Math.min(
+      1000000,
+      Math.max(0, Math.round(Number(mData.contributionXp) || 0)) + safeAddXp
+    );
+    const nextMemberCr = Math.min(
+      100000000,
+      Math.max(0, Math.round(Number(mData.donatedCredits) || 0)) + safeAddCr
+    );
+
+    const batch = writeBatch(db);
+    batch.update(guildRef, {
+      xp: nextXp,
+      level: nextLevel,
+      treasuryCredits: nextTreasury,
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(memberRef, {
+      callsign: cleanCallsign,
+      classId: isValidClassId(params.classId) ? params.classId : DEFAULT_CLASS_ID,
+      contributionXp: nextMemberXp,
+      donatedCredits: nextMemberCr,
+      updatedAt: serverTimestamp(),
+    });
+    if (params.logMessage) {
+      const msg = sanitizeGuildLogMessage(params.logMessage);
+      if (msg) {
+        const logId = `log_contrib_${Date.now().toString(36)}`;
+        batch.set(doc(db, 'guilds', params.guildId, 'logs', logId), {
+          guildId: params.guildId,
+          authorId: user.uid,
+          authorName: cleanCallsign,
+          kind: safeAddCr > 0 ? 'donation' : 'milestone',
+          message: msg,
+          createdAt: serverTimestamp(),
+        });
+      }
+    }
+    await batch.commit();
+    return await loadCloudGuildDetails(params.guildId);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `guilds/${params.guildId}`);
+  }
+}
+
+export async function postCloudGuildAnnouncement(params: {
+  guildId: string;
+  callsign: string;
+  message: string;
+}): Promise<void> {
+  const { auth, db } = ensureFirebase();
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+  const cleanMsg = sanitizeGuildLogMessage(params.message);
+  if (!cleanMsg) return;
+  const logId = `log_msg_${Date.now().toString(36)}`;
+  const path = `guilds/${params.guildId}/logs/${logId}`;
+  try {
+    await setDoc(doc(db, 'guilds', params.guildId, 'logs', logId), {
+      guildId: params.guildId,
+      authorId: user.uid,
+      authorName: sanitizeCallsignForRules(params.callsign),
+      kind: 'announcement',
+      message: cleanMsg,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateCloudGuildCharter(params: {
+  guildId: string;
+  name: string;
+  motto: string;
+  factionId: OuterRimFactionId;
+  isPublic: boolean;
+}): Promise<void> {
+  const { auth, db } = ensureFirebase();
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+  const path = `guilds/${params.guildId}`;
+  try {
+    await updateDoc(doc(db, 'guilds', params.guildId), {
+      name: sanitizeGuildName(params.name),
+      motto: sanitizeGuildMotto(params.motto),
+      factionId: params.factionId,
+      isPublic: Boolean(params.isPublic),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function setCloudGuildMemberRole(
+  guildId: string,
+  targetMemberId: string,
+  nextRole: 'officer' | 'member'
+): Promise<void> {
+  const { auth, db } = ensureFirebase();
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+  const path = `guilds/${guildId}/members/${targetMemberId}`;
+  try {
+    await updateDoc(doc(db, 'guilds', guildId, 'members', targetMemberId), {
+      role: nextRole,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function kickCloudGuildMember(guildId: string, targetMemberId: string): Promise<void> {
+  const { auth, db } = ensureFirebase();
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+  const guildRef = doc(db, 'guilds', guildId);
+  const memberRef = doc(db, 'guilds', guildId, 'members', targetMemberId);
+  try {
+    const gSnap = await getDoc(guildRef);
+    if (!gSnap.exists()) return;
+    const curCount = Math.max(2, Math.round(Number(gSnap.data().memberCount) || 2));
+    const batch = writeBatch(db);
+    batch.delete(memberRef);
+    batch.update(guildRef, {
+      memberCount: Math.max(1, curCount - 1),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `guilds/${guildId}/members/${targetMemberId}`);
+  }
+}
+

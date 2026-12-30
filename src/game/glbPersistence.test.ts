@@ -33,7 +33,8 @@ import { extractModelFilesFromZip, isModelCompanionImageFile } from './modelPack
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as THREE from 'three';
-import { inspectModelFile, normalizeGlbMaterials } from './glbLoader';
+import { inspectModelFile, normalizeGlbMaterials, synthesizeHumanoidLocomotionClip } from './glbLoader';
+import { createAllBakedStormtrooperClips } from './bakedStormtrooperAnims';
 import { DEFAULT_BUNDLED_TEXTURE_MANIFEST, prepareCanvasTextureForSize } from './textureStore';
 
 function installMockIndexedDb() {
@@ -351,5 +352,158 @@ test('prepareCanvasTextureForSize disposes CanvasTexture when resizing so WebGL2
   assert.equal(disposeCount, 2);
   assert.equal(fakeCanvas.width, 512);
   assert.equal(fakeCanvas.height, 512);
+});
+
+test('Baked Patrol Rifle Idle and Walk clips are valid and permanently wired to patrols and player', () => {
+  const clips = createAllBakedStormtrooperClips();
+  const idleClip = clips.find((c) => c.name === 'Patrol Rifle Idle');
+  const walkClip = clips.find((c) => c.name === 'Patrol Rifle Walk');
+
+  assert.ok(idleClip, 'Expected baked Patrol Rifle Idle clip');
+  assert.ok(walkClip, 'Expected baked Patrol Rifle Walk clip');
+  assert.ok(idleClip.duration > 5.5 && idleClip.duration < 6.2, `Unexpected idle duration: ${idleClip.duration}`);
+  assert.ok(walkClip.duration > 1.1 && walkClip.duration < 1.5, `Unexpected walk duration: ${walkClip.duration}`);
+  assert.equal(idleClip.tracks.length, 23);
+  assert.equal(walkClip.tracks.length, 23);
+
+  for (const clip of [idleClip, walkClip]) {
+    for (const track of clip.tracks) {
+      assert.ok(track.times.length >= 2, `${clip.name}:${track.name} should have keyframes`);
+      for (let i = 0; i < track.values.length; i++) {
+        assert.ok(Number.isFinite(track.values[i]), `${clip.name}:${track.name} has non-finite value`);
+      }
+    }
+  }
+
+  const trooperAsset = DEFAULT_BUNDLED_MANIFEST.assets.find(
+    (a) => a.id === DEFAULT_STORMTROOPER_GLB_ASSET_ID
+  );
+  assert.ok(trooperAsset?.clipNames?.includes('Patrol Rifle Idle'));
+  assert.ok(trooperAsset?.clipNames?.includes('Patrol Rifle Walk'));
+
+  for (const slotKey of ['player', 'npc_guard'] as const) {
+    const slot = DEFAULT_BUNDLED_MANIFEST.slots[slotKey];
+    assert.equal(slot?.clipMap?.idle, 'Patrol Rifle Idle');
+    assert.equal(slot?.clipMap?.idle_3, 'Patrol Rifle Idle');
+    assert.equal(slot?.clipMap?.walk, 'Patrol Rifle Walk');
+  }
+
+  const diskManifestPath = path.resolve(process.cwd(), 'public/models/manifest.json');
+  const diskManifest = JSON.parse(fs.readFileSync(diskManifestPath, 'utf8'));
+  for (const slotKey of ['player', 'npc_guard'] as const) {
+    assert.equal(diskManifest.slots?.[slotKey]?.clipMap?.idle, 'Patrol Rifle Idle');
+    assert.equal(diskManifest.slots?.[slotKey]?.clipMap?.idle_3, 'Patrol Rifle Idle');
+    assert.equal(diskManifest.slots?.[slotKey]?.clipMap?.walk, 'Patrol Rifle Walk');
+  }
+  assert.equal(diskManifest.slots?.npc_female?.clipMap?.idle, 'Take 001');
+  assert.equal(DEFAULT_BUNDLED_MANIFEST.slots.npc_female?.clipMap?.walk, undefined);
+});
+
+test('Jyn Erso material normalization fixes omitted-PBR metallic face and enables double-sided hair/cloth', () => {
+  const root = new THREE.Group();
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const faceTex = new THREE.DataTexture(new Uint8Array([220, 180, 160, 255]), 1, 1);
+  const bodyTex = new THREE.DataTexture(new Uint8Array([40, 38, 36, 255]), 1, 1);
+
+  // Matches glTF 2.0 default when LA_hero_face omits metallicFactor/roughnessFactor (both 1.0)
+  const faceMesh = new THREE.Mesh(
+    geo,
+    new THREE.MeshStandardMaterial({
+      name: 'LA_hero_face',
+      map: faceTex,
+      metalness: 1.0,
+      roughness: 1.0,
+    })
+  );
+  faceMesh.name = 'Object_10';
+
+  const bodyMesh = new THREE.Mesh(
+    geo,
+    new THREE.MeshPhysicalMaterial({
+      name: 'LA_HERO_BODY',
+      map: bodyTex,
+      metalness: 0.0,
+      roughness: 0.5,
+      specularIntensity: 0.0,
+    })
+  );
+  bodyMesh.name = 'Object_8';
+
+  root.add(faceMesh, bodyMesh);
+  normalizeGlbMaterials(root);
+
+  const outFace = faceMesh.material as unknown as THREE.MeshPhongMaterial;
+  const outBody = bodyMesh.material as unknown as THREE.MeshPhongMaterial;
+
+  assert.equal(outFace.isMeshPhongMaterial, true);
+  assert.equal(outBody.isMeshPhongMaterial, true);
+  assert.equal(outFace.side, THREE.DoubleSide);
+  assert.equal(outBody.side, THREE.DoubleSide);
+  assert.ok(outFace.specular.r < 0.15, `Expected matte skin specular on LA_hero_face, got ${outFace.specular.r}`);
+  assert.ok(outBody.specular.r < 0.15, `Expected matte cloth specular on LA_HERO_BODY, got ${outBody.specular.r}`);
+  assert.ok(outFace.emissive.r > 0, 'Expected subtle warm ambient bounce on LA_hero_face');
+  assert.ok(outBody.emissive.r > 0, 'Expected subtle dark-shadow lift on LA_HERO_BODY');
+  assert.ok((outFace.map?.anisotropy ?? 1) >= 4, 'Expected anisotropic filtering on face texture');
+});
+
+test('synthesizeHumanoidLocomotionClip builds full-body 23-track seamless walk and run clips for jyn_erso.glb', () => {
+  const glbPath = path.resolve(process.cwd(), 'public/models/jyn_erso.glb');
+  assert.ok(fs.existsSync(glbPath), 'Expected public/models/jyn_erso.glb on disk');
+
+  const buf = fs.readFileSync(glbPath);
+  const jsonLen = buf.readUInt32LE(12);
+  const gltf = JSON.parse(buf.toString('utf8', 20, 20 + jsonLen));
+  const skinJointSet = new Set<number>(gltf.skins[0].joints);
+
+  const nodes: THREE.Object3D[] = gltf.nodes.map((n: any, i: number) => {
+    const obj = skinJointSet.has(i) ? new THREE.Bone() : new THREE.Object3D();
+    obj.name = THREE.PropertyBinding.sanitizeNodeName(n.name || `node_${i}`);
+    if (n.matrix) {
+      obj.matrix.fromArray(n.matrix);
+      obj.matrix.decompose(obj.position, obj.quaternion, obj.scale);
+    } else {
+      if (n.translation) obj.position.fromArray(n.translation);
+      if (n.rotation) obj.quaternion.fromArray(n.rotation);
+      if (n.scale) obj.scale.fromArray(n.scale);
+    }
+    return obj;
+  });
+  gltf.nodes.forEach((n: any, i: number) => {
+    if (n.children) n.children.forEach((c: number) => nodes[i].add(nodes[c]));
+  });
+  const root = new THREE.Group();
+  gltf.scenes[0].nodes.forEach((ni: number) => root.add(nodes[ni]));
+  root.updateMatrixWorld(true);
+
+  const walkClip = synthesizeHumanoidLocomotionClip(root, 'walk');
+  const runClip = synthesizeHumanoidLocomotionClip(root, 'run');
+  assert.ok(walkClip, 'Expected synthesized walk clip for Jyn Erso');
+  assert.ok(runClip, 'Expected synthesized run clip for Jyn Erso');
+  assert.equal(walkClip.tracks.length, 23, `Expected 23 full-body tracks, got ${walkClip.tracks.length}`);
+  assert.equal(runClip.tracks.length, 23);
+
+  const trackNames = new Set(walkClip.tracks.map((t) => t.name));
+  assert.ok(trackNames.has('mixamorigSpine_15.quaternion'), 'Spine_15 should be cleanly matched without suffix collision');
+  assert.ok(trackNames.has('mixamorigSpine1_16.quaternion'));
+  assert.ok(trackNames.has('mixamorigSpine2_17.quaternion'));
+  assert.ok(trackNames.has('mixamorigLeftArm_19.quaternion'));
+  assert.ok(trackNames.has('mixamorigRightArm_42.quaternion'));
+  assert.ok(trackNames.has('mixamorigLeftFoot_7.quaternion'));
+  assert.ok(trackNames.has('mixamorigRightFoot_12.quaternion'));
+
+  // Verify seamless loop & finite keyframes
+  for (const track of walkClip.tracks) {
+    const stride = track.getValueSize();
+    for (let i = 0; i < track.values.length; i++) {
+      assert.ok(Number.isFinite(track.values[i]), `${track.name} has non-finite value`);
+    }
+    const lastStart = track.values.length - stride;
+    for (let k = 0; k < stride; k++) {
+      assert.ok(
+        Math.abs(track.values[k] - track.values[lastStart + k]) < 1e-4,
+        `${track.name} loop seam mismatch at component ${k}`
+      );
+    }
+  }
 });
 

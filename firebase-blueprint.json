@@ -2,7 +2,7 @@
   "entities": {
     "CharacterProfile": {
       "title": "CharacterProfile",
-      "description": "Persistent Outer Rim spacer profile, vitals, credits, quest progression, companion droid, and inventory.",
+      "description": "Persistent Outer Rim spacer profile, vitals, credits, quest progression, companion droid, faction standings, guild link, and inventory.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -26,7 +26,18 @@
         },
         "zone": {
           "type": "string",
-          "enum": ["cantina", "spaceport", "jundland", "mos_espa", "casino", "jabbas_palace"],
+          "enum": [
+            "cantina",
+            "spaceport",
+            "jundland",
+            "mos_espa",
+            "wattos_shop",
+            "mos_espa_cantina",
+            "mos_espa_armory",
+            "casino",
+            "jabbas_palace",
+            "player_house"
+          ],
           "description": "Last saved planetary zone."
         },
         "playerPos": {
@@ -99,7 +110,19 @@
         },
         "factionStanding": {
           "type": "object",
-          "description": "Faction reputation scores across Guild, Syndicate, and Spacers."
+          "description": "Faction reputation scores across Guild, Syndicate, Spacers, Hutt Cartel, and Jawa Clans plus pledgedFaction and contractsCompleted."
+        },
+        "guildId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Optional active player Guild document ID (or null)."
+        },
+        "guildTag": {
+          "type": "string",
+          "maxLength": 4,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "Optional cached uppercase Guild tag (or null)."
         },
         "carkoonBountyStage": {
           "type": "number",
@@ -228,6 +251,187 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Guild": {
+      "title": "Guild",
+      "description": "Player-founded Outer Rim Guild charter with faction alignment, level, XP, and shared treasury (zero PII).",
+      "type": "object",
+      "properties": {
+        "guildId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 28,
+          "pattern": "^[a-zA-Z0-9 _'\\-]+$"
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "motto": {
+          "type": "string",
+          "maxLength": 96
+        },
+        "factionId": {
+          "type": "string",
+          "enum": ["guild", "syndicate", "spacers", "hutt_cartel", "jawa_clans"]
+        },
+        "leaderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "leaderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "pattern": "^[a-zA-Z0-9 _'\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "level": {
+          "type": "number"
+        },
+        "xp": {
+          "type": "number"
+        },
+        "treasuryCredits": {
+          "type": "number"
+        },
+        "memberCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "guildId",
+        "name",
+        "tag",
+        "motto",
+        "factionId",
+        "leaderId",
+        "leaderName",
+        "isPublic",
+        "level",
+        "xp",
+        "treasuryCredits",
+        "memberCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GuildMember": {
+      "title": "GuildMember",
+      "description": "Membership record stored in /guilds/{guildId}/members/{memberId} subcollection.",
+      "type": "object",
+      "properties": {
+        "memberId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "guildId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "callsign": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "pattern": "^[a-zA-Z0-9 _'\\-]+$"
+        },
+        "classId": {
+          "type": "string",
+          "enum": ["bounty_hunter", "smuggler", "heavy_trooper", "shadow_scout"]
+        },
+        "role": {
+          "type": "string",
+          "enum": ["leader", "officer", "member"]
+        },
+        "contributionXp": {
+          "type": "number"
+        },
+        "donatedCredits": {
+          "type": "number"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "memberId",
+        "guildId",
+        "callsign",
+        "classId",
+        "role",
+        "contributionXp",
+        "donatedCredits",
+        "joinedAt",
+        "updatedAt"
+      ]
+    },
+    "GuildLog": {
+      "title": "GuildLog",
+      "description": "Guild bulletin announcement or activity log entry stored in /guilds/{guildId}/logs/{logId}.",
+      "type": "object",
+      "properties": {
+        "guildId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "pattern": "^[a-zA-Z0-9 _'\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["announcement", "donation", "milestone", "join"]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["guildId", "authorId", "authorName", "kind", "message", "createdAt"]
     }
   },
   "firestore": {
@@ -246,6 +450,18 @@
     "/timeTrialSwoop/{userId}": {
       "schema": { "$ref": "#/entities/TimeTrialRun" },
       "description": "Shared Jundland Canyon Zephyr-G Swoop Bike time trial personal-best records keyed by owner userId."
+    },
+    "/guilds/{guildId}": {
+      "schema": { "$ref": "#/entities/Guild" },
+      "description": "Player-founded Outer Rim Guilds keyed by validated guild slug ID."
+    },
+    "/guilds/{guildId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/GuildMember" },
+      "description": "Subcollection of verified guild members keyed by member Firebase UID."
+    },
+    "/guilds/{guildId}/logs/{logId}": {
+      "schema": { "$ref": "#/entities/GuildLog" },
+      "description": "Subcollection of guild announcements, treasury donations, and milestone entries."
     }
   }
 }

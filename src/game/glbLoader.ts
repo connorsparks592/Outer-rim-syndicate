@@ -31,6 +31,7 @@ import {
   type GlbZonePlacement,
 } from './glbStore';
 import { createAllBakedStormtrooperClips } from './bakedStormtrooperAnims';
+import { mergeOccupancyGridToBoxes } from './collisionPhysics';
 
 export interface ParsedModelBundle {
   scene: THREE.Group;
@@ -505,6 +506,7 @@ export interface GlbStaticInstance {
   innerRoot: THREE.Group;
   mixer: THREE.AnimationMixer | null;
   collider: GlbWorldBoxCollider | null;
+  interiorWallBoxes: GlbWorldBoxCollider[];
   applyPlacement: (p: GlbZonePlacement, groundHeight: number) => void;
   update: (dt: number) => void;
   dispose: () => void;
@@ -1713,16 +1715,60 @@ export function normalizeGlbMaterials(
         }
 
         if (srcStd.isMeshStandardMaterial && convertStandardToPhong) {
-          const metal = typeof srcStd.metalness === 'number' ? srcStd.metalness : 0.12;
-          const rough = typeof srcStd.roughness === 'number' ? srcStd.roughness : 0.72;
-          const specShade = THREE.MathUtils.clamp(0.14 + metal * 0.28 + (1 - rough) * 0.18, 0.08, 0.48);
+          // glTF 2.0 defaults omitted metallicFactor & roughnessFactor to 1.0/1.0, which makes untagged
+          // human face/cloth materials (like Jyn Erso's LA_hero_face) look greasy/metallic unless corrected.
+          const isOmittedPbrDefault =
+            !srcStd.metalnessMap &&
+            !srcStd.roughnessMap &&
+            srcStd.metalness >= 0.9 &&
+            srcStd.roughness >= 0.9;
+          const isHeroFaceMat =
+            matLowerName.includes('hero_face') ||
+            matLowerName.includes('face') ||
+            matLowerName.includes('skin');
+          const isHeroBodyMat = matLowerName.includes('hero_body');
+          const metal =
+            isOmittedPbrDefault || isHeroFaceMat
+              ? 0.0
+              : typeof srcStd.metalness === 'number'
+              ? srcStd.metalness
+              : 0.12;
+          const rough = isOmittedPbrDefault
+            ? 0.8
+            : typeof srcStd.roughness === 'number'
+            ? srcStd.roughness
+            : 0.72;
+          let specShade = THREE.MathUtils.clamp(0.14 + metal * 0.28 + (1 - rough) * 0.18, 0.08, 0.48);
+          if (srcPhys.isMeshPhysicalMaterial && typeof srcPhys.specularIntensity === 'number' && srcPhys.specularIntensity < 0.99) {
+            specShade = THREE.MathUtils.clamp(specShade * Math.max(0.28, srcPhys.specularIntensity), 0.06, 0.36);
+          }
+          let shininess = THREE.MathUtils.clamp(Math.round((1 - rough) * 52 + 10), 10, 56);
+          const emissiveOut = srcStd.emissive ? srcStd.emissive.clone() : new THREE.Color(0x000000);
+          let specularColor = new THREE.Color(specShade, specShade, specShade);
+
+          if (isHeroFaceMat) {
+            // Soft matte skin & quilted fabric specular + gentle warm bounce so faces stay crisp in dim interiors
+            specularColor = new THREE.Color(0x161210);
+            shininess = 14;
+            if (!srcStd.emissiveMap && emissiveOut.getHex() === 0x000000) {
+              emissiveOut.setHex(0x120d0a);
+            }
+          } else if (isHeroBodyMat) {
+            // Dark hair/tactical jacket/trousers: matte cloth specular + gentle shadow lift so details don't crush to black
+            specularColor = new THREE.Color(0x1b1815);
+            shininess = 15;
+            if (!srcStd.emissiveMap && emissiveOut.getHex() === 0x000000) {
+              emissiveOut.setHex(0x1a1714);
+            }
+          }
+
           const phong = new THREE.MeshPhongMaterial({
             name: srcStd.name,
             color: srcStd.color ? srcStd.color.clone() : new THREE.Color(0xffffff),
             map: srcStd.map ?? null,
             normalMap: srcStd.normalMap ?? null,
             normalScale: srcStd.normalScale ? srcStd.normalScale.clone() : undefined,
-            emissive: srcStd.emissive ? srcStd.emissive.clone() : new THREE.Color(0x000000),
+            emissive: emissiveOut,
             emissiveMap: srcStd.emissiveMap ?? null,
             emissiveIntensity: srcStd.emissiveIntensity ?? 1,
             alphaMap: srcStd.alphaMap ?? null,
@@ -1730,16 +1776,17 @@ export function normalizeGlbMaterials(
             transparent: safeTransparent,
             opacity: safeOpacity,
             depthWrite: isTransmissiveGlass ? false : srcStd.depthWrite,
-            side: srcStd.side,
+            side: isHeroBodyMat || isHeroFaceMat ? THREE.DoubleSide : srcStd.side,
             vertexColors: srcStd.vertexColors,
-            specular: new THREE.Color(specShade, specShade, specShade),
-            shininess: THREE.MathUtils.clamp(Math.round((1 - rough) * 52 + 10), 10, 56),
+            specular: specularColor,
+            shininess,
           });
           if (phong.map) {
             if (isBrokenOrPlaceholderTexture(phong.map)) {
               applyMissingMapMaterialFallback(phong, astromechRole);
             } else {
               phong.map.colorSpace = THREE.SRGBColorSpace;
+              phong.map.anisotropy = Math.max(phong.map.anisotropy || 1, glbTextureAnisotropy);
               phong.map.needsUpdate = true;
             }
           } else if (astromechRole) {
@@ -1763,6 +1810,10 @@ export function normalizeGlbMaterials(
           }
 
           if (std.isMeshStandardMaterial) {
+            if (!std.metalnessMap && !std.roughnessMap && std.metalness >= 0.9 && std.roughness >= 0.9) {
+              std.metalness = 0.0;
+              std.roughness = 0.8;
+            }
             if (!std.metalnessMap && std.metalness < 0.35) {
               std.roughness = Math.max(std.roughness, 0.58);
             }
@@ -1773,6 +1824,7 @@ export function normalizeGlbMaterials(
                 applyMissingMapMaterialFallback(clone, astromechRole);
               } else {
                 std.map.colorSpace = THREE.SRGBColorSpace;
+                std.map.anisotropy = Math.max(std.map.anisotropy || 1, glbTextureAnisotropy);
                 std.map.needsUpdate = true;
               }
             }
@@ -1780,6 +1832,7 @@ export function normalizeGlbMaterials(
           const phong = clone as THREE.MeshPhongMaterial;
           if (phong.map && !isBrokenOrPlaceholderTexture(phong.map)) {
             phong.map.colorSpace = THREE.SRGBColorSpace;
+            phong.map.anisotropy = Math.max(phong.map.anisotropy || 1, glbTextureAnisotropy);
             phong.map.needsUpdate = true;
             const colorHex = phong.color ? phong.color.getHex() : 0xffffff;
             const emissiveHex = phong.emissive ? phong.emissive.getHex() : 0x000000;
@@ -1829,6 +1882,7 @@ export function normalizeGlbMaterials(
                 applyMissingMapMaterialFallback(clone, astromechRole);
               } else {
                 lamb.map.colorSpace = THREE.SRGBColorSpace;
+                lamb.map.anisotropy = Math.max(lamb.map.anisotropy || 1, glbTextureAnisotropy);
                 lamb.map.needsUpdate = true;
               }
             }
@@ -1854,7 +1908,10 @@ export function normalizeGlbMaterials(
           lowerName.includes('fourrure') ||
           lowerName.includes('fur') ||
           lowerName.includes('hair') ||
-          lowerName.includes('sheet')
+          lowerName.includes('sheet') ||
+          matLowerName.includes('hero_body') ||
+          matLowerName.includes('hero_face') ||
+          matLowerName.includes('hair')
         ) {
           clone.side = THREE.DoubleSide;
         }
@@ -1867,10 +1924,16 @@ export function normalizeGlbMaterials(
 }
 
 function cleanBoneName(name: string): string {
-  return name
+  let cleaned = name
     .toLowerCase()
-    .replace(/^(mixamorig|bip01|armature|skeleton|rig)[:_\s.-]*/g, '')
-    .replace(/[^a-z0-9]/g, '');
+    .replace(/^(mixamorig|bip01|armature|skeleton|rig)[:_\s.-]*/g, '');
+  // Strip Sketchfab export numeric node-index suffixes (e.g. Spine_15 -> Spine, Spine1_16 -> Spine1,
+  // spine_01_02 -> spine_01, Hips_4 -> Hips) while keeping canonical numbered joints like spine_01/neck_01.
+  const keepCanonicalNumbered = /^(spine|neck|index|middle|ring|pinky|thumb)_0?[1-4]$/.test(cleaned);
+  if (!keepCanonicalNumbered) {
+    cleaned = cleaned.replace(/_0*\d+$/, '');
+  }
+  return cleaned.replace(/[^a-z0-9]/g, '');
 }
 
 /**
@@ -2335,6 +2398,283 @@ function retargetClipToCharacterHierarchy(
   return new THREE.AnimationClip(`retarget_${sourceClip.name || 'clip'}`, duration, tracks);
 }
 
+/**
+ * Synthesizes a smooth, anatomically grounded full-body humanoid walk or run AnimationClip
+ * directly in the target skeleton's measured bone frames (works across Mixamo, UE4, Sketchfab,
+ * Unity & Blender rigs). Provides double-knee-action gait, ankle/toe roll-through, pelvic sway,
+ * spine counter-rotation, relaxed pendulum arm swing, and head stabilization.
+ */
+export function synthesizeHumanoidLocomotionClip(
+  root: THREE.Object3D,
+  mode: 'walk' | 'run' = 'walk',
+  opts?: { armTuckRad?: number }
+): THREE.AnimationClip | null {
+  root.updateMatrixWorld(true);
+  const bones = detectRetargetBones(root);
+  if (!bones.hips || !bones.leftLeg || !bones.rightLeg || !bones.leftShin || !bones.rightShin) {
+    return null;
+  }
+  const basis = measureCharacterBasis(root, bones);
+
+  const isRun = mode === 'run';
+  const duration = isRun ? 0.68 : 1.0;
+  const steps = 32;
+  const times = new Float32Array(steps + 1);
+  for (let i = 0; i <= steps; i++) {
+    times[i] = (i / steps) * duration;
+  }
+
+  // Measure rest-pose arm outward flare so wide A/T-pose rigs tuck naturally beside the torso
+  const pA = new THREE.Vector3();
+  const pB = new THREE.Vector3();
+  const measureFlare = (upper?: THREE.Object3D, lower?: THREE.Object3D): number => {
+    if (!upper || !lower) return 0;
+    upper.getWorldPosition(pA);
+    lower.getWorldPosition(pB);
+    pB.sub(pA);
+    if (pB.lengthSq() < 1e-4) return 0;
+    const out = Math.abs(pB.dot(basis.left));
+    const down = Math.max(0.01, -pB.dot(basis.up));
+    const flare = Math.atan2(out, down);
+    return Math.max(0, flare - 0.14);
+  };
+  const baseTuck = opts?.armTuckRad ?? 0.08;
+  const leftArmTuck = Math.min(0.65, Math.max(baseTuck, measureFlare(bones.leftArm, bones.leftForearm) * 0.85));
+  const rightArmTuck = Math.min(0.65, Math.max(baseTuck, measureFlare(bones.rightArm, bones.rightForearm) * 0.85));
+
+  interface LocalAxisFrame {
+    bone: THREE.Object3D;
+    restQuat: THREE.Quaternion;
+    localLeft: THREE.Vector3;
+    localUp: THREE.Vector3;
+    localForward: THREE.Vector3;
+  }
+
+  const frames = new Map<RetargetBoneRole, LocalAxisFrame>();
+  const qW = new THREE.Quaternion();
+  const qWInv = new THREE.Quaternion();
+  (Object.keys(bones) as RetargetBoneRole[]).forEach((role) => {
+    const b = bones[role];
+    if (!b || !b.name) return;
+    b.getWorldQuaternion(qW);
+    qWInv.copy(qW).invert();
+    frames.set(role, {
+      bone: b,
+      restQuat: b.quaternion.clone(),
+      localLeft: basis.left.clone().applyQuaternion(qWInv).normalize(),
+      localUp: basis.up.clone().applyQuaternion(qWInv).normalize(),
+      localForward: basis.forward.clone().applyQuaternion(qWInv).normalize(),
+    });
+  });
+
+  const tracks: THREE.KeyframeTrack[] = [];
+  const qPitch = new THREE.Quaternion();
+  const qYaw = new THREE.Quaternion();
+  const qRoll = new THREE.Quaternion();
+  const qOut = new THREE.Quaternion();
+  const qPrev = new THREE.Quaternion();
+
+  const buildQuatTrack = (
+    role: RetargetBoneRole,
+    sampler: (phi: number) => [number, number, number]
+  ) => {
+    const f = frames.get(role);
+    if (!f) return;
+    const values = new Float32Array((steps + 1) * 4);
+    for (let i = 0; i <= steps; i++) {
+      const phi = (i === steps ? 0 : i / steps) * Math.PI * 2;
+      const [pitch, yaw, roll] = sampler(phi);
+      qOut.copy(f.restQuat);
+      if (pitch !== 0) {
+        qPitch.setFromAxisAngle(f.localLeft, pitch);
+        qOut.multiply(qPitch);
+      }
+      if (yaw !== 0) {
+        qYaw.setFromAxisAngle(f.localUp, yaw);
+        qOut.multiply(qYaw);
+      }
+      if (roll !== 0) {
+        qRoll.setFromAxisAngle(f.localForward, roll);
+        qOut.multiply(qRoll);
+      }
+      qOut.normalize();
+      if (i > 0 && qOut.dot(qPrev) < 0) {
+        qOut.set(-qOut.x, -qOut.y, -qOut.z, -qOut.w);
+      }
+      qPrev.copy(qOut);
+      values[i * 4 + 0] = qOut.x;
+      values[i * 4 + 1] = qOut.y;
+      values[i * 4 + 2] = qOut.z;
+      values[i * 4 + 3] = qOut.w;
+    }
+    tracks.push(new THREE.QuaternionKeyframeTrack(`${f.bone.name}.quaternion`, times, values));
+  };
+
+  // Biomechanical gait helpers:
+  // phi = 0: left foot heel-strike forward, right foot toe-off behind
+  // phi = pi/2: left mid-stance, right passing swing
+  // phi = pi: right heel-strike forward, left toe-off behind
+  // phi = 3*pi/2: right mid-stance, left passing swing
+  const bump = (angle: number, center: number, width: number): number => {
+    let d = angle - center;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    const t = d / width;
+    return Math.exp(-t * t);
+  };
+
+  // Hips translation (vertical double-frequency gait bob + subtle lateral weight transfer)
+  if (bones.hips.name) {
+    const hipsRestPos = bones.hips.position.clone();
+    const hipsParentUp = new THREE.Vector3(0, 1, 0);
+    const hipsParentLeft = new THREE.Vector3(1, 0, 0);
+    const hipsParentScale = new THREE.Vector3(1, 1, 1);
+    if (bones.hips.parent) {
+      bones.hips.parent.getWorldQuaternion(qW);
+      qWInv.copy(qW).invert();
+      hipsParentUp.copy(basis.up).applyQuaternion(qWInv).normalize();
+      hipsParentLeft.copy(basis.left).applyQuaternion(qWInv).normalize();
+      bones.hips.parent.getWorldScale(hipsParentScale);
+    }
+    const worldToHipsLocal = basis.height / Math.max(0.0001, hipsParentScale.y);
+    const bobAmp = (isRun ? 0.036 : 0.017) * worldToHipsLocal;
+    const swayAmp = (isRun ? 0.01 : 0.012) * worldToHipsLocal;
+    const posValues = new Float32Array((steps + 1) * 3);
+    const pTmp = new THREE.Vector3();
+    for (let i = 0; i <= steps; i++) {
+      const phi = (i === steps ? 0 : i / steps) * Math.PI * 2;
+      // Peaks at mid-stance (phi = pi/2, 3*pi/2), dips gently at heel-strike (phi = 0, pi)
+      const verticalOffset = (-Math.cos(2 * phi) * 0.5 + 0.15) * bobAmp;
+      // Shifts smoothly over the stance foot (+left during left mid-stance at phi=pi/2)
+      const lateralOffset = Math.sin(phi) * swayAmp;
+      pTmp
+        .copy(hipsRestPos)
+        .addScaledVector(hipsParentUp, verticalOffset)
+        .addScaledVector(hipsParentLeft, lateralOffset);
+      posValues[i * 3 + 0] = pTmp.x;
+      posValues[i * 3 + 1] = pTmp.y;
+      posValues[i * 3 + 2] = pTmp.z;
+    }
+    tracks.push(new THREE.VectorKeyframeTrack(`${bones.hips.name}.position`, times, posValues));
+  }
+
+  // Pelvis rotation: subtle forward tilt, yaw into advancing leg, and natural hip drop over stance leg
+  const hipYawAmp = isRun ? 0.13 : 0.085;
+  const hipRollAmp = isRun ? 0.04 : 0.048;
+  buildQuatTrack('hips', (phi) => [
+    isRun ? 0.05 : 0.02,
+    -Math.cos(phi) * hipYawAmp,
+    Math.sin(phi) * hipRollAmp,
+  ]);
+
+  // Legs: asymmetric thigh swing + double-knee-action + ankle & toe roll-through
+  const thighFwdAmp = isRun ? 0.56 : 0.34;
+  const thighHarmonic = isRun ? 0.09 : 0.045;
+  const kneeSwingAmp = isRun ? 1.18 : 0.74;
+  const kneeStanceAmp = isRun ? 0.24 : 0.14;
+  const hipAdduct = isRun ? 0.03 : 0.042;
+
+  const sampleLeg = (p: number, sideSign: 1 | -1) => {
+    // At p=0 (heel strike): thigh is forward (-pitch); at p=pi (toe-off): thigh is extended back (+pitch)
+    const thighPitch = -(Math.cos(p) * thighFwdAmp + Math.sin(2 * p) * thighHarmonic + (isRun ? 0.06 : 0.02));
+    // Double-knee-action: mild loading flex after heel-strike (p ~ 0.55) + deep swing clearance (p ~ 4.35)
+    const kneePitch =
+      0.03 +
+      bump(p, 0.55, 0.58) * kneeStanceAmp +
+      bump(p, 4.35, 0.92) * kneeSwingAmp;
+    // Ankle: dorsiflex at heel strike (p ~ 0 -> -0.14), plantarflex at toe-off (p ~ 3.05 -> +0.28), clear toes in swing
+    const anklePitch =
+      -bump(p, 0.05, 0.65) * (isRun ? 0.18 : 0.14) +
+      bump(p, 3.05, 0.68) * (isRun ? 0.36 : 0.25) -
+      bump(p, 4.55, 0.78) * 0.1;
+    // Toe push-off bend during terminal stance / toe-off
+    const toePitch = -bump(p, 2.85, 0.62) * (isRun ? 0.34 : 0.22);
+    return {
+      thigh: [thighPitch, 0, -sideSign * hipAdduct] as [number, number, number],
+      knee: [kneePitch, 0, 0] as [number, number, number],
+      ankle: [anklePitch, 0, 0] as [number, number, number],
+      toe: [toePitch, 0, 0] as [number, number, number],
+    };
+  };
+
+  buildQuatTrack('leftLeg', (phi) => sampleLeg(phi, 1).thigh);
+  buildQuatTrack('leftShin', (phi) => sampleLeg(phi, 1).knee);
+  buildQuatTrack('leftFoot', (phi) => sampleLeg(phi, 1).ankle);
+  buildQuatTrack('leftToe', (phi) => sampleLeg(phi, 1).toe);
+
+  buildQuatTrack('rightLeg', (phi) => sampleLeg(phi + Math.PI, -1).thigh);
+  buildQuatTrack('rightShin', (phi) => sampleLeg(phi + Math.PI, -1).knee);
+  buildQuatTrack('rightFoot', (phi) => sampleLeg(phi + Math.PI, -1).ankle);
+  buildQuatTrack('rightToe', (phi) => sampleLeg(phi + Math.PI, -1).toe);
+
+  // Multi-segment spine counter-rotation & subtle forward momentum lean
+  const spineRoles = (['spine', 'spine1', 'spine2'] as const).filter((r) => frames.has(r));
+  const spineCount = Math.max(1, spineRoles.length);
+  const totalSpineLean = isRun ? 0.14 : 0.048;
+  const totalSpineYaw = isRun ? 0.18 : 0.115;
+  const totalSpineRoll = isRun ? 0.045 : 0.042;
+  spineRoles.forEach((role) => {
+    const share = 1 / spineCount;
+    buildQuatTrack(role, (phi) => [
+      totalSpineLean * share + Math.cos(2 * phi) * (isRun ? 0.018 : 0.008) * share,
+      Math.cos(phi) * totalSpineYaw * share,
+      -Math.sin(phi) * totalSpineRoll * share,
+    ]);
+  });
+
+  // Neck & head counter-stabilization so gaze glides smoothly forward
+  buildQuatTrack('neck', (phi) => [
+    -(isRun ? 0.04 : 0.018),
+    -Math.cos(phi) * (isRun ? 0.045 : 0.03),
+    0,
+  ]);
+  buildQuatTrack('head', (phi) => [
+    -(isRun ? 0.05 : 0.02) - Math.cos(2 * phi) * 0.008,
+    -Math.cos(phi) * (isRun ? 0.05 : 0.035),
+    Math.sin(phi) * 0.012,
+  ]);
+
+  // Arms: counter-swing opposite the legs (left arm swings back at phi=0 when left leg strikes forward!)
+  const armSwingAmp = isRun ? 0.56 : 0.27;
+  const elbowBase = isRun ? -0.92 : -0.18;
+  const elbowSwingAmp = isRun ? 0.34 : 0.16;
+
+  buildQuatTrack('leftClavicle', (phi) => [0, Math.cos(phi) * (isRun ? 0.04 : 0.022), 0]);
+  buildQuatTrack('rightClavicle', (phi) => [0, Math.cos(phi) * (isRun ? 0.04 : 0.022), 0]);
+
+  buildQuatTrack('leftArm', (phi) => [
+    Math.cos(phi) * armSwingAmp + (isRun ? -0.04 : 0.02),
+    0,
+    -leftArmTuck,
+  ]);
+  buildQuatTrack('rightArm', (phi) => [
+    -Math.cos(phi) * armSwingAmp + (isRun ? -0.04 : 0.02),
+    0,
+    rightArmTuck,
+  ]);
+
+  // Forearms lag arm swing slightly so elbows bend gracefully on forward swing and straighten on backswing
+  buildQuatTrack('leftForearm', (phi) => [
+    elbowBase + Math.cos(phi - 0.38) * elbowSwingAmp,
+    0,
+    0,
+  ]);
+  buildQuatTrack('rightForearm', (phi) => [
+    elbowBase - Math.cos(phi - 0.38) * elbowSwingAmp,
+    0,
+    0,
+  ]);
+
+  buildQuatTrack('leftHand', (phi) => [Math.cos(phi - 0.7) * 0.05, 0, -0.04]);
+  buildQuatTrack('rightHand', (phi) => [-Math.cos(phi - 0.7) * 0.05, 0, 0.04]);
+
+  return new THREE.AnimationClip(
+    isRun ? 'Synthetic Humanoid Run' : 'Synthetic Humanoid Walk',
+    duration,
+    tracks
+  );
+}
+
 function findAutoClip(
   clips: THREE.AnimationClip[],
   role: GlbClipRole
@@ -2702,13 +3042,13 @@ export async function createGlbCharacterRigInstance(
   const innerRoot = new THREE.Group();
   const cloned = cloneSkinnedObject(gltf.scene);
   normalizeGlbMaterials(cloned);
-  if (opts?.slot === 'player') {
-    cloned.traverse((obj) => {
-      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
-        obj.frustumCulled = false;
-      }
-    });
-  }
+  // Disable SkinnedMesh frustum culling on rigged characters so models with high inverseBindMatrix
+  // scale factors (e.g. Sketchfab 40x IBM exports like Jyn Erso) never pop out up close.
+  cloned.traverse((obj) => {
+    if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+      obj.frustumCulled = false;
+    }
+  });
   innerRoot.add(cloned);
   group.add(innerRoot);
 
@@ -2933,6 +3273,7 @@ export async function createGlbCharacterRigInstance(
   let mixer: THREE.AnimationMixer | null = clips.length > 0 ? new THREE.AnimationMixer(cloned) : null;
   let upperMixer: THREE.AnimationMixer | null = null;
   let actions: Partial<Record<GlbClipRole, THREE.AnimationAction>> = {};
+  let idleClipBoneNames = new Set<string>();
   let upperAimAct: THREE.AnimationAction | null = null;
   let upperFireAct: THREE.AnimationAction | null = null;
   let upperCrouchAimAct: THREE.AnimationAction | null = null;
@@ -2947,6 +3288,16 @@ export async function createGlbCharacterRigInstance(
   let combatUpperBlend = 0;
   let talkBlend = 0;
 
+  // Auto-correct subtle rest-pose heading skew (e.g. Jyn Erso's -7.5 deg Sketchfab root rotation)
+  // when the slot doesn't specify a custom yawOffsetDeg, so NPCs always face straight down their path.
+  const measuredHeadingSkewRad = Math.atan2(charForward.x, charForward.z);
+  const autoHeadingCorrectionRad =
+    !isBanthaSlot &&
+    Math.abs(measuredHeadingSkewRad) > THREE.MathUtils.degToRad(2.0) &&
+    Math.abs(measuredHeadingSkewRad) < THREE.MathUtils.degToRad(25.0)
+      ? -measuredHeadingSkewRad
+      : 0;
+
   function applySlotTransform(cfg: GlbSlotAssignment) {
     const s = normScale * Math.max(0.1, cfg.scale || 1);
     cloned.scale.setScalar(s);
@@ -2955,7 +3306,9 @@ export async function createGlbCharacterRigInstance(
       footShiftY * (cfg.scale || 1) + (cfg.yOffset || 0),
       centerShiftZ * (cfg.scale || 1)
     );
-    innerRoot.rotation.y = THREE.MathUtils.degToRad(cfg.yawOffsetDeg || 0);
+    const customYawRad = THREE.MathUtils.degToRad(cfg.yawOffsetDeg || 0);
+    innerRoot.rotation.y =
+      Math.abs(cfg.yawOffsetDeg || 0) > 0.01 ? customYawRad : autoHeadingCorrectionRad;
     const shadowScale = Math.max(0.5, cfg.scale || 1);
     if (isBanthaSlot) {
       blobShadow.scale.set(1.55 * shadowScale, 1, 2.75 * shadowScale);
@@ -3139,6 +3492,17 @@ export async function createGlbCharacterRigInstance(
         actions[activeRole]?.stop();
       }
       actions = nextActions;
+      idleClipBoneNames = new Set<string>();
+      const idleClip = resolvedMap.idle;
+      if (idleClip) {
+        for (const t of idleClip.tracks) {
+          if (!t.name.endsWith('.quaternion')) continue;
+          const parsedNode = THREE.PropertyBinding.parseTrackName(t.name).nodeName;
+          const rawNode = t.name.slice(0, t.name.lastIndexOf('.'));
+          if (parsedNode) idleClipBoneNames.add(parsedNode);
+          if (rawNode) idleClipBoneNames.add(rawNode);
+        }
+      }
       activeRole = null;
       oneShotRole = null;
 
@@ -3298,6 +3662,32 @@ export async function createGlbCharacterRigInstance(
       }
     }
 
+    // For rigged humanoids that only bundle an idle clip (such as Jyn Erso's "Take 001"),
+    // synthesize smooth, full-body biomechanical Walk and Run clips so AnimationMixer crossfades
+    // cleanly between idle and locomotion with natural arm swing, knee action, and zero foot-sliding.
+    const canSynthesizeLocomotion =
+      !isDroidSlot &&
+      !isBanthaSlot &&
+      Boolean(
+        retargetBones.hips &&
+          retargetBones.leftLeg &&
+          retargetBones.rightLeg &&
+          retargetBones.leftShin &&
+          retargetBones.rightShin
+      );
+    if (canSynthesizeLocomotion) {
+      const hasPendingWalk = pendingExt.some((p) => p.role === 'walk');
+      const hasPendingRun = pendingExt.some((p) => p.role === 'run');
+      if (!syncResolved.walk && !hasPendingWalk) {
+        const synthWalk = synthesizeHumanoidLocomotionClip(cloned, 'walk');
+        if (synthWalk) syncResolved.walk = synthWalk;
+      }
+      if (!syncResolved.run && !hasPendingRun) {
+        const synthRun = synthesizeHumanoidLocomotionClip(cloned, 'run');
+        if (synthRun) syncResolved.run = synthRun;
+      }
+    }
+
     commitResolvedClips(syncResolved);
 
     if (pendingExt.length > 0) {
@@ -3372,7 +3762,8 @@ export async function createGlbCharacterRigInstance(
     talkBlend = THREE.MathUtils.damp(talkBlend, !downed && talking ? 1 : 0, 7, dt);
 
     if (moveBlend > 0.01) {
-      const rate = THREE.MathUtils.lerp(6.8, 10.2, sprintBlend);
+      const baseRate = THREE.MathUtils.lerp(6.8, 10.2, sprintBlend);
+      const rate = rigSlot === 'npc_guard' ? THREE.MathUtils.clamp(speed * 5.0, 5.2, 11.5) : baseRate;
       stridePhase += dt * rate;
     }
 
@@ -3511,6 +3902,8 @@ export async function createGlbCharacterRigInstance(
           const fadeDur =
             combatActive || desired === 'fire' || desired === 'death' || desired === 'aim' || desired === 'jump'
               ? 0.09
+              : rigSlot === 'npc_female'
+              ? 0.24
               : 0.15;
           targetAct.reset().setEffectiveWeight(1).fadeIn(fadeDur).play();
           if (prevAct && prevAct !== targetAct) {
@@ -3520,6 +3913,8 @@ export async function createGlbCharacterRigInstance(
         }
         const isWalkOnlySharedIdle =
           Boolean(actions.idle && actions.walk && actions.idle.getClip() === actions.walk.getClip());
+        const isSyntheticWalk = targetAct.getClip().name === 'Synthetic Humanoid Walk';
+        const isSyntheticRun = targetAct.getClip().name === 'Synthetic Humanoid Run';
         const speedScale = isBanthaSlot
           ? speed > 0.12
             ? THREE.MathUtils.clamp(speed / 1.9, 0.55, 1.3)
@@ -3530,8 +3925,18 @@ export async function createGlbCharacterRigInstance(
             : 0.72
           : desired === 'idle' && isWalkOnlySharedIdle && rigSlot !== 'npc_droid'
           ? 0.04
+          : isSyntheticWalk
+          ? THREE.MathUtils.clamp(speed / 1.12, 0.58, 1.85)
+          : isSyntheticRun
+          ? THREE.MathUtils.clamp(speed / 3.2, 0.7, 1.65)
           : desired === 'walk' || desired === 'walk_left' || desired === 'walk_right'
-            ? THREE.MathUtils.clamp(speed / (isWalkOnlySharedIdle ? 1.55 : 2.2), 0.65, combatActive && sprinting ? 1.85 : 1.55)
+            ? rigSlot === 'npc_guard'
+              ? THREE.MathUtils.clamp(speed / 1.23, 0.85, 1.95)
+              : THREE.MathUtils.clamp(
+                  speed / (isWalkOnlySharedIdle ? 1.55 : rigSlot?.startsWith('npc_') ? 1.5 : 2.2),
+                  0.65,
+                  combatActive && sprinting ? 1.85 : 1.65
+                )
             : desired === 'walk_back'
             ? THREE.MathUtils.clamp(speed / 2.8, 0.75, combatActive && sprinting ? 1.75 : 1.45)
             : desired === 'run' || desired === 'run_left' || desired === 'run_right'
@@ -3549,6 +3954,71 @@ export async function createGlbCharacterRigInstance(
             : 1.0;
         targetAct.setEffectiveTimeScale(speedScale);
         mixer.update(dt);
+
+        // Polish Jyn Erso's static standing idle ("Take 001") with a relaxed natural arm hang,
+        // subtle breathing chest motion, and calm curious head glances so she looks alive at rest.
+        // CRITICAL: Bones NOT animated by "Take 001" (such as forearms, clavicles, and toes) are NOT
+        // reset by mixer.update(dt), so they MUST be computed from restQuat instead of multiplied
+        // incrementally onto bone.quaternion (which would otherwise accumulate and spin!).
+        if (rigSlot === 'npc_female' && desired === 'idle' && moveBlend < 0.85) {
+          const idleWeight = 1 - moveBlend;
+          const settleAlpha = Math.min(1, dt * 10);
+          const applyIdleBone = (bone: THREE.Object3D | undefined, pitch: number, yaw: number, roll: number) => {
+            if (!bone) return;
+            const f = boneFrames.get(bone);
+            if (!f) return;
+            const drivenByClip = Boolean(bone.name && idleClipBoneNames.has(bone.name));
+            if (drivenByClip) {
+              if (pitch !== 0) {
+                _qPitch.setFromAxisAngle(f.localLeft, pitch * idleWeight);
+                bone.quaternion.multiply(_qPitch);
+              }
+              if (yaw !== 0) {
+                _qYaw.setFromAxisAngle(f.localUp, yaw * idleWeight);
+                bone.quaternion.multiply(_qYaw);
+              }
+              if (roll !== 0) {
+                _qRoll.setFromAxisAngle(f.localForward, roll * idleWeight);
+                bone.quaternion.multiply(_qRoll);
+              }
+            } else {
+              _qTargetPose.copy(f.restQuat);
+              if (pitch !== 0) {
+                _qPitch.setFromAxisAngle(f.localLeft, pitch * idleWeight);
+                _qTargetPose.multiply(_qPitch);
+              }
+              if (yaw !== 0) {
+                _qYaw.setFromAxisAngle(f.localUp, yaw * idleWeight);
+                _qTargetPose.multiply(_qYaw);
+              }
+              if (roll !== 0) {
+                _qRoll.setFromAxisAngle(f.localForward, roll * idleWeight);
+                _qTargetPose.multiply(_qRoll);
+              }
+              bone.quaternion.slerp(_qTargetPose, settleAlpha);
+            }
+          };
+          const breath = Math.sin(elapsed * 1.85);
+          const glance = Math.sin(elapsed * 0.52) * 0.16 + Math.sin(elapsed * 1.13) * 0.05;
+          const headTilt = Math.sin(elapsed * 0.37) * 0.035;
+          applyIdleBone(bones.leftArm, 0.03, 0, -0.09);
+          applyIdleBone(bones.rightArm, 0.03, 0, 0.09);
+          applyIdleBone(bones.leftForearm, -0.08, 0, 0);
+          applyIdleBone(bones.rightForearm, -0.08, 0, 0);
+          applyIdleBone(retargetBones.spine2 ?? bones.spine, breath * 0.018, glance * 0.18, 0);
+          applyIdleBone(bones.head, breath * 0.012, glance, headTilt);
+          // Smoothly return any walk-only bones not keyed by Take 001 back to rest pose
+          for (const extraBone of [
+            retargetBones.leftClavicle,
+            retargetBones.rightClavicle,
+            retargetBones.leftToe,
+            retargetBones.rightToe,
+          ]) {
+            if (!extraBone || (extraBone.name && idleClipBoneNames.has(extraBone.name))) continue;
+            const rq = restLocalQuat.get(extraBone);
+            if (rq) extraBone.quaternion.slerp(rq, settleAlpha);
+          }
+        }
 
         // When holding Idle without a dedicated Walk/Run clip, blend procedural leg stride underneath
         if (!isBanthaSlot && !isWalkOnlySharedIdle && desired === 'idle' && moveBlend > 0.01) {
@@ -3950,6 +4420,145 @@ export async function loadE11BlasterInstance(
   return { group, muzzlePoint, muzzleFlash, muzzleLight, dispose };
 }
 
+export interface InteriorWallExtractOptions {
+  cellSize?: number;
+  minY?: number;
+  maxY?: number;
+  clearZones?: ReadonlyArray<GlbWorldBoxCollider>;
+}
+
+/**
+ * Extracts merged 2D world-space BoxColliders directly from an interior shell GLB's
+ * vertical wall and solid booth/counter triangles at player torso height so the player,
+ * NPCs, and droids can never walk through interior Cantina walls or booth dividers.
+ */
+export function extractInteriorWallBoxesFromObject3D(
+  root: THREE.Object3D,
+  options?: InteriorWallExtractOptions
+): GlbWorldBoxCollider[] {
+  root.updateMatrixWorld(true);
+  const worldBounds = new THREE.Box3().setFromObject(root);
+  if (worldBounds.isEmpty()) return [];
+
+  const cellSize = Math.max(0.22, Math.min(0.6, options?.cellSize ?? 0.34));
+  const sliceMinY = options?.minY ?? 0.30;
+  const sliceMaxY = options?.maxY ?? 1.72;
+  const clearZones = options?.clearZones ?? [];
+
+  const minX = Math.floor(worldBounds.min.x / cellSize) * cellSize - cellSize;
+  const maxX = Math.ceil(worldBounds.max.x / cellSize) * cellSize + cellSize;
+  const minZ = Math.floor(worldBounds.min.z / cellSize) * cellSize - cellSize;
+  const maxZ = Math.ceil(worldBounds.max.z / cellSize) * cellSize + cellSize;
+
+  const cols = Math.min(240, Math.max(1, Math.ceil((maxX - minX) / cellSize)));
+  const rows = Math.min(240, Math.max(1, Math.ceil((maxZ - minZ) / cellSize)));
+  const occupied = new Uint8Array(cols * rows);
+
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const ab = new THREE.Vector3();
+  const ac = new THREE.Vector3();
+  const norm = new THREE.Vector3();
+  const meshBox = new THREE.Box3();
+
+  const skipPattern = /porta|door|chao|solo|teto|floor|ceiling|copo|adorno|lamp|light|bulb|glass|neon|sign|banner|curtain/i;
+  const solidFixturePattern = /bancada|maquina|mesa|cadeira|sofa|barril|caixote|booth|counter|pillar|column|crate|barrel|table|bar|desk/i;
+  const wallPattern = /parede|wall|arch|alcove|room|shell|structure|building/i;
+
+  const markCell = (wx: number, wz: number) => {
+    const gx = Math.floor((wx - minX) / cellSize);
+    const gz = Math.floor((wz - minZ) / cellSize);
+    if (gx >= 0 && gx < cols && gz >= 0 && gz < rows) {
+      occupied[gz * cols + gx] = 1;
+    }
+  };
+
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.visible || !mesh.geometry) return;
+    const posAttr = mesh.geometry.getAttribute('position');
+    if (!posAttr || posAttr.count < 3) return;
+
+    const matName = Array.isArray(mesh.material)
+      ? mesh.material.map((m) => m?.name || '').join(' ')
+      : mesh.material?.name || '';
+    const fullName = `${mesh.name || ''} ${matName}`;
+    if (skipPattern.test(fullName)) return;
+
+    // Quick mesh AABB reject in world space
+    meshBox.setFromObject(mesh);
+    if (meshBox.isEmpty() || meshBox.max.y < sliceMinY || meshBox.min.y > sliceMaxY + 0.5) return;
+
+    const isFixture = solidFixturePattern.test(fullName);
+    const isWall = wallPattern.test(fullName) || !isFixture;
+
+    const idxAttr = mesh.geometry.getIndex();
+    const triCount = idxAttr ? Math.floor(idxAttr.count / 3) : Math.floor(posAttr.count / 3);
+    const matWorld = mesh.matrixWorld;
+
+    for (let t = 0; t < triCount; t++) {
+      const i0 = idxAttr ? idxAttr.getX(t * 3) : t * 3;
+      const i1 = idxAttr ? idxAttr.getX(t * 3 + 1) : t * 3 + 1;
+      const i2 = idxAttr ? idxAttr.getX(t * 3 + 2) : t * 3 + 2;
+
+      a.fromBufferAttribute(posAttr, i0).applyMatrix4(matWorld);
+      b.fromBufferAttribute(posAttr, i1).applyMatrix4(matWorld);
+      c.fromBufferAttribute(posAttr, i2).applyMatrix4(matWorld);
+
+      const yMin = Math.min(a.y, b.y, c.y);
+      const yMax = Math.max(a.y, b.y, c.y);
+      if (yMax < sliceMinY || yMin > sliceMaxY) continue;
+
+      ab.subVectors(b, a);
+      ac.subVectors(c, a);
+      norm.crossVectors(ab, ac);
+      const area2 = norm.length();
+      if (area2 < 1e-6) continue;
+      norm.multiplyScalar(1 / area2);
+
+      // For walls & generic meshes, only rasterize vertical wall faces (skip floors/ceilings/ledges).
+      // For solid interior fixtures (bar counters, tables, booths, crates, barrels), include torso-height tops too.
+      if (isWall && Math.abs(norm.y) > 0.62) continue;
+
+      const maxEdge = Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a));
+      const steps = Math.max(1, Math.min(20, Math.ceil(maxEdge / (cellSize * 0.52))));
+
+      for (let u = 0; u <= steps; u++) {
+        const fu = u / steps;
+        for (let w = 0; w <= steps - u; w++) {
+          const fw = w / steps;
+          const fv = 1 - fu - fw;
+          const py = a.y * fv + b.y * fu + c.y * fw;
+          if (py >= sliceMinY && py <= sliceMaxY) {
+            markCell(a.x * fv + b.x * fu + c.x * fw, a.z * fv + b.z * fu + c.z * fw);
+          }
+        }
+      }
+    }
+  });
+
+  // Carve out designated entry/exit portals and spawn safety zones
+  if (clearZones.length > 0) {
+    for (let r = 0; r < rows; r++) {
+      const cz = minZ + (r + 0.5) * cellSize;
+      for (let cCol = 0; cCol < cols; cCol++) {
+        if (!occupied[r * cols + cCol]) continue;
+        const cx = minX + (cCol + 0.5) * cellSize;
+        for (let k = 0; k < clearZones.length; k++) {
+          const zBox = clearZones[k];
+          if (cx >= zBox.minX && cx <= zBox.maxX && cz >= zBox.minZ && cz <= zBox.maxZ) {
+            occupied[r * cols + cCol] = 0;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  return mergeOccupancyGridToBoxes(occupied, cols, rows, minX, minZ, cellSize);
+}
+
 /**
  * Instantiates a placed GLB Prop, Droid, Vehicle, or Building into a zone
  * with exact ground snapping, optional looping animation, and auto-derived BoxCollider.
@@ -3995,6 +4604,7 @@ export async function createGlbStaticInstance(
     innerRoot,
     mixer,
     collider: null,
+    interiorWallBoxes: [],
     applyPlacement(p: GlbZonePlacement, gh: number) {
       const sc = Math.max(0.05, p.scale || 1);
       cloned.scale.setScalar(sc);
@@ -4002,6 +4612,29 @@ export async function createGlbStaticInstance(
       group.position.set(p.x, p.groundSnapped ? gh : p.y, p.z);
       group.rotation.set(0, THREE.MathUtils.degToRad(p.yawDeg || 0), 0);
       group.visible = !p.hidden;
+
+      if (isInteriorShell && !p.hidden) {
+        group.updateMatrixWorld(true);
+        const clearZones: GlbWorldBoxCollider[] =
+          p.zone === 'cantina'
+            ? [
+                // Keep only the narrow north entry/exit door threshold clear (preserving corridor side walls!)
+                { minX: -1.5, maxX: 0.6, minZ: -17.8, maxZ: -15.4 },
+                // Keep Cantina entry hallway spawn (-2.0, -12.5) clear
+                { minX: -2.6, maxX: -1.4, minZ: -13.1, maxZ: -11.9 },
+                // Keep default Cantina spawn clear
+                { minX: -2.6, maxX: -1.4, minZ: -7.1, maxZ: -5.9 },
+              ]
+            : [];
+        inst.interiorWallBoxes = extractInteriorWallBoxesFromObject3D(cloned, {
+          cellSize: 0.34,
+          minY: 0.15,
+          maxY: 2.1,
+          clearZones,
+        });
+      } else {
+        inst.interiorWallBoxes = [];
+      }
 
       if (p.collidable && !p.hidden) {
         group.updateMatrixWorld(true);

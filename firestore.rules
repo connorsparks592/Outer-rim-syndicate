@@ -19,6 +19,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidGuildId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -36,11 +40,60 @@ service cloud.firestore {
     }
 
     function isValidZone(z) {
-      return z in ['cantina', 'spaceport', 'jundland', 'mos_espa', 'casino', 'jabbas_palace'];
+      return z in [
+        'cantina',
+        'spaceport',
+        'jundland',
+        'mos_espa',
+        'wattos_shop',
+        'mos_espa_cantina',
+        'mos_espa_armory',
+        'casino',
+        'jabbas_palace',
+        'player_house'
+      ];
     }
 
     function isValidVehicleKind(v) {
       return v in ['landspeeder', 'swoop'];
+    }
+
+    function isValidFactionId(fid) {
+      return fid in ['guild', 'syndicate', 'spacers', 'hutt_cartel', 'jawa_clans'];
+    }
+
+    function isValidGuildRole(role) {
+      return role in ['leader', 'officer', 'member'];
+    }
+
+    function isValidGuildLogKind(kind) {
+      return kind in ['announcement', 'donation', 'milestone', 'join'];
+    }
+
+    function guildDocPath(guildId) {
+      return /databases/$(database)/documents/guilds/$(guildId);
+    }
+
+    function guildMemberPath(guildId, memberId) {
+      return /databases/$(database)/documents/guilds/$(guildId)/members/$(memberId);
+    }
+
+    function isGuildMember(guildId) {
+      return isVerifiedUser()
+        && isValidGuildId(guildId)
+        && exists(guildMemberPath(guildId, request.auth.uid));
+    }
+
+    function isGuildOfficerOrLeader(guildId) {
+      return isGuildMember(guildId)
+        && get(guildMemberPath(guildId, request.auth.uid)).data.role in ['leader', 'officer'];
+    }
+
+    function isGuildLeader(guildId) {
+      return isVerifiedUser()
+        && isValidGuildId(guildId)
+        && exists(guildDocPath(guildId))
+        && get(guildDocPath(guildId)).data.leaderId == request.auth.uid;
     }
 
     function isValidProfile(data) {
@@ -91,6 +144,8 @@ service cloud.firestore {
           'defeatedEnemies',
           'lootedCrates',
           'factionStanding',
+          'guildId',
+          'guildTag',
           'carkoonBountyStage',
           'clientSavedAt',
           'createdAt',
@@ -115,19 +170,19 @@ service cloud.firestore {
         && data.playerYaw is number
         && data.hp is number
         && data.hp >= 0
-        && data.hp <= 500
+        && data.hp <= 600
         && data.maxHp is number
         && data.maxHp >= 50
-        && data.maxHp <= 500
+        && data.maxHp <= 600
         && data.energy is number
         && data.energy >= 0
-        && data.energy <= 500
+        && data.energy <= 600
         && data.maxEnergy is number
         && data.maxEnergy >= 50
-        && data.maxEnergy <= 500
+        && data.maxEnergy <= 600
         && data.energyRegenBonus is number
         && data.energyRegenBonus >= 0
-        && data.energyRegenBonus <= 50
+        && data.energyRegenBonus <= 60
         && data.credits is number
         && data.credits >= 0
         && data.credits <= 100000000
@@ -154,7 +209,9 @@ service cloud.firestore {
         && data.lootedCrates is list
         && data.lootedCrates.size() <= 64
         && (data.lootedCrates.size() == 0 || data.lootedCrates[0] is string)
-        && (!('factionStanding' in data) || (data.factionStanding is map && data.factionStanding.keys().size() <= 8))
+        && (!('factionStanding' in data) || (data.factionStanding is map && data.factionStanding.keys().size() <= 12))
+        && (!('guildId' in data) || data.guildId == null || isValidGuildId(data.guildId))
+        && (!('guildTag' in data) || data.guildTag == null || (data.guildTag is string && data.guildTag.size() >= 2 && data.guildTag.size() <= 4 && data.guildTag.matches('^[A-Z0-9]+$')))
         && (!('carkoonBountyStage' in data) || (data.carkoonBountyStage is number && data.carkoonBountyStage >= 0 && data.carkoonBountyStage <= 5))
         && (!('clientSavedAt' in data) || (data.clientSavedAt is string && data.clientSavedAt.size() <= 40))
         && data.createdAt is timestamp
@@ -215,6 +272,159 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidGuild(data, guildId) {
+      return data.keys().hasAll([
+          'guildId',
+          'name',
+          'tag',
+          'motto',
+          'factionId',
+          'leaderId',
+          'leaderName',
+          'isPublic',
+          'level',
+          'xp',
+          'treasuryCredits',
+          'memberCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'guildId',
+          'name',
+          'tag',
+          'motto',
+          'factionId',
+          'leaderId',
+          'leaderName',
+          'isPublic',
+          'level',
+          'xp',
+          'treasuryCredits',
+          'memberCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidGuildId(guildId)
+        && data.guildId is string
+        && data.guildId == guildId
+        && data.name is string
+        && data.name.size() >= 3
+        && data.name.size() <= 28
+        && data.name.matches("^[a-zA-Z0-9 _'\\-]+$")
+        && data.tag is string
+        && data.tag.size() >= 2
+        && data.tag.size() <= 4
+        && data.tag.matches('^[A-Z0-9]+$')
+        && data.motto is string
+        && data.motto.size() <= 96
+        && data.factionId is string
+        && isValidFactionId(data.factionId)
+        && data.leaderId is string
+        && isValidId(data.leaderId)
+        && data.leaderName is string
+        && data.leaderName.size() >= 1
+        && data.leaderName.size() <= 16
+        && data.leaderName.matches("^[a-zA-Z0-9 _'\\-]+$")
+        && data.isPublic is bool
+        && data.level is int
+        && data.level >= 1
+        && data.level <= 10
+        && data.xp is int
+        && data.xp >= 0
+        && data.xp <= 1000000
+        && data.treasuryCredits is int
+        && data.treasuryCredits >= 0
+        && data.treasuryCredits <= 100000000
+        && data.memberCount is int
+        && data.memberCount >= 1
+        && data.memberCount <= 50
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGuildMember(data, guildId, memberId) {
+      return data.keys().hasAll([
+          'memberId',
+          'guildId',
+          'callsign',
+          'classId',
+          'role',
+          'contributionXp',
+          'donatedCredits',
+          'joinedAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'memberId',
+          'guildId',
+          'callsign',
+          'classId',
+          'role',
+          'contributionXp',
+          'donatedCredits',
+          'joinedAt',
+          'updatedAt'
+        ])
+        && isValidGuildId(guildId)
+        && isValidId(memberId)
+        && data.memberId is string
+        && data.memberId == memberId
+        && data.guildId is string
+        && data.guildId == guildId
+        && data.callsign is string
+        && data.callsign.size() >= 1
+        && data.callsign.size() <= 16
+        && data.callsign.matches("^[a-zA-Z0-9 _'\\-]+$")
+        && data.classId is string
+        && isValidClass(data.classId)
+        && data.role is string
+        && isValidGuildRole(data.role)
+        && data.contributionXp is int
+        && data.contributionXp >= 0
+        && data.contributionXp <= 1000000
+        && data.donatedCredits is int
+        && data.donatedCredits >= 0
+        && data.donatedCredits <= 100000000
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGuildLog(data, guildId) {
+      return data.keys().hasAll([
+          'guildId',
+          'authorId',
+          'authorName',
+          'kind',
+          'message',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'guildId',
+          'authorId',
+          'authorName',
+          'kind',
+          'message',
+          'createdAt'
+        ])
+        && isValidGuildId(guildId)
+        && data.guildId is string
+        && data.guildId == guildId
+        && data.authorId is string
+        && data.authorId == request.auth.uid
+        && isValidId(data.authorId)
+        && data.authorName is string
+        && data.authorName.size() >= 1
+        && data.authorName.size() <= 16
+        && data.authorName.matches("^[a-zA-Z0-9 _'\\-]+$")
+        && data.kind is string
+        && isValidGuildLogKind(data.kind)
+        && data.message is string
+        && data.message.size() >= 1
+        && data.message.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId);
       allow list: if false;
@@ -249,6 +459,8 @@ service cloud.firestore {
           'defeatedEnemies',
           'lootedCrates',
           'factionStanding',
+          'guildId',
+          'guildTag',
           'carkoonBountyStage',
           'clientSavedAt',
           'updatedAt'
@@ -330,6 +542,193 @@ service cloud.firestore {
           'updatedAt'
         ]);
       allow delete: if isOwner(userId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /guilds/{guildId} {
+      allow get: if isValidGuildId(guildId)
+        && (resource == null || existing().isPublic == true || isGuildMember(guildId));
+      allow list: if existing().isPublic == true
+        && request.query.limit != null
+        && request.query.limit <= 25;
+      allow create: if isVerifiedUser()
+        && isValidGuild(incoming(), guildId)
+        && incoming().leaderId == request.auth.uid
+        && incoming().level == 1
+        && incoming().xp == 0
+        && incoming().treasuryCredits == 0
+        && incoming().memberCount == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(guildMemberPath(guildId, request.auth.uid));
+      allow update: if isVerifiedUser()
+        && isValidGuild(incoming(), guildId)
+        && incoming().guildId == existing().guildId
+        && incoming().leaderId == existing().leaderId
+        && incoming().tag == existing().tag
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Leader updates guild charter settings
+          (
+            existing().leaderId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'motto',
+              'factionId',
+              'isPublic',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Action 2: Active member contributes XP / Treasury Credits (strictly monotonic)
+          (
+            isGuildMember(guildId)
+            && incoming().xp >= existing().xp
+            && incoming().xp <= existing().xp + 5000
+            && incoming().level >= existing().level
+            && incoming().treasuryCredits >= existing().treasuryCredits
+            && incoming().treasuryCredits <= existing().treasuryCredits + 100000
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'xp',
+              'level',
+              'treasuryCredits',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Action 3: Verified player joins an open guild atomically with creating their member doc
+          (
+            existing().isPublic == true
+            && !exists(guildMemberPath(guildId, request.auth.uid))
+            && existsAfter(guildMemberPath(guildId, request.auth.uid))
+            && incoming().memberCount == existing().memberCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'memberCount',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Action 4: Member leaves guild atomically with deleting their member doc
+          (
+            isGuildMember(guildId)
+            && existing().leaderId != request.auth.uid
+            && !existsAfter(guildMemberPath(guildId, request.auth.uid))
+            && incoming().memberCount == existing().memberCount - 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'memberCount',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Action 5: Leader/Officer adjusts memberCount downward on kick
+          (
+            isGuildOfficerOrLeader(guildId)
+            && incoming().memberCount == existing().memberCount - 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'memberCount',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidGuildId(guildId)
+        && existing().leaderId == request.auth.uid;
+
+      match /members/{memberId} {
+        allow get: if isValidGuildId(guildId)
+          && isValidId(memberId)
+          && isGuildMember(guildId);
+        allow list: if isValidGuildId(guildId)
+          && isGuildMember(guildId)
+          && request.query.limit != null
+          && request.query.limit <= 50;
+        allow create: if isVerifiedUser()
+          && isValidGuildMember(incoming(), guildId, memberId)
+          && memberId == request.auth.uid
+          && incoming().contributionXp == 0
+          && incoming().donatedCredits == 0
+          && incoming().joinedAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            // Founding leader creating guild & leader record atomically
+            (
+              !exists(guildDocPath(guildId))
+              && existsAfter(guildDocPath(guildId))
+              && getAfter(guildDocPath(guildId)).data.leaderId == request.auth.uid
+              && incoming().role == 'leader'
+            )
+            ||
+            // Player joining existing public guild strictly as 'member'
+            (
+              exists(guildDocPath(guildId))
+              && get(guildDocPath(guildId)).data.isPublic == true
+              && get(guildDocPath(guildId)).data.memberCount < 50
+              && incoming().role == 'member'
+            )
+          );
+        allow update: if isVerifiedUser()
+          && isValidGuildMember(incoming(), guildId, memberId)
+          && incoming().memberId == existing().memberId
+          && incoming().guildId == existing().guildId
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action 1: Member updates their own callsign / class / monotonic contributions
+            (
+              memberId == request.auth.uid
+              && isGuildMember(guildId)
+              && incoming().role == existing().role
+              && incoming().contributionXp >= existing().contributionXp
+              && incoming().donatedCredits >= existing().donatedCredits
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'callsign',
+                'classId',
+                'contributionXp',
+                'donatedCredits',
+                'updatedAt'
+              ])
+            )
+            ||
+            // Action 2: Guild Leader promotes/demotes member <-> officer (never modifying leader role)
+            (
+              isGuildLeader(guildId)
+              && existing().role != 'leader'
+              && incoming().role in ['officer', 'member']
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'role',
+                'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isVerifiedUser()
+          && isValidGuildId(guildId)
+          && isValidId(memberId)
+          && (
+            (memberId == request.auth.uid && isGuildMember(guildId))
+            ||
+            (isGuildOfficerOrLeader(guildId) && existing().role != 'leader')
+          );
+      }
+
+      match /logs/{logId} {
+        allow get: if isValidGuildId(guildId)
+          && isValidId(logId)
+          && isGuildMember(guildId);
+        allow list: if isValidGuildId(guildId)
+          && isGuildMember(guildId)
+          && request.query.limit != null
+          && request.query.limit <= 25;
+        allow create: if isVerifiedUser()
+          && isValidId(logId)
+          && isValidGuildLog(incoming(), guildId)
+          && incoming().createdAt == request.time
+          && (
+            isGuildMember(guildId)
+            || existsAfter(guildMemberPath(guildId, request.auth.uid))
+          );
+        allow update: if false;
+        allow delete: if isGuildLeader(guildId) && isValidId(logId);
+      }
     }
   }
 }

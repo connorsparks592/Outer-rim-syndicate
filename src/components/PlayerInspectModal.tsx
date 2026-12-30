@@ -42,7 +42,12 @@ export function PlayerInspectModal({
       >
         <div className="flex items-start justify-between gap-2 pb-3 border-b border-amber-800/60">
           <div className="min-w-0">
-            <h2 className="text-base font-bold text-amber-100 truncate">{target.name}</h2>
+            <h2 className="text-base font-bold text-amber-100 truncate">
+              {target.guildTag ? (
+                <span className="font-hud-mono text-amber-400 mr-1.5">[{target.guildTag}]</span>
+              ) : null}
+              {target.name}
+            </h2>
             <p className="text-[11px] font-hud-mono text-amber-300/80 truncate">
               {cls.name} · {zoneName}
               {inMyParty ? ' · In Your Party' : ''}
@@ -79,7 +84,7 @@ export function PlayerInspectModal({
           <div className="bg-[#1c130d] border border-amber-800/50 p-2.5">
             <div className="text-[10px] font-hud-mono text-amber-400/85 uppercase">Standing</div>
             <div className="text-xs font-semibold text-amber-100 truncate mt-1">
-              {(target.questStage ?? 0) >= 3 ? 'Bounty Veteran' : 'Outer Rim Spacer'}
+              {target.factionTitle || ((target.questStage ?? 0) >= 3 ? 'Bounty Veteran' : 'Outer Rim Spacer')}
             </div>
           </div>
         </div>
